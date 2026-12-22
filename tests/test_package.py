@@ -76,3 +76,21 @@ class TestPackage(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "content hash mismatch"):
                 adapters.tflm_demo()
             run.assert_not_called()
+
+    def test_explicit_demo_directory_keeps_logs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            with patch.object(adapters, "urlopen") as fetch, patch.object(adapters.subprocess, "run") as run:
+                metadata = json.loads((Path(adapters.__file__).parent / "native/interfaces.json").read_bytes())
+                pin = metadata["tflite_micro"]
+                digest = hashlib.sha256(b"fixture").hexdigest()
+                pin["license_sha256"] = digest
+                for entry in pin["headers"]:
+                    entry["sha256"] = digest
+                fetch.return_value.__enter__.return_value.read.return_value = b"fixture"
+                run.return_value = subprocess.CompletedProcess([], 1, "compile", "failed")
+                with patch.object(adapters.json, "loads", return_value=metadata):
+                    with self.assertRaisesRegex(ValueError, "compilation failed"):
+                        adapters.tflm_demo(output=target)
+                self.assertEqual((target / "compile.log").read_text(), "compilefailed")
+                self.assertEqual(run.call_args.kwargs["cwd"], target.resolve())

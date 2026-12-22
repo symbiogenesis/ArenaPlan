@@ -63,7 +63,10 @@ On a host with a C++17 `c++` compiler and HTTPS access, run
 `python -m arenaplan demo-tflm --json`. This opt-in command downloads the
 pinned license and headers from GitHub, checks every SHA-256, then compiles
 and runs the [example](../arenaplan/native/tflm_demo.cpp) in a temporary
-directory. The directory is removed on exit.
+directory. The directory is removed on exit. To retain the build, compiled
+example and logs, pass a dedicated directory to
+`arenaplan.adapters.tflm_demo(output=path)` using a `pathlib.Path`.
+The caller owns that directory and must exclude concurrent writers.
 
 The [CheckedOfflinePlanner](../arenaplan/native/tflm_checked_plan.h)
 consumes immutable host-planned rows in `AddBuffer` order. It checks sizes,

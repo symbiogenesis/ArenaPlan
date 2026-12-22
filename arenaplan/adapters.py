@@ -548,8 +548,10 @@ def executorch_algorithm(*, work_budget: int = 0) -> ExecuTorchAlgorithm:
                               work_budget=work_budget)
 
 
-def tflm_demo() -> dict[str, object]:
-    """Fetch the pinned header closure and compile the C++ example in a fresh directory."""
+def tflm_demo(*, output: Path | None = None) -> dict[str, object]:
+    """Compile the pinned example, optionally keeping build logs in a caller-owned directory."""
+    if output is not None:
+        return _run_tflm(Path(__file__).resolve().parent / "native", output.resolve())
     with tempfile.TemporaryDirectory(prefix="arenaplan-tflm-") as tmp:
         return _run_tflm(Path(__file__).resolve().parent / "native", Path(tmp).resolve())
 
@@ -579,10 +581,14 @@ def _run_tflm(root: Path, output: Path) -> dict[str, object]:
                "-I", str(output / "upstream"), str(source), "-o", str(executable)]
     compiled = subprocess.run(command, cwd=output, capture_output=True, text=True,
                               check=False, timeout=60)
+    (output / "compile.log").write_text(compiled.stdout + compiled.stderr,
+                                        encoding="utf-8", newline="")
     if compiled.returncode:
         raise ValueError(f"TFLM compilation failed: {compiled.stderr.strip()}")
     executed = subprocess.run([str(executable)], cwd=output, capture_output=True,
                               text=True, check=False, timeout=15)
+    (output / "run.log").write_text(executed.stdout + executed.stderr,
+                                    encoding="utf-8", newline="")
     if executed.returncode:
         raise ValueError(f"TFLM demo failed: {executed.stderr.strip()}")
     return {"status": "passed", "upstream_commit": pin["commit"],
