@@ -21,7 +21,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, Self
 
 from arenaplan import core as planner
 
@@ -373,7 +373,7 @@ class Backend:
     assumptions: tuple[str, ...] = ()
 
     @classmethod
-    def from_executables(cls, output: Path, *, checker: Path, producer: Path | None = None) -> "Backend":
+    def from_executables(cls, output: Path, *, checker: Path, producer: Path | None = None) -> Self:
         """Use caller-selected native binaries. No tools are downloaded or built."""
         output = output.resolve()
         paths = {"checker": checker.resolve()}

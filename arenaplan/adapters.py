@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Protocol, Self, cast
 from urllib.request import urlopen
 
 from arenaplan.core import Instance, Placement, parse_instance, plan, pool_heights
@@ -332,7 +332,7 @@ class TensorSpec(Protocol):
     mem_offset: int | None
     mem_obj_id: int | None
     alignment: int
-    storage_base: "TensorSpec | None"
+    storage_base: Self | None
     storage_base_offset: int
     shape_dynamism: object
     @property
