@@ -83,8 +83,8 @@ whole-device memory are outside the demonstration.
 ## idealloc
 
 The [Rust bridge](../arenaplan/native/idealloc/bridge.rs) calls the external
-[coreba algorithm](https://github.com/cappadokes/idealloc/tree/3b7eb67f234905ebccb90e252b220189770c9dcb).
-In a private checkout of that revision, copy the bridge to
+[coreba algorithm](https://github.com/pxanthopoulos/idealloc/tree/3b7eb67f234905ebccb90e252b220189770c9dcb).
+In a private checkout of that exact revision from the linked mirror, copy the bridge to
 `coreba/src/bin/arenaplan-idealloc.rs`, then build from the workspace root
 with `cargo build --locked --release -p coreba --bin arenaplan-idealloc`.
 If automatic binary discovery is disabled, declare that binary and path
