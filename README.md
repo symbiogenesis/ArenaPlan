@@ -100,6 +100,8 @@ the stronger claim unknown.
 
 ## Development and origin
 
+See the [development plan](PLAN.md) for priorities and acceptance criteria.
+
 Run `python -m unittest discover -v` from a checkout. To build the source
 archive and wheel, run `uv build`. No framework installation or network
 access is required for the Python tests.
