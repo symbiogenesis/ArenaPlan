@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Protocol, Self, cast
+from typing import Protocol, cast
 from urllib.request import urlopen
 
 from arenaplan.core import Instance, Placement, parse_instance, plan, pool_heights
@@ -326,13 +326,17 @@ The baseline keeps its configured timeout; work_budget bounds additional search.
         return self.module.Solution([by_id[buffer.id] for buffer in problem.buffers], output_height)
 
 
+# A view may refer to a different concrete implementation of the same protocol.
+type _StorageBase = TensorSpec | None
+
+
 class TensorSpec(Protocol):
     lifetime: list[int | None]
     mem_id: int | None
     mem_offset: int | None
     mem_obj_id: int | None
     alignment: int
-    storage_base: Self | None
+    storage_base: _StorageBase
     storage_base_offset: int
     shape_dynamism: object
     @property
