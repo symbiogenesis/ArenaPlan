@@ -5,7 +5,7 @@
 
    Logical credit and elapsed-bound arithmetic for preallocated component
    request slots (see
-   [contracts.md](../../docs/contracts.md)
+   [contracts.md](https://github.com/symbiogenesis/ArenaPlan/blob/main/docs/contracts.md)
    and [MemoryPlannerContracts.v](MemoryPlannerContracts.v)).
 
    Model and theorems:

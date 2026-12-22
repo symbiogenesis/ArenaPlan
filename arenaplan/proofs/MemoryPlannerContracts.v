@@ -5,8 +5,8 @@
 
    Conditional contract extraction and checked-candidate selection for the
    standalone memory planner (see
-   [contracts.py](../contracts.py) and
-   [core.py](../core.py)).
+   [contracts.py](https://github.com/symbiogenesis/ArenaPlan/blob/main/arenaplan/contracts.py) and
+   [core.py](https://github.com/symbiogenesis/ArenaPlan/blob/main/arenaplan/core.py)).
 
    Model and theorems:
    - Conflict graph and physical separation (R-08-014): a component contract
