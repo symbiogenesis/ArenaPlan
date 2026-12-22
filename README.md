@@ -89,6 +89,7 @@ Use `ap.solve(instance)` for small problems without a baseline.
 | Account for retained references and device work | [Contracts and resource budgets](docs/contracts.md) |
 | Use MiniMalloc, ExecuTorch or TFLite Micro | [Optional adapters](docs/adapters.md) |
 | Compare a native idealloc candidate | [Rust bridge and checked fallback](docs/adapters.md#idealloc) |
+| Produce or replay a native LRAT certificate | [Optional certificate backend](docs/certificates.md) |
 | Inspect the conditional Rocq results | [Models and proof scope](docs/contracts.md#rocq-models) |
 
 **Scope matters.** A plan is valid for the lifetimes, conflicts, pool
