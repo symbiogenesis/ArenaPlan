@@ -19,3 +19,9 @@ tools/memory-planner to a new namespace and build directory, the links in
 proofs/MemoryPlanner{Contracts,Resources}.v, and the planner documentation
 for a standalone package. The optional framework implementations are supplied
 separately by their respective projects.
+
+The optional idealloc bridge, candidate checks and comparison, the optional
+LRAT driver, encoding and proof, and their tests derive from FreeHold at
+cdeaaf6de2a090e1ac71315d62079b8abfced3b7. ArenaPlan adapts the Python
+interfaces for caller-provided native tools. External solvers, checkers and
+their dependencies are not distributed here.

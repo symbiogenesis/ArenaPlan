@@ -12,6 +12,7 @@ from typing import Any
 
 from arenaplan import adapters, contracts, resources, structure
 from arenaplan import core as planner
+from arenaplan._corpus import service_demo
 
 
 def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -62,6 +63,7 @@ def source_identity() -> dict[str, str]:
              "resources.py", "adapters.py", "structure.py", "_stacks.py",
              "_intervals.py", "_corpus.py", "proofs/MemoryPlannerContracts.v",
              "proofs/MemoryPlannerResources.v", "native/interfaces.json",
+             "idealloc.py", "native/idealloc/bridge.rs",
              "native/tflm_demo.cpp", "native/tflm_checked_plan.h")
     return {f"arenaplan/{name}": hashlib.sha256((package / name).read_bytes()).hexdigest()
             for name in names}
@@ -73,34 +75,6 @@ def load_candidate(path: Path, inputs: dict[str, str], _: planner.Instance) -> p
     if not isinstance(raw, list):
         raise TypeError("candidate placement must be an array")
     return raw
-
-
-def service_demo() -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Four asynchronous workers, each with exclusive scratch phases, in bytes."""
-    unit = 1024 * 1024
-    buffers: list[dict[str, Any]] = []
-    baseline: list[dict[str, Any]] = []
-    candidate: list[dict[str, Any]] = []
-    for worker in range(4):
-        for phase, size, start in (("a", 4, 0), ("b", 3, 1)):
-            name = f"worker-{worker}-{phase}"
-            buffers.append({"id": name, "size": size * unit, "alignment": unit,
-                            "intervals": [[start, start + 1]], "allowed_pools": ["scratch"]})
-            baseline.append({"id": name, "pool": "scratch",
-                             "offset": (worker * 7 + (4 if phase == "b" else 0)) * unit})
-            candidate.append({"id": name, "pool": "scratch", "offset": worker * 4 * unit})
-    conflicts = [[left["id"], right["id"]]
-                 for i, left in enumerate(buffers) for right in buffers[i + 1:]
-                 if left["id"].split("-")[1] != right["id"].split("-")[1]]
-    instance = {
-        "name": "bounded-service-four-workers",
-        "pools": [{"id": "scratch", "capacity": 28 * unit}],
-        "buffers": buffers, "conflicts": conflicts,
-        "assumptions": ["Each worker finishes all phase-A users before phase B.",
-                        "Workers progress independently; cross-worker conflicts are explicit.",
-                        "Synthetic scratch only; metadata and target timing are unmeasured."],
-    }
-    return instance, baseline, candidate
 
 
 def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:

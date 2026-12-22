@@ -79,3 +79,42 @@ The example compares a constructed 48-byte reservation with a 32-byte
 reusable arena and rejects malformed plans. It exercises the planner
 interface only. Model inference, persistent runtime allocation and
 whole-device memory are outside the demonstration.
+
+## idealloc
+
+The [Rust bridge](../arenaplan/native/idealloc/bridge.rs) calls the external
+[coreba algorithm](https://github.com/cappadokes/idealloc/tree/3b7eb67f234905ebccb90e252b220189770c9dcb).
+In a private checkout of that revision, copy the bridge to
+`coreba/src/bin/arenaplan-idealloc.rs`, then build from the workspace root
+with `cargo build --locked --release -p coreba --bin arenaplan-idealloc`.
+If automatic binary discovery is disabled, declare that binary and path
+in `coreba/Cargo.toml`. Review the native dependencies and record the
+binary's SHA-256 separately. The Python package installs no Rust toolchain.
+
+```python
+from pathlib import Path
+from arenaplan import plan
+from arenaplan.idealloc import IdeallocCandidate
+
+def try_idealloc(instance, baseline, executable, reviewed_sha256):
+    candidate = IdeallocCandidate(Path(executable), reviewed_sha256,
+                                   Path("build/idealloc"), timeout=30, iterations=1)
+    result = plan(instance, baseline, candidates=[candidate])
+    return result, candidate.last_evidence
+```
+
+Each job needs a positive size, unit alignment and a single nonempty
+half-open interval in one unreserved pool. Extra conflicts, aliases and
+fixed offsets are unsupported. Doubled endpoint ranks preserve overlap
+and adjacency in the solver's open discrete intervals. The adapter caps
+input at 4,096 jobs and 2,147,483,647 total bytes.
+
+Search is stochastic. The candidate checks the executable digest, bounds
+execution time, restores buffer identities and checks returned offsets
+against the original instance. A failed or invalid proposal leaves the
+checked baseline in place. Only run executables you trust to run locally.
+The timeout and placement checks do not sandbox native code.
+
+Use `arenaplan.idealloc.compare` with the same executable, digest and output
+directory for the synthetic comparison against first fit and small exact
+instances. These traces establish no savings for your workload.

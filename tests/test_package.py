@@ -67,7 +67,7 @@ class TestPackage(unittest.TestCase):
     def test_source_inventory(self) -> None:
         package = Path(arenaplan.__file__).resolve().parent
         files = {p.relative_to(package.parent).as_posix() for p in package.rglob("*")
-                 if p.suffix in {".py", ".v", ".h", ".cpp", ".json"}}
+                 if p.suffix in {".py", ".v", ".h", ".cpp", ".json", ".rs"}}
         self.assertEqual(set(cli.source_identity()), files)
 
     def test_demo_rejects_wrong_download_before_compiling(self) -> None:
