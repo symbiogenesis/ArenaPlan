@@ -1,7 +1,7 @@
 (* SPDX-License-Identifier: Apache-2.0 *)
-(* Documentation links adapted from FreeHold for ArenaPlan. See NOTICE. *)
 (* =========================================================================
    MemoryPlannerResources.v
+   Adapted from FreeHold for ArenaPlan. See NOTICE for provenance.
 
    Logical credit and elapsed-bound arithmetic for preallocated component
    request slots (see
@@ -30,12 +30,6 @@
      checker. Witnesses exhibit a balanced non-lexical trace, failure one byte
      below required credit, a lost return, a delayed cleanup refutation, and
      serial versus overlapping traces with equal totals but distinct peaks.
-   (*| BEGIN derived: cited entries |*)
-   Owner: docs/requirements-register.md
-   Requirements: R-05-163 R-05-165 R-05-166 R-08-006 R-08-007a R-08-014 R-08-015 R-08-046
-      R-11-015
-   SHA256: ca8f671134e899010b42f1de48c56bcabf6551cf2819fc796c4109e47c7e3b68
-   (*| END derived |*)
    ========================================================================= *)
 
 From Stdlib Require Import List Arith Lia.

@@ -70,7 +70,13 @@ supplies time bounds that already account for scheduling and device delays.
 [MemoryPlannerContracts.v](../arenaplan/proofs/MemoryPlannerContracts.v)
 models separation, reuse barriers and candidate selection.
 [MemoryPlannerResources.v](../arenaplan/proofs/MemoryPlannerResources.v)
-models credit and duration bounds. Requirement IDs in their comments refer
+models credit and duration bounds.
+[MemoryPlannerCertificates.v](../arenaplan/proofs/MemoryPlannerCertificates.v)
+relates finite constrained selections to Boolean formulas. It leaves the
+conversion of a particular placement problem to DIMACS and the external
+LRAT check separate. The proof sources omit FreeHold's generated register
+manifests. FreeHold regenerates them when importing these files.
+Requirement IDs in their comments refer
 to the [FreeHold source register](https://github.com/symbiogenesis/FreeHold/blob/056e221f458b884ddd6fc1cedc7c46444468a9bf/docs/requirements-register.md)
 at extraction.
 
@@ -84,6 +90,7 @@ python -c 'from arenaplan.resources import demo_resources, emit_resource_certifi
 cd build/proofs
 rocq compile MemoryPlannerContracts.v
 rocq compile MemoryPlannerResources.v
+rocq compile MemoryPlannerCertificates.v
 rocq compile Example.v
 ```
 

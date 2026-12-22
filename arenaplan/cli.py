@@ -62,7 +62,8 @@ def source_identity() -> dict[str, str]:
     names = ("__init__.py", "__main__.py", "cli.py", "core.py", "contracts.py",
              "resources.py", "adapters.py", "structure.py", "_stacks.py",
              "_intervals.py", "_corpus.py", "proofs/MemoryPlannerContracts.v",
-             "proofs/MemoryPlannerResources.v", "native/interfaces.json",
+             "proofs/MemoryPlannerResources.v", "proofs/MemoryPlannerCertificates.v",
+             "native/interfaces.json",
              "idealloc.py", "native/idealloc/bridge.rs",
              "native/tflm_demo.cpp", "native/tflm_checked_plan.h")
     return {f"arenaplan/{name}": hashlib.sha256((package / name).read_bytes()).hexdigest()
