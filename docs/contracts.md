@@ -1,0 +1,92 @@
+# Contracts and resource budgets
+
+An interval should end when the next user can safely overwrite the bytes.
+That can be much later than the point where a local variable goes out of scope.
+ArenaPlan can derive conflicts by exploring bounded sequences of events you
+provide.
+
+## Observe a delayed completion
+
+```python
+from arenaplan import check_placement, parse_instance
+from arenaplan.contracts import demo_contract, extract_contract
+from arenaplan.resources import demo_resources
+
+layout = demo_resources()["placement"]
+for late in (False, True):
+    report = extract_contract(demo_contract(late_completion=late))
+    instance = parse_instance(report["instance"])
+    print(late, check_placement(instance, layout))
+```
+
+The ordinary contract allows the two phases of each worker to share
+storage. In the late variant, the second phase starts before the first
+device operation finishes. The same layout now fails with overlap findings.
+
+Use `python -m arenaplan contracts --json` for a complete extraction report
+or pass `--contract FILE` to analyze your own. The report's `instance` field
+is valid input to `parse_instance`. `evidence.local_conflict_witnesses`
+records where the simultaneous uses occurred.
+
+## Model a bounded request
+
+Start with the [example constructor](../arenaplan/contracts.py) and edit
+its returned data. `slots` is the maximum number of simultaneous requests.
+Each slot gets distinct buffer identities. All pairs across slots conflict.
+Within a slot the extractor unions conflicts over all declared branches
+and bounded repetitions. Expansion limits fail the extraction before a
+partial graph can be returned.
+
+An `acquire` opens a lease. `retain` and `drop` track additional holders.
+Device submission and completion events use matching tokens. A typical
+release sequence is `release`, `revoke`, `complete` for any remaining device
+work, `sweep`, `scrub` and `barrier`. The barrier closes the lease. Every
+normal, exception, cancellation or timeout path must drain its leases
+before the terminal `finish` event.
+
+## Check physical backing and deadlines
+
+```sh
+python -m arenaplan resources --json
+python -m arenaplan resource-proof --json
+```
+
+With no file, both commands use `demo_resources(compact=True)`. This
+example uses 4-byte and 3-byte buffers so the generated arithmetic fits
+Rocq's unary natural numbers. MiB-sized values can overflow the prover's
+stack during evaluation. Input files retain their exact byte counts.
+
+Pass a JSON file with `--resource-budget FILE` to either command.
+[demo_resources](../arenaplan/resources.py) gives the complete input shape.
+It combines a contract and placement with per-pool `reserved_bytes` and
+`overhead_bytes`, a `time_unit`, `step_bounds` for each operation, and a
+`reuse_deadline`. The checker counts occupied bytes across simultaneous
+slots and checks the positioned span plus overhead. Elapsed time includes
+the release request through the end of the reuse barrier. The caller
+supplies time bounds that already account for scheduling and device delays.
+
+## Rocq models
+
+[MemoryPlannerContracts.v](../arenaplan/proofs/MemoryPlannerContracts.v)
+models separation, reuse barriers and candidate selection.
+[MemoryPlannerResources.v](../arenaplan/proofs/MemoryPlannerResources.v)
+models credit and duration bounds. Requirement IDs in their comments refer
+to the [FreeHold source register](https://github.com/symbiogenesis/FreeHold/blob/056e221f458b884ddd6fc1cedc7c46444468a9bf/docs/requirements-register.md)
+at extraction.
+
+To replay the example with Rocq 9.3.0 and Stdlib 9.2.0, run the following
+in a POSIX shell from the project root.
+
+```sh
+mkdir -p build/proofs
+cp arenaplan/proofs/*.v build/proofs/
+python -c 'from arenaplan.resources import demo_resources, emit_resource_certificate; print(emit_resource_certificate(demo_resources(compact=True)))' > build/proofs/Example.v
+cd build/proofs
+rocq compile MemoryPlannerContracts.v
+rocq compile MemoryPlannerResources.v
+rocq compile Example.v
+```
+
+The emitted examples check concrete arithmetic. The theorems rely on the
+mathematical models. They leave the Python implementation, completeness of
+the contract, actual device behavior and target timing as separate obligations.

@@ -1,0 +1,109 @@
+# ArenaPlan
+
+ArenaPlan assigns fixed byte offsets to buffers whose lifetimes are known
+in advance. Give it the layout you use today. It checks that layout first,
+then considers alternatives and rejects any that would grow even one pool.
+
+Use it offline for inference arenas, packet processing, audio pipelines or
+bounded service scratch space. The Python library and CLI need only the
+standard library at runtime. The target can consume the resulting offsets
+without running Python or a solver.
+
+## Try it
+
+With Python 3.12 or newer, run directly from a checkout.
+
+```sh
+git clone https://github.com/symbiogenesis/ArenaPlan.git
+cd ArenaPlan
+python -m arenaplan demo
+```
+
+The demo models four workers. Each worker uses 4 MiB of scratch, then
+3 MiB, and never needs both at once. Workers can overlap, so each keeps
+its own slot. The checked layout uses **16 MiB instead of 28 MiB**.
+These are constructed buffer sizes. A real device may need additional
+memory for alignment, metadata, and work still in flight.
+
+To install the library and the `arenaplan` command in your environment,
+run `python -m pip install .` from the checkout.
+
+## See why two buffers can share bytes
+
+The [pipeline](examples/instance.json) starts with a
+[9-byte layout](examples/baseline.json). Decode and filter occupy 7 bytes
+together at tick 1. At tick 2 decode has finished, so encode can reuse its
+first two bytes.
+
+```text
+                         time                    scratch bytes
+                      0  1  2  3               0 1 2 3 4 5 6
+decode     4 bytes    #  #  .  .     tick 1    D D D D F F F
+filter     3 bytes    .  #  #  .     tick 2    E E . . F F F
+encode     2 bytes    .  .  #  #
+```
+
+Produce a layout and independently replay its optimality claim.
+
+```sh
+python -m arenaplan plan --instance examples/instance.json --baseline examples/baseline.json --two-stack --two-stack-max-objects 3 --certify --json > result.json
+python -m arenaplan verify --instance examples/instance.json --evidence result.json
+```
+
+The result is `checked optimal` at **7 bytes**. Its `placement` array is
+the usable layout. Keep the complete result for replay. If decode can
+remain active through tick 2, extend its interval to `[0, 3)`. The
+7-byte layout then fails the overlap check.
+
+## Use the Python API
+
+```python
+import json
+from pathlib import Path
+
+import arenaplan as ap
+
+def read(name):
+    return json.loads(Path("examples", name).read_bytes())
+
+instance = ap.parse_instance(read("instance.json"))
+candidate = ap.TwoStackCandidate(max_objects=3)
+result = ap.plan(instance, read("baseline.json"), candidates=[candidate], certify=True)
+assert result["placement"] is not None
+assert ap.verify_evidence(instance, result)["status"] == "checked optimal"
+print(result["placement"])
+```
+
+You can also supply candidate arrays or callables that take an instance
+and return an array. A rejected candidate or a failed callback leaves
+the checked incumbent available. An invalid baseline stops planning.
+Use `ap.solve(instance)` for small problems without a baseline.
+
+## Choose a starting point
+
+| Goal | Entry point |
+| --- | --- |
+| Validate offsets from another allocator | [Input format and placement checks](docs/planning.md#input-format) |
+| Improve an existing layout | [Selection, search and replay](docs/planning.md#selection-and-evidence) |
+| Pack crossing lifetimes at peak live load | [Two-stack placement](docs/planning.md#two-stack-placement) |
+| Account for retained references and device work | [Contracts and resource budgets](docs/contracts.md) |
+| Use MiniMalloc, ExecuTorch or TFLite Micro | [Optional adapters](docs/adapters.md) |
+| Inspect the conditional Rocq results | [Models and proof scope](docs/contracts.md#rocq-models) |
+
+**Scope matters.** A plan is valid for the lifetimes, conflicts, pool
+limits and alias relationships you supply. ArenaPlan cannot discover an
+omitted device access or establish that your program follows its contract.
+Exact search and replay can grow exponentially. A budget cutoff leaves
+the stronger claim unknown.
+
+## Development and origin
+
+Run `python -m unittest discover -v` from a checkout. To build the source
+archive and wheel, run `uv build`. No framework installation or network
+access is required for the Python tests.
+
+ArenaPlan originated in [FreeHold](https://github.com/symbiogenesis/FreeHold).
+It has its own Python API, CLI, tests and release history. See
+[NOTICE](NOTICE) for the source revision and attribution.
+Code, data and proof sources use [Apache-2.0](LICENSE.md).
+Documentation uses [CC BY 4.0](LICENSE-docs.md).

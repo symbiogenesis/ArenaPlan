@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[project]
+name = "arenaplan"
+version = "0.1.0"
+description = "Static memory planning with checked placements, per-pool bounds and replayable evidence"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0 AND CC-BY-4.0"
+license-files = ["LICENSE.md", "LICENSE-docs.md", "NOTICE"]
+dependencies = []
+keywords = ["static-memory", "memory-planning", "embedded", "allocation"]
+
+[project.scripts]
+arenaplan = "arenaplan.cli:main"
+
+[project.urls]
+Repository = "https://github.com/symbiogenesis/ArenaPlan"
+Issues = "https://github.com/symbiogenesis/ArenaPlan/issues"
+
+[tool.uv.build-backend]
+module-root = ""
+source-include = ["docs/**", "examples/**", "tests/**"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "A002", "N802", "S310", "S311", "RUF100"]

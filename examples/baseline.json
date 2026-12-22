@@ -1,0 +1,5 @@
+[
+  {"id": "decode", "pool": "scratch", "offset": 0},
+  {"id": "filter", "pool": "scratch", "offset": 4},
+  {"id": "encode", "pool": "scratch", "offset": 7}
+]

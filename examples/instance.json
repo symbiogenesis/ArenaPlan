@@ -1,0 +1,10 @@
+{
+  "name": "three-stage-pipeline",
+  "pools": [{"id": "scratch", "capacity": 9}],
+  "buffers": [
+    {"id": "decode", "size": 4, "allowed_pools": ["scratch"], "intervals": [[0, 2]]},
+    {"id": "filter", "size": 3, "allowed_pools": ["scratch"], "intervals": [[1, 3]]},
+    {"id": "encode", "size": 2, "allowed_pools": ["scratch"], "intervals": [[2, 4]]}
+  ],
+  "assumptions": ["All decode accesses complete before encode starts at tick 2."]
+}

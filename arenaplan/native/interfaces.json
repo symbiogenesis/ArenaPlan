@@ -1,0 +1,37 @@
+{
+  "tflite_micro": {
+    "license_url": "https://github.com/tensorflow/tflite-micro/blob/4eaa491c1c8dedd9a3baf421968afd0d5b82f6aa/LICENSE",
+    "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "boundary": "MicroMemoryPlanner C++ virtual interface",
+    "license": "Apache-2.0",
+    "commit": "4eaa491c1c8dedd9a3baf421968afd0d5b82f6aa",
+    "headers": [
+      {
+        "path": "tensorflow/lite/micro/memory_planner/micro_memory_planner.h",
+        "sha256": "a726331f339ac271a3330e44a17a7a7ef0912f1b72f5b341614b59cb448e9b50"
+      },
+      {
+        "path": "tensorflow/lite/micro/micro_common.h",
+        "sha256": "8776c46a74d8959d6e9543f2d52b3544c537f93942c4b7312828ba5ac57a33db"
+      }
+    ]
+  },
+  "executorch": {
+    "license_url": "https://github.com/pytorch/executorch/blob/3b60683923245cf472b7323426920e15623ba361/LICENSE",
+    "boundary": "MemoryPlanningAlgorithmSuite algorithm callback -> MemoryAlgoResult",
+    "sha256": "f141012f46c9a2d409fe22d1629b6bede532fcbc4f6405e0dfef6178c8a32550",
+    "license": "BSD-3-Clause",
+    "commit": "3b60683923245cf472b7323426920e15623ba361",
+    "tag": "v1.5.1",
+    "identity_scope": "The sha256 is the file's bytes at the tag and in executorch 1.5.1's Linux and macOS wheels; the win_amd64 wheel stores CRLF line endings and does not match.",
+    "interface": "exir/memory_planning.py"
+  },
+  "schema_version": 1,
+  "minimalloc": {
+    "interface": "python/minimalloc/_bindings.cpp",
+    "commit": "9f5cf810fec4494df473c23cffd0567989e81b69",
+    "license": "Apache-2.0",
+    "license_url": "https://github.com/google/minimalloc/blob/9f5cf810fec4494df473c23cffd0567989e81b69/LICENSE",
+    "boundary": "Python Solver.solve(Problem) -> Solution or None"
+  }
+}
