@@ -31,7 +31,7 @@ def check_archives(wheel: Path, sdist: Path) -> dict[str, str]:
     if not any(name.endswith(".v") for name in package) or not any(
             name.endswith(".cpp") for name in package):
         raise ValueError("checkout lacks proof or native source files")
-    extras = {"CHANGELOG.md", "CONTRIBUTING.md", "README.md", "PLAN.md"}
+    extras = {"CHANGELOG.md", "CONTRIBUTING.md", "README.md"}
     for directory in ("examples", "docs", "tests", "viewer", "scripts", "schemas", "benchmarks"):
         extras.update(path.relative_to(ROOT).as_posix() for path in (ROOT / directory).rglob("*")
                       if path.is_file() and "__pycache__" not in path.parts)

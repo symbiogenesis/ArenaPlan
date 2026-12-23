@@ -30,7 +30,7 @@ Issues = "https://github.com/symbiogenesis/ArenaPlan/issues"
 [tool.uv.build-backend]
 module-root = ""
 source-include = [
-    "CHANGELOG.md", "CONTRIBUTING.md", "PLAN.md",
+    "CHANGELOG.md", "CONTRIBUTING.md",
     "benchmarks/**", "docs/**", "examples/**", "schemas/**",
     "scripts/**", "tests/**", "viewer/**",
 ]

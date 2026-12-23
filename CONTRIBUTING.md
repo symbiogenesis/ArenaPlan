@@ -43,7 +43,7 @@ This may download the build backend specified in [pyproject.toml](pyproject.toml
 
 Keep [the source inventory](arenaplan/cli.py) current when adding packaged
 files. Update [the changelog](CHANGELOG.md) for user-visible changes and
-link completed [plan items](PLAN.md) to their evidence. Keep new code, data
+link the relevant guide to its validation evidence. Keep new code, data
 and proofs under Apache-2.0 and documentation under CC BY 4.0. Preserve
 third-party notices and describe any imported material in [NOTICE](NOTICE).
 

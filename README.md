@@ -109,6 +109,7 @@ the inputs and exactly which arena bytes were counted.
 | Compare a native idealloc candidate | [Rust bridge and checked fallback](docs/adapters.md#idealloc) |
 | Produce or replay a native LRAT certificate | [Optional certificate backend](docs/certificates.md) |
 | Migrate saved evidence or validate file shapes | [JSON schemas and scope](docs/formats.md) |
+| Compare placement decisions across implementations | [HoldFast and TFLite Micro cross-checks](docs/cross-check.md) |
 | Replay a placement or a small SAT query in Rocq | [Placement model](docs/placement-proof.md) and [query model](docs/query-proof.md) |
 | Inspect the conditional Rocq results | [Models and proof scope](docs/contracts.md#rocq-models) |
 
@@ -120,8 +121,8 @@ the stronger claim unknown.
 
 ## Development and origin
 
-See the [development plan](PLAN.md) for priorities and acceptance criteria
-and the [contributor guide](CONTRIBUTING.md) for release and proof checks.
+See the [changelog](CHANGELOG.md) for release history and the
+[contributor guide](CONTRIBUTING.md) for release and proof checks.
 
 Run `python -m unittest discover -v` from a checkout. To build the source
 archive and wheel, run `uv build`. No framework installation or network
