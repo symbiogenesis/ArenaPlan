@@ -140,6 +140,7 @@ class TestCli(unittest.TestCase):
 
     def test_planner_controls_are_action_specific(self) -> None:
         unsupported = (
+            ("--allow-pool-regression", (None,), ("check", "solve", "verify", "demo", "certify-lrat")),
             ("--work-budget", ("0", "1"),
              ("check", "verify", "contracts", "demo-tflm", "resources", "resource-proof")),
             ("--replay-budget", ("1", "100000"), ("check", "contracts", "demo-tflm")),
@@ -216,6 +217,7 @@ class TestCli(unittest.TestCase):
             for command, mode, cap, total in (
                 (["solve", "--mode", "global"], "global", 1, 2),
                 (["solve", "--mode", "limited", "--pool-limits", str(limits)], "limited", 0, 9),
+                (["plan", "--baseline", str(baseline), "--allow-pool-regression"], "total-only", 1, 2),
                 (["plan", "--baseline", str(baseline)], "baseline", 0, 9),
             ):
                 args = [*command, "--instance", str(instance), "--auto", "--certify"]
@@ -236,6 +238,9 @@ class TestCli(unittest.TestCase):
                     self.assertEqual(cli.main(args), 0)
                 self.assertIn(f"{mode} search", text.getvalue())
                 self.assertIn(f"A=9, B={cap}", text.getvalue())
+                if mode == "total-only":
+                    self.assertIn("Per-pool baseline protection waived", text.getvalue())
+                    self.assertIn("B uses 1 byte, up from 0", text.getvalue())
             for name in ("baseline_placement", "baseline_pool_heights", "non_regression"):
                 del report["evidence"][name]
             saved.write_text(json.dumps(report))

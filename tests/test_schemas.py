@@ -90,6 +90,8 @@ class TestDraft202012(unittest.TestCase):
         plan = ap.plan(instance, baseline, candidates=[ap.TwoStackCandidate(max_objects=3)], certify=True)
         for result in (
             plan, ap.plan(instance, []), ap.plan(instance, baseline, certify=True, replay_budget=0),
+            ap.plan(instance, baseline, allow_pool_regression=True, auto=True, certify=True),
+            ap.plan(instance, [], allow_pool_regression=True),
             ap.solve(instance, work_budget=0), ap.solve(instance, work_budget=1),
             ap.solve(instance, mode="limited", pool_limits={"scratch": 0}),
             ap.solve(ap.parse_instance({"name": "empty", "pools": [{"id": "a", "capacity": 0}],
@@ -109,6 +111,8 @@ class TestDraft202012(unittest.TestCase):
             self.assertFalse(validator.is_valid(bad), field)
         bad = deepcopy(plan)
         bad["evidence"]["objective"]["mode"] = "global"
+        self.assertFalse(validator.is_valid(bad))
+        bad["evidence"]["objective"]["mode"] = "total-only"
         self.assertFalse(validator.is_valid(bad))
         bad = deepcopy(plan)
         bad["evidence"]["certification"]["objective"]["mode"] = "baseline"

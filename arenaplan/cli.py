@@ -26,12 +26,15 @@ def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(prog="arenaplan", description=__doc__)
+    result = argparse.ArgumentParser(prog="arenaplan", description=__doc__, allow_abbrev=False)
     result.add_argument("action", choices=("plan", "check", "solve", "verify", "demo", "contracts",
                                           "resources", "resource-proof", "demo-tflm", "structure-corpus",
                                           "certify-lrat", "replay-lrat"))
     result.add_argument("--instance", type=Path, help="portable instance JSON")
     result.add_argument("--baseline", type=Path, help="standing placement JSON, checked first")
+    result.add_argument("--allow-pool-regression", action="store_true",
+                        help="plan only: waive per-pool baseline protection for a strictly smaller total. "
+                             "Each pool must still fit its declared capacity.")
     result.add_argument("--candidate", type=Path, action="append", default=[],
                         help="candidate placement JSON; repeat for a portfolio")
     result.add_argument("--contract", type=Path, help="bounded component contract JSON")
@@ -94,6 +97,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         "pool_limits": {"solve", "certify-lrat"},
         "auto": {"plan", "solve"},
         "baseline": {"plan"},
+        "allow_pool_regression": {"plan"},
         "candidate": {"plan", "check", "certify-lrat"},
         "contract": {"contracts"},
         "resource_budget": {"resources", "resource-proof"},
@@ -104,9 +108,10 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         "two_stack": {"plan", "demo"},
         "two_stack_max_objects": {"plan", "demo", "structure-corpus"},
     }
+    flags = {"candidate", "certify", "auto", "two_stack", "allow_pool_regression"}
     for option, actions in option_actions.items():
         value = getattr(args, option)
-        supplied = bool(value) if option in {"candidate", "certify", "auto", "two_stack"} else value is not None
+        supplied = bool(value) if option in flags else value is not None
         if supplied and args.action not in actions:
             flag = "--" + option.replace("_", "-")
             raise ValueError(f"{flag} is only supported by {', '.join(sorted(actions))}")
@@ -195,6 +200,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     if two_stack is not None:
         candidates.append(two_stack)
     result = planner.plan(instance, baseline, candidates=candidates, auto=args.auto,
+                          allow_pool_regression=args.allow_pool_regression,
                           idealloc=_native_cli.bridge(args), work_budget=work_budget, certify=args.certify,
                           replay_budget=replay_budget)
     if two_stack is not None:
@@ -237,14 +243,17 @@ def main(argv: list[str] | None = None) -> int:
             mode = objective.get("mode", "LRAT")
             limits = ", ".join(f"{pool}={limit:,}" for pool, limit in objective["pool_limits"].items())
             print(f"  {mode} search, pool limits in bytes  {limits}")
+            if mode == "total-only":
+                print("  Per-pool baseline protection waived. Individual pools may grow.")
         if evidence.get("selected_candidate") is not None:
             print(f"  selected {evidence['selected_candidate']} after {evidence['search_work']:,} search steps")
         for pool, height in (evidence.get("pool_heights") or {}).items():
             before = evidence.get("baseline_pool_heights", {}).get(pool)
-            if before is None or before == height:
-                print(f"  {pool} uses {height:,} bytes")
-            else:
-                print(f"  {pool} uses {height:,} bytes, down from {before:,}")
+            usage = f"  {pool} uses {height:,} {'byte' if height == 1 else 'bytes'}"
+            if before is not None and before != height:
+                direction = "up" if height > before else "down"
+                usage += f", {direction} from {before:,}"
+            print(usage)
         if evidence.get("reason"):
             print(f"  {evidence['reason']}")
         for error in result.get("errors", []):

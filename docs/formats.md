@@ -35,6 +35,7 @@ checks exact claims. No check authenticates the producer. Use the
 | Mode | Pool limits | Baseline fields |
 | --- | --- | --- |
 | `baseline` | Heights of the rechecked baseline | Requires `baseline_placement`, `baseline_pool_heights` and `non_regression` together |
+| `total-only` | Full capacities | Same three fields, with an explicit waiver of per-pool protection. A pool can grow only if the sum strictly decreases |
 | `global` | Every pool's full capacity | Forbidden |
 | `limited` | One explicit integer ceiling per pool within capacity | Forbidden |
 
@@ -49,7 +50,7 @@ tick (or null for a clique), reserved byte count and bound for each
 witness. A null pool means the witness bounds the total. See the
 [proof rules](planning.md#certification-and-replay). The current checker
 still replays earlier Cartesian claims using their original method.
-Older v2 readers may refuse the new method.
+Older v2 readers may refuse the new method or the `total-only` mode.
 
 ## Replay an older result
 

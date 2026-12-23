@@ -1,8 +1,8 @@
 # ArenaPlan
 
 ArenaPlan assigns fixed byte offsets to buffers whose lifetimes are known
-in advance. Give it the layout you use today. It checks that layout first,
-then considers alternatives and rejects any that would grow even one pool.
+in advance. Give it the layout you use today. It checks that layout first
+and, by default, rejects any replacement that would grow even one pool.
 
 Use it offline for inference arenas, packet processing, audio pipelines or
 bounded service scratch space. The Python library and CLI need only the
@@ -80,6 +80,13 @@ the checked incumbent available. An invalid baseline stops planning.
 Use `ap.solve(instance, mode="global")` without a baseline to let the
 search trade bytes between pools up to their capacities. Try
 `ap.plan(instance, baseline, auto=True)` for automatic candidate selection.
+
+If individual reservations can change, `plan --allow-pool-regression`
+or `ap.plan(instance, baseline, auto=True, allow_pool_regression=True)`
+waives per-pool baseline protection. A pool may grow only for a strictly
+smaller total. All physical capacities and placement constraints still
+apply. Keep the [default protection](docs/planning.md#when-a-pool-may-grow)
+for FreeHold island budgets.
 
 ## Explore the examples
 

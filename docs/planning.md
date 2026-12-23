@@ -54,6 +54,7 @@ mode and numerical `pool_limits`. Text output includes both.
 | Mode | Python | CLI | Ceiling in each pool |
 | --- | --- | --- | --- |
 | Baseline | `plan(instance, baseline)` | `plan --instance I --baseline P` | Checked height of that baseline |
+| Total only | `plan(instance, baseline, allow_pool_regression=True)` | `plan --instance I --baseline P --allow-pool-regression` | Physical capacity. Growth requires a strictly smaller total |
 | Global | `solve(instance, mode="global")` | `solve --instance I --mode global` | Physical capacity |
 | Limited | `solve(instance, mode="limited", pool_limits=limits)` | `solve --instance I --mode limited --pool-limits L` | Explicit JSON object with every pool ID and an integer limit at most its capacity |
 
@@ -64,6 +65,32 @@ at A offset 8 forces B's ceiling to zero and costs 9 bytes. Global
 search can use B offset zero and pay only 2 bytes including A's
 reservation. Both [claims replay](../tests/test_core.py) with the same
 constraints and their own ceilings.
+
+### When a pool may grow
+
+The default `plan` preserves the budget of **each** pool. This matters
+when, for example, the current image has reserved zero bytes in B even
+though the hardware has room for one. Keeping the old budget lets a
+replacement fit within each previously reserved span.
+
+Use `plan --auto --allow-pool-regression` only if you can change those
+reservations. It checks the baseline first, retains it as a fallback
+and can make the same 9-to-2 byte trade as global search. Even an
+equal-total move cannot grow a pool. Capacity, allowed pools, fixed
+locations, alignment, reservations, aliases and conflicts still apply.
+The CLI shows increases and the JSON records mode `total-only`.
+Spell out CLI option names in full. The flag by itself enables no
+search. Supply candidates, `--auto` or
+a positive work budget. To specify different hard limits without a
+baseline, use `solve --mode limited`.
+
+Keep per-pool protection for FreeHold island budgets. Its
+[requirements](https://github.com/symbiogenesis/FreeHold/blob/main/docs/requirements-register.md#83-the-static-memory-plan)
+protect each island's span and admitted timing bounds for locality and
+power optimizations (R-08-012d/f). R-08-012c separately requires island
+containment. R-08-014 and R-08-015 cover interference and authorized
+reuse. ArenaPlan enforces the supplied placement constraints. FreeHold
+still checks the physical mapping, owner, timing and admission.
 
 ## Selecting candidates and budgeting work
 

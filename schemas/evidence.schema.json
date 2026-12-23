@@ -12,7 +12,6 @@
       "properties": {
         "baseline_placement": {"$ref": "#/$defs/placement"},
         "baseline_pool_heights": {"$ref": "#/$defs/extents"},
-        "non_regression": {"const": "selected pool heights <= checked retained baseline in every pool"},
         "certification": {
           "$ref": "#/$defs/receipt",
           "allOf": [{"$ref": "#/$defs/noBaseline"}],
@@ -25,12 +24,17 @@
       },
       "allOf": [
         {
-          "if": {"properties": {"objective": {"properties": {"mode": {"const": "baseline"}}}}},
+          "if": {"properties": {"objective": {"properties": {"mode": {"enum": ["baseline", "total-only"]}}}}},
           "then": {
             "properties": {"status": {"enum": ["checked feasible", "checked optimal", "unknown"]}},
             "if": {"properties": {"status": {"const": "unknown"}}},
             "then": {"$ref": "#/$defs/noBaseline"},
-            "else": {"required": ["baseline_placement", "baseline_pool_heights", "non_regression"]}
+            "else": {
+              "required": ["baseline_placement", "baseline_pool_heights", "non_regression"],
+              "if": {"properties": {"objective": {"properties": {"mode": {"const": "baseline"}}}}},
+              "then": {"properties": {"non_regression": {"const": "selected pool heights <= checked retained baseline in every pool"}}},
+              "else": {"properties": {"non_regression": {"const": "individual pools may grow only for a strictly smaller total than the checked baseline"}}}
+            }
           },
           "else": {"$ref": "#/$defs/noBaseline"}
         },
@@ -91,7 +95,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["mode", "pool_limits", "metric", "scope", "includes", "excludes"],
       "properties": {
-        "mode": {"enum": ["baseline", "global", "limited"]},
+        "mode": {"enum": ["baseline", "total-only", "global", "limited"]},
         "pool_limits": {"$ref": "#/$defs/extents"},
         "metric": {"const": "sum-pool-extents-in-bytes"},
         "scope": {"const": "legal layouts satisfying the stated componentwise pool limits"},

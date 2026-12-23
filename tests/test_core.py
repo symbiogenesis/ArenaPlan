@@ -352,3 +352,35 @@ class TestCore(unittest.TestCase):
         self.assertEqual(result["evidence"]["selected_candidate"], "greedy")
         self.assertEqual(result["placement"], _placement(0))
         self.assertEqual(memory.plan(instance, _placement(4), auto=True, work_budget=0)["placement"], _placement(4))
+
+    def test_pool_regression_requires_explicit_consent_and_real_savings(self) -> None:
+        instance = memory.parse_instance(_raw([_buffer("0", 1, allowed_pools=["a", "b"])],
+                                               pools=[{"id": "a", "capacity": 3}, {"id": "b", "capacity": 3}]))
+        baseline = _placement(1, pool="b")
+        for bad in ("false", 1, None):
+            with self.assertRaisesRegex(memory.PlannerError, "boolean"):
+                memory.plan(instance, baseline, allow_pool_regression=bad)
+        producer = unittest.mock.Mock(return_value=_placement(0))
+        invalid = memory.plan(instance, [], allow_pool_regression=True, candidates=[producer])
+        producer.assert_not_called()
+        self.assertIsNone(invalid["placement"])
+        self.assertEqual(memory.plan(instance, baseline, candidates=[producer])["placement"], baseline)
+        # Equal total with a lexicographically earlier pool, a worse total,
+        # an overflow and an unauthorized pool must all retain the fallback.
+        for candidate in (_placement(1), _placement(2), _placement(3), _placement(0, pool="c")):
+            rejected = memory.plan(instance, baseline, candidates=[candidate], allow_pool_regression=True)
+            self.assertEqual(rejected["placement"], baseline)
+            self.assertTrue(rejected["evidence"]["rejected"])
+            self.assertEqual(memory.verify_evidence(instance, rejected)["status"], "checked feasible")
+        result = memory.plan(instance, baseline, candidates=[producer], allow_pool_regression=True)
+        self.assertEqual(result["placement"], _placement(0))
+        receipt = memory.verify_evidence(instance, result)
+        self.assertEqual(receipt["objective"]["mode"], "total-only")
+        self.assertEqual(receipt["baseline_pool_heights"], {"a": 0, "b": 2})
+        for offset in (1, 2):
+            edited = deepcopy(result)
+            edited["placement"] = _placement(offset)
+            edited["evidence"]["pool_heights"]["a"] = offset + 1
+            self.assertEqual(memory.verify_evidence(instance, edited)["status"], "unknown")
+        result["evidence"]["objective"]["mode"] = "baseline"
+        self.assertEqual(memory.verify_evidence(instance, result)["status"], "unknown")

@@ -10,6 +10,10 @@
   Cartesian enumeration. Contract replay now checks JSON number types.
 * Two-stack placement and the optional idealloc bridge accept aligned
   objects when every size is divisible by every alignment.
+* [Planning with a baseline](docs/planning.md#when-a-pool-may-grow)
+  retains per-pool protection by default. The optional
+  `--allow-pool-regression` flag permits growth for a smaller total.
+  CLI options now require full names to prevent accidental opt-ins.
 
 ## 0.1.0 (2026-12-22)
 

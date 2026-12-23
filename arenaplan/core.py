@@ -21,7 +21,10 @@ from typing import Any
 MAX_INTEGER = (1 << 63) - 1
 CHECKER_VERSION = "portable-memory-checker-v2"
 CLAIM_VERSION = "arenaplan-claim-v2"
-_NON_REGRESSION = "selected pool heights <= checked retained baseline in every pool"
+_GUARANTEES = {
+    "baseline": "selected pool heights <= checked retained baseline in every pool",
+    "total-only": "individual pools may grow only for a strictly smaller total than the checked baseline",
+}
 _BASELINE_FIELDS = {"baseline_placement", "baseline_pool_heights", "non_regression"}
 MODEL = "fixed-byte-extents-half-open-unions-direct-aliases-v1"
 
@@ -581,9 +584,14 @@ def _certify_checked(instance: Instance, placement: Placement | None, heights: d
                     certificate={"method": "complete-cartesian-replay", "strict_objective_bound": bound})
 
 
-def _baseline(placement: Placement, heights: dict[str, int]) -> dict[str, Any]:
+def _baseline(placement: Placement, heights: dict[str, int], mode: str) -> dict[str, Any]:
     return {"baseline_placement": placement, "baseline_pool_heights": dict(heights),
-            "non_regression": _NON_REGRESSION}
+            "non_regression": _GUARANTEES[mode]}
+
+
+def _regresses_without_savings(heights: dict[str, int], original: dict[str, int]) -> bool:
+    return (any(height > original[pool] for pool, height in heights.items())
+            and sum(heights.values()) >= sum(original.values()))
 
 
 def _same_json(left: object, right: object) -> bool:
@@ -629,7 +637,8 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
         mode = "baseline" if retained else ("global" if limits == capacities else "limited")
     else:
         mode = objective.get("mode")
-    if mode not in ("baseline", "global", "limited") or (mode == "global" and limits != capacities):
+    if (mode not in ("baseline", "total-only", "global", "limited")
+            or (mode in ("global", "total-only") and limits != capacities)):
         raise PlannerError("invalid objective mode or global limits")
     expected = _receipt(instance, status, None, limits, mode=mode)
     if legacy:
@@ -641,14 +650,15 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
             raise PlannerError(f"{key} mismatch")
 
     scope = {}
-    if mode == "baseline":
-        if status == "checked infeasible" or evidence.get("non_regression") != _NON_REGRESSION:
+    if mode in _GUARANTEES:
+        if status == "checked infeasible" or evidence.get("non_regression") != _GUARANTEES[mode]:
             raise PlannerError("invalid baseline non-regression claim")
         baseline = evidence.get("baseline_placement")
-        heights = pool_heights(instance, baseline)
-        if heights != limits or not _same_json(heights, evidence.get("baseline_pool_heights")):
+        original = pool_heights(instance, baseline)
+        if ((mode == "baseline" and original != limits)
+                or not _same_json(original, evidence.get("baseline_pool_heights"))):
             raise PlannerError("baseline height or limit mismatch")
-        scope = _baseline(_ordered(instance, baseline), heights)
+        scope = _baseline(_ordered(instance, baseline), original, mode)
     elif _BASELINE_FIELDS & evidence.keys():
         raise PlannerError("standalone result carries baseline fields")
 
@@ -660,6 +670,8 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
         heights = pool_heights(instance, placement)
         if not _same_json(heights, evidence.get("pool_heights")) or any(h > limits[p] for p, h in heights.items()):
             raise PlannerError("height or pool-limit mismatch")
+        if mode == "total-only" and _regresses_without_savings(heights, original):
+            raise PlannerError("pool growth requires a strictly smaller total")
     if "certification" in evidence:
         # A nested attempt records the same witness under the same numerical
         # limits. Validate its binding without performing a second enumeration.
@@ -697,12 +709,18 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
 
 def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate] = (),
          work_budget: int | None = None, certify: bool = False, replay_budget: int = 100000,
-         auto: bool = False, idealloc: Candidate | None = None) -> dict[str, Any]:
-    """Keep the checked baseline's per-pool ceilings, including during exact replay.
+         auto: bool = False, idealloc: Candidate | None = None,
+         allow_pool_regression: bool = False) -> dict[str, Any]:
+    """Keep the checked baseline's per-pool ceilings unless explicitly waived.
 
+    With allow_pool_regression=True a pool may grow up to its capacity only
+    for a strictly smaller sum. All placement constraints still apply.
     Optional callbacks run only after baseline validation and bound their own
     resources. Automatic selection enables the bounded two-stack candidate.
     """
+    if type(allow_pool_regression) is not bool:
+        raise PlannerError("allow_pool_regression must be a boolean")
+    mode = "total-only" if allow_pool_regression else "baseline"
     instance = _snapshot(instance)
     if work_budget is None:
         work_budget = 100000 if auto else 0
@@ -711,10 +729,11 @@ def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate
     findings = check_placement(instance, baseline)
     if findings:
         return {"placement": None, "evidence": _receipt(
-            instance, "unknown", None, _limits(instance, None), mode="baseline",
+            instance, "unknown", None, _limits(instance, None), mode=mode,
             reason="invalid baseline refused", findings=findings, search_work=0)}
     retained = _ordered(instance, baseline)
-    return _optimize(instance, "baseline", pool_heights(instance, retained), retained,
+    limits = _limits(instance, None) if allow_pool_regression else pool_heights(instance, retained)
+    return _optimize(instance, mode, limits, retained,
                      candidates, work_budget, certify, replay_budget, auto, idealloc)
 
 
@@ -739,6 +758,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
     from .structure import TwoStackCandidate
 
     selected = retained
+    original = pool_heights(instance, retained) if mode == "total-only" else limits
     winner = "baseline" if retained is not None else None
     rejected: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
@@ -764,7 +784,10 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
             heights = pool_heights(instance, canonical)
             record["pool_heights"] = heights
             if any(h > limits[p] for p, h in heights.items()):
-                reject(record, ["componentwise pool regression" if retained is not None else "pool limit exceeded"])
+                reject(record, ["componentwise pool regression" if mode == "baseline" else "pool limit exceeded"])
+                return
+            if mode == "total-only" and _regresses_without_savings(heights, original):
+                reject(record, ["pool growth requires a strictly smaller total"])
                 return
             record["status"] = "checked feasible"
             if selected is None or _key(instance, canonical) < _key(instance, selected):
@@ -830,7 +853,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
                                 reason="search budget exhausted", **diagnostics)
         return {"placement": None, "evidence": evidence}
 
-    scope = _baseline(retained, limits) if retained is not None else {}
+    scope = _baseline(retained, original, mode) if retained is not None else {}
     evidence = _receipt(instance, "checked feasible", selected, limits, mode=mode, **scope, **diagnostics)
     if certify:
         attempt = certify_placement(instance, selected, pool_limits=limits, work_budget=replay_budget)
