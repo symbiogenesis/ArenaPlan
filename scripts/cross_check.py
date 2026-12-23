@@ -55,10 +55,16 @@ def cases() -> list[Case]:
     return result
 
 
-def _supported(raw: dict[str, Any]) -> bool:
-    return (len(raw["pools"]) == 1 and not raw["pools"][0].get("reserved")
-            and 1 <= len(raw["buffers"]) <= 64
-            and all(b["size"] > 0 and len(b["intervals"]) == 1 for b in raw["buffers"]))
+def _supported(raw: dict[str, Any], *, expanded: bool = False) -> bool:
+    """Classify the instance before asking the checker about a placement."""
+    pools, buffers = raw["pools"], raw["buffers"]
+    if not 1 <= len(buffers) <= 64 or any(b["size"] == 0 or not b.get("intervals") for b in buffers):
+        return False
+    if expanded:
+        return (1 <= len(pools) <= 64 and sum(len(p.get("reserved", [])) for p in pools) <= 64
+                and sum(len(b["intervals"]) for b in buffers) <= 64)
+    return (len(pools) == 1 and not pools[0].get("reserved")
+            and all(len(b["intervals"]) == 1 for b in buffers))
 
 
 def _tflm_input(case: Case) -> str | None:
@@ -116,21 +122,32 @@ def _consume(case: Case, header: str, work: Path) -> str:
 
 
 def compare(*, holdfast: Path | None = None, tflm: Path | None = None,
-            replay: bool = False) -> dict[str, Any]:
+            replay: bool = False, require_expanded: bool = False) -> dict[str, Any]:
     results = []
     disagreements = []
     tools = {}
+    expanded = False
+    if holdfast is None and (replay or require_expanded):
+        raise ValueError("HoldFast checkout required")
     if holdfast is not None:
         sys.path.insert(0, str(holdfast.resolve() / "tools"))
         from toolchain import arena_consumer, arena_placement
 
         if Path(arena_placement.__file__).resolve().parents[2] != holdfast.resolve():
             raise ValueError("HoldFast imported from another checkout")
+        expanded = getattr(arena_placement, "EXPANDED_PLACEMENT", False) is True
+        if require_expanded and not expanded:
+            raise ValueError("HoldFast checkout lacks expanded placement support")
+        if require_expanded:
+            shared = holdfast / "examples/arena_placement_expanded.json"
+            if shared.read_bytes() != (CASES / "expanded.json").read_bytes():
+                raise ValueError("HoldFast expansion fixtures differ from ArenaPlan")
         engine = arena_placement.Checker(holdfast)
         if replay:
             engine.replay()
         tools["holdfast"] = {"checker_sha256": hashlib.sha256(engine.source).hexdigest(),
-                             "rocq_replayed": replay}
+                             "proofs_sha256": hashlib.sha256(engine.proofs).hexdigest(),
+                             "expanded": expanded, "rocq_replayed": replay}
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         if tflm is not None:
@@ -139,16 +156,21 @@ def compare(*, holdfast: Path | None = None, tflm: Path | None = None,
             instance = parse_instance(case.instance)
             findings = check_placement(instance, case.placement)
             hf = consumer = native = "skipped"
-            if not _supported(case.instance):
+            if not _supported(case.instance, expanded=expanded):
+                if require_expanded:
+                    raise ValueError(f"HoldFast comparison would skip {case.name}")
                 hf = consumer = "unsupported"
             elif holdfast is not None:
+                can_emit = _supported(case.instance)
                 try:
                     layout = arena_placement.check(engine, case.instance, case.placement)
                 except ValueError:
-                    hf, consumer = "rejected", "not issued"
+                    hf = "rejected"
+                    consumer = "not issued" if can_emit else "unsupported"
                 else:
                     hf = "accepted"
-                    consumer = _consume(case, arena_consumer.emit(engine.module, layout), work)
+                    consumer = (_consume(case, arena_consumer.emit(engine.module, layout), work)
+                                if can_emit else "unsupported")
             data = _tflm_input(case)
             if data is None:
                 native = "unsupported"
@@ -170,10 +192,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--holdfast", type=Path, help="trusted HoldFast checkout with native tools")
     parser.add_argument("--replay", action="store_true", help="also replay HoldFast's Rocq predicates")
+    parser.add_argument("--require-expanded", action="store_true",
+                        help="require identical expansion fixtures and check every case with HoldFast")
     parser.add_argument("--tflm", type=Path, help="pinned TFLite Micro header tree including LICENSE")
     args = parser.parse_args()
-    if args.replay and args.holdfast is None:
-        parser.error("--replay requires --holdfast")
+    if (args.replay or args.require_expanded) and args.holdfast is None:
+        parser.error("--replay and --require-expanded require --holdfast")
     report = compare(**vars(args))
     print(json.dumps(report, indent=2))
     return int(bool(report["disagreements"]))

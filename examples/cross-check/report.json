@@ -1,0 +1,161 @@
+{
+  "tools": {
+    "holdfast": {
+      "checker_sha256": "d00cc44ef875569c79ca93760f832385df35356f3c82ebe374a6abff3c586f94",
+      "proofs_sha256": "3e5a5e2777a2a00634a40f65a3d3340b55febf110b424c117c480fd6750f8e16",
+      "expanded": true,
+      "rocq_replayed": true
+    },
+    "tflm": "4eaa491c1c8dedd9a3baf421968afd0d5b82f6aa"
+  },
+  "results": [
+    {
+      "case": "adjacent/reuse",
+      "python": "accepted",
+      "holdfast": "accepted",
+      "tflm": "accepted",
+      "holdfast_c": "consumed"
+    },
+    {
+      "case": "adjacent/misaligned",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "rejected",
+      "holdfast_c": "not issued"
+    },
+    {
+      "case": "adjacent/negative",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "rejected",
+      "holdfast_c": "not issued"
+    },
+    {
+      "case": "adjacent/overrun",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "rejected",
+      "holdfast_c": "not issued"
+    },
+    {
+      "case": "extended-endpoint/separate",
+      "python": "accepted",
+      "holdfast": "accepted",
+      "tflm": "accepted",
+      "holdfast_c": "consumed"
+    },
+    {
+      "case": "extended-endpoint/reuse",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "rejected",
+      "holdfast_c": "not issued"
+    },
+    {
+      "case": "conflict/separate",
+      "python": "accepted",
+      "holdfast": "accepted",
+      "tflm": "accepted",
+      "holdfast_c": "consumed"
+    },
+    {
+      "case": "conflict/reuse",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "rejected",
+      "holdfast_c": "not issued"
+    },
+    {
+      "case": "view/partial-reuse",
+      "python": "accepted",
+      "holdfast": "accepted",
+      "tflm": "unsupported",
+      "holdfast_c": "consumed"
+    },
+    {
+      "case": "view/wrong-offset",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "unsupported",
+      "holdfast_c": "not issued"
+    },
+    {
+      "case": "view/live-view",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "unsupported",
+      "holdfast_c": "not issued"
+    },
+    {
+      "case": "multiple-pools/distinct",
+      "python": "accepted",
+      "holdfast": "accepted",
+      "tflm": "unsupported",
+      "holdfast_c": "unsupported"
+    },
+    {
+      "case": "multiple-pools/collision",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "unsupported",
+      "holdfast_c": "unsupported"
+    },
+    {
+      "case": "reservation/before",
+      "python": "accepted",
+      "holdfast": "accepted",
+      "tflm": "unsupported",
+      "holdfast_c": "unsupported"
+    },
+    {
+      "case": "reservation/after",
+      "python": "accepted",
+      "holdfast": "accepted",
+      "tflm": "unsupported",
+      "holdfast_c": "unsupported"
+    },
+    {
+      "case": "reservation/one-byte",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "unsupported",
+      "holdfast_c": "unsupported"
+    },
+    {
+      "case": "multiple-intervals/gap-reuse",
+      "python": "accepted",
+      "holdfast": "accepted",
+      "tflm": "unsupported",
+      "holdfast_c": "unsupported"
+    },
+    {
+      "case": "multiple-intervals/second-interval",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "unsupported",
+      "holdfast_c": "unsupported"
+    },
+    {
+      "case": "drained-device/reuse",
+      "python": "accepted",
+      "holdfast": "accepted",
+      "tflm": "accepted",
+      "holdfast_c": "consumed"
+    },
+    {
+      "case": "late-device/reuse",
+      "python": "rejected",
+      "holdfast": "rejected",
+      "tflm": "rejected",
+      "holdfast_c": "not issued"
+    },
+    {
+      "case": "late-device/separate",
+      "python": "accepted",
+      "holdfast": "accepted",
+      "tflm": "accepted",
+      "holdfast_c": "consumed"
+    }
+  ],
+  "disagreements": []
+}

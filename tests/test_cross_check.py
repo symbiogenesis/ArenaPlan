@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Offline checks for the shared placement fixtures and native input translation."""
 
+import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from scripts import cross_check
 
@@ -23,6 +26,17 @@ class TestCrossCheck(unittest.TestCase):
         self.assertEqual(rows["reservation/one-byte"]["tflm"], "unsupported")
         self.assertEqual(rows["multiple-intervals/gap-reuse"]["holdfast"], "unsupported")
 
+    def test_recorded_comparison_covers_current_fixtures(self) -> None:
+        report = json.loads((cross_check.CASES / "report.json").read_bytes())
+        self.assertEqual(report["disagreements"], [])
+        self.assertTrue(report["tools"]["holdfast"]["rocq_replayed"])
+        for case, result in zip(cross_check.cases(), report["results"], strict=True):
+            self.assertEqual(result["case"], case.name)
+            self.assertEqual(result["python"], case.expected)
+            self.assertEqual(result["holdfast"], case.expected)
+            expected = "unsupported" if cross_check._tflm_input(case) is None else case.expected
+            self.assertEqual(result["tflm"], expected)
+
     def test_native_constraints_and_endpoints(self) -> None:
         cases = {case.name: case for case in cross_check.cases()}
         self.assertEqual(cross_check._tflm_input(cases["adjacent/reuse"]),
@@ -35,6 +49,50 @@ class TestCrossCheck(unittest.TestCase):
         self.assertEqual(late["conflicts"], [["phase-a@0", "phase-b@0"]])
         first, second = late["buffers"]
         self.assertGreater(first["intervals"][0][1], second["intervals"][0][0])
+
+    def test_expanded_decisions_do_not_issue_single_pool_headers(self) -> None:
+        cases = [case for case in cross_check.cases() if not cross_check._supported(case.instance)]
+        self.assertEqual(len(cases), 7)
+        check = Mock(side_effect=[None if c.expected == "accepted" else ValueError() for c in cases])
+        engine = SimpleNamespace(source=b"checker", proofs=b"proofs", replay=Mock())
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        shared = root / "examples/arena_placement_expanded.json"
+        shared.parent.mkdir()
+        checker = SimpleNamespace(__file__=root / "tools/toolchain/arena_placement.py",
+                                  Checker=Mock(return_value=engine), check=check)
+        tools = SimpleNamespace(arena_placement=checker, arena_consumer=Mock())
+        with patch.dict(sys.modules, toolchain=tools), patch.object(sys, "path", sys.path.copy()), \
+                patch.object(cross_check, "cases", return_value=cases):
+            legacy = cross_check.compare(holdfast=root)
+            self.assertTrue(all(row["holdfast"] == "unsupported" for row in legacy["results"]))
+            with self.assertRaisesRegex(ValueError, "lacks expanded"):
+                cross_check.compare(holdfast=root, require_expanded=True)
+            check.assert_not_called()
+            checker.EXPANDED_PLACEMENT = True
+            shared.write_bytes(b"[]")
+            with self.assertRaisesRegex(ValueError, "fixtures differ"):
+                cross_check.compare(holdfast=root, require_expanded=True)
+            shared.write_bytes((cross_check.CASES / "expanded.json").read_bytes())
+            report = cross_check.compare(holdfast=root, replay=True, require_expanded=True)
+            self.assertFalse(report["disagreements"])
+            self.assertEqual([r["holdfast"] for r in report["results"]], [c.expected for c in cases])
+            self.assertTrue(all(r["holdfast_c"] == r["tflm"] == "unsupported" for r in report["results"]))
+            self.assertEqual(check.call_count, 7)
+            engine.replay.assert_called_once()
+            tools.arena_consumer.emit.assert_not_called()
+
+    def test_expanded_limits(self) -> None:
+        raw = cross_check.cases()[0].instance
+        first = raw["buffers"][0]
+        first["intervals"] = [[0, 1]] * 63
+        raw["pools"][0]["reserved"] = [[0, 1]] * 64
+        self.assertTrue(cross_check._supported(raw, expanded=True))
+        raw["pools"][0]["reserved"].append([1, 2])
+        self.assertFalse(cross_check._supported(raw, expanded=True))
+        raw["pools"][0]["reserved"] = []
+        for count in (64, 0):
+            first["intervals"] = [[0, 1]] * count
+            self.assertFalse(cross_check._supported(raw, expanded=True))
 
     def test_disagreement_preserves_reproducer(self) -> None:
         case = cross_check.cases()[0]

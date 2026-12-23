@@ -29,6 +29,13 @@ uv run --offline --isolated --no-dev --frozen --project ../HoldFast/tools \
   --tflm /path/to/tflite-micro > cross-check.json
 ```
 
+For the [expanded comparison](#holdfast-expansion-fixtures), add
+`--require-expanded` and set `HOLDFAST_NO_CACHE=1` for fresh kernel replay.
+This option requires a HoldFast checkout advertising `EXPANDED_PLACEMENT`,
+checks both copies of the fixtures byte for byte and fails if a case
+would be skipped. Without the option, the driver detects the checkout's
+capability and reports unsupported shapes separately.
+
 Inspect the exit code and the report together. Differences from expected
 decisions or failures to consume accepted HoldFast layouts produce exit
 code 1 and include the full instance and placement under `disagreements`
@@ -41,8 +48,13 @@ On 2026-12-22 in WSL on ARM64, Python 3.15.3 and GCC/G++ 15.2.0 ran the
 comparison at HoldFast revision `b15737dd86dd8705ce953c5b1d10ac77550c152f`
 and TFLite Micro revision `4eaa491c1c8dedd9a3baf421968afd0d5b82f6aa`.
 HoldFast's `Checker.replay()` succeeded under its normal proof cache
-policy. All supported decisions agreed. There were no disagreements to
-retain.
+policy and again with the cache disabled. The original checker covered
+14 decisions. The local HoldFast integration at
+`62731afea0e5094378d2e0432dd896bb4e7f14b2` added the last seven.
+The [expanded run](../examples/cross-check/report.json) used the same
+TFLite Micro revision and fresh Rocq replay. ArenaPlan and HoldFast both
+accepted 10 placements and rejected 11. All supported native decisions
+agreed.
 
 | Case group | Python accepted / rejected | HoldFast accepted / rejected | TFLite Micro accepted / rejected | HoldFast C layouts consumed |
 | --- | --- | --- | --- | ---: |
@@ -51,7 +63,7 @@ retain.
 | Explicit conflict | 1 / 1 | 1 / 1 | 1 / 1 | 1 |
 | View displacement and live view | 1 / 2 | 1 / 2 | unsupported | 1 |
 | Drained and late device work | 2 / 1 | 2 / 1 | 2 / 1 | 2 |
-| Expanded inputs | 4 / 3 | unsupported | unsupported | 0 |
+| Expanded inputs | 4 / 3 | 4 / 3 | unsupported | 0 |
 
 The [C probe](../scripts/cross_check_holdfast.c) exercises the generated
 consumer only after HoldFast accepts a layout. It checks byte positions,
@@ -71,8 +83,19 @@ runtime output, or verification of the translation code.
 two pools, boundary contact with reserved bytes, and reuse in a gap
 between two intervals. Each group contains an `instance` object and two
 maps from case names to ordinary placement arrays, `accepted` and
-`rejected`. These are synthetic Apache-2.0 fixtures for future comparison.
-The recorded HoldFast revision requires one unreserved pool and one
-positive interval per buffer. Expanded support still needs changes and
-proofs in HoldFast, followed by a cross-check of those shapes. The driver
-currently excludes all seven from the external comparisons.
+`rejected`. HoldFast's local copy is `examples/arena_placement_expanded.json`.
+These synthetic fixtures use Apache-2.0.
+
+The local HoldFast checkout includes checker and proof commit `fc54ba0d`
+and fixture commit `7c3ee7c3`. They have not been pushed to HoldFast.
+The original public pin above reports all seven as unsupported. The
+expanded checker accepts 1–64 pools and 1–64 positive-sized buffers,
+with at least one lifetime per buffer. It allows up to 64 lifetime
+intervals and 64 reserved spans in total, counted before merging.
+
+HoldFast's `tools/rocq/arena_placement.v` checks the translated predicates
+for valid reservations, exclusion of reserved bytes and comparisons of
+every pair of lifetimes across pools. Decoding, iteration and execution of
+those predicates remain trusted. Both the generated C consumer and the
+TFLite Micro probe still require one unreserved pool and one interval per
+buffer. The driver never issues a truncated layout to either consumer.
