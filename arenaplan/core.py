@@ -440,6 +440,41 @@ def _receipt(instance: Instance, status: str, placement: Placement | None,
             **extra}
 
 
+def _coexist(left: Buffer, right: Buffer, conflicts: set[tuple[str, str]]) -> bool:
+    if (left.id, right.id) in conflicts or (right.id, left.id) in conflicts:
+        return True
+    # Parsed time ranges are sorted disjoint unions. Skip exhausted
+    # ranges once, even for long alternating lifetimes.
+    j = 0
+    for start, end in left.intervals:
+        while j < len(right.intervals) and right.intervals[j][1] <= start:
+            j += 1
+        if j == len(right.intervals):
+            return False
+        if right.intervals[j][0] < end:
+            return True
+    return False
+
+
+def _check_demand(members: list[Buffer], conflicts: set[tuple[str, str]],
+                  tick: int | None, names: object) -> list[Buffer]:
+    """Check a proposed witness using only the original eligible roots."""
+    by_id = {b.id: b for b in members}
+    selected = []
+    for name in _sequence(names, "demand witness"):
+        root = by_id.pop(_text(name, "buffer id"), None)
+        if root is None:
+            raise PlannerError("duplicate or ineligible demand witness")
+        selected.append(root)
+    if tick is not None:
+        _number(tick, "demand tick")
+        if not all(any(a <= tick < b for a, b in root.intervals) for root in selected):
+            raise PlannerError("inactive demand witness")
+    elif not all(_coexist(a, b, conflicts) for a, b in itertools.combinations(selected, 2)):
+        raise PlannerError("demand witness is not a clique")
+    return selected
+
+
 def _disjoint_roots(roots: list[Buffer], conflicts: set[tuple[str, str]],
                     target: int) -> tuple[int | None, list[Buffer]]:
     """Witness disjoint byte demand without consulting search or candidate offsets."""
@@ -457,20 +492,28 @@ def _disjoint_roots(roots: list[Buffer], conflicts: set[tuple[str, str]],
         if live > peak:
             peak, tick = live, time
     active = [b for b in roots if tick is not None and any(s <= tick < e for s, e in b.intervals)]
-    if (peak == target or len(active) == len(roots)
+    if (peak >= target or len(active) == len(roots)
             or (not conflicts and all(len(b.intervals) == 1 for b in roots))):
         # Pairwise intersecting single intervals share a common tick.
         return tick, active
 
     # Pairwise coexistence suffices even if there is no single common tick.
-    # A greedy clique may miss the best bound. Only the selected pairs matter.
     clique: list[Buffer] = []
     for root in sorted(roots, key=lambda b: (-b.size, b.id)):
-        if all(tuple(sorted((root.id, other.id))) in conflicts or
-               any(a < d and c < b for a, b in root.intervals for c, d in other.intervals)
-               for other in clique):
+        if all(_coexist(root, other, conflicts) for other in clique):
             clique.append(root)
-    if sum(b.size for b in clique) > peak:
+    weight = sum(b.size for b in clique)
+    if max(weight, peak) < target:
+        from ._clique import improve
+
+        names = improve(roots, conflicts, max(weight, peak), target)
+        if names:
+            # Discovery has no proof authority, even at first issuance.
+            try:
+                return None, _check_demand(roots, conflicts, None, names)
+            except PlannerError:
+                pass
+    if weight > peak:
         return None, clique
     return tick, active
 

@@ -109,7 +109,7 @@ the final sum of heights.
   and the earliest possible end of each positive root forced into it.
 - Simultaneously live roots need disjoint bytes. So does any clique of
   pairwise conflicting roots. Add the stronger of the live peak and a
-  greedily found clique weight to the total reserved length. Apply this
+  discovered clique weight to the total reserved length. Apply this
   bound separately to forced roots in each pool and to all roots globally.
   Counting only roots avoids charging aliases twice.
 - Take the maximum of applicable bounds. A larger offset in the same
@@ -119,6 +119,14 @@ the final sum of heights.
   total, discard branches that already exceed any original pool height.
   When the incumbent meets the cost bound, try families in input
   order to resolve ties sooner.
+
+[Clique discovery](../arenaplan/_clique.py) starts with greedy choices by
+size and degree. For up to 512 roots it can visit up to 8,192 search nodes
+per graph. Coloring the remaining graph bounds the extra weight by the
+sum of the largest size in each color class. A clique can use at most
+one root of each color. For single intervals without extra edges the
+live peak already suffices. A cutoff leaves the best checked clique
+available and makes no claim that its weight is maximal.
 
 The independent checker recomputes [lower bounds](planning.md#certification-and-replay)
 from the original instance. Its Cartesian replay checks original buffer

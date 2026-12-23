@@ -112,9 +112,21 @@ def _families(instance: Instance, pools: dict[str, Pool], limits: dict[str, int]
 
 
 def _conflict(left: Buffer, right: Buffer, edges: _Edges) -> bool:
-    return bool(left.size and right.size) and (
-        (left.id, right.id) in edges or (right.id, left.id) in edges or
-        any(a < d and c < b for a, b in left.intervals for c, d in right.intervals))
+    if not left.size or not right.size:
+        return False
+    if (left.id, right.id) in edges or (right.id, left.id) in edges:
+        return True
+    i = j = 0
+    while i < len(left.intervals) and j < len(right.intervals):
+        a, b = left.intervals[i]
+        c, d = right.intervals[j]
+        if b <= c:
+            i += 1
+        elif d <= a:
+            j += 1
+        else:
+            return True
+    return False
 
 
 def _offsets(family: _Family, pool: Pool, placed: dict[str, _Location],
@@ -181,13 +193,20 @@ def _load(roots: list[Buffer], edges: _Edges) -> int:
     for tick in sorted(events):
         live += events[tick]
         peak = max(peak, live)
-    if peak == sum(b.size for b in roots):
+    if peak == sum(b.size for b in roots) or (not edges and all(len(b.intervals) == 1 for b in roots)):
         return peak
     clique: list[Buffer] = []
     for root in sorted(roots, key=lambda b: -b.size):
         if all(_conflict(root, other, edges) for other in clique):
             clique.append(root)
-    return max(peak, sum(b.size for b in clique))
+    from ._clique import improve
+
+    lower = max(peak, sum(b.size for b in clique))
+    ids = set(improve(roots, edges, lower))
+    stronger = [b for b in roots if b.id in ids]
+    if stronger and all(_conflict(a, b, edges) for a, b in combinations(stronger, 2)):
+        lower = max(lower, sum(b.size for b in stronger))
+    return lower
 
 
 def _bounds(families: dict[str, _Family], pools: dict[str, Pool],

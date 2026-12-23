@@ -3,11 +3,13 @@
 
 import itertools
 import json
+import random
 import unittest
 from copy import deepcopy
 from unittest.mock import patch
 
 import arenaplan as ap
+from arenaplan import _clique, _search
 from benchmarks import compare
 
 
@@ -120,6 +122,47 @@ class TestDemand(unittest.TestCase):
         self.assertEqual(ap.check_placement(instance, tight), [])
         self.assertEqual(ap.certify_placement(instance, loose, work_budget=0)["status"], "unknown")
         self.assertIn("counterexample", ap.certify_placement(instance, loose))
+
+    def test_heaviest_clique_is_not_the_heaviest_vertex(self):
+        buffers = [_buffer(k, n) for k, n in zip("ABCD", (6, 4, 4, 4), strict=True)]
+        inst = _instance(buffers, [list(edge) for edge in ("AB", "BC", "BD", "CD")],
+                         [{"id": "a", "capacity": 16}])
+        placement = _placement(A=("a", 4), B=("a", 0), C=("a", 4), D=("a", 8))
+        self.assertEqual(_search._load(list(inst.buffers), set(inst.conflicts)), 12)
+        proof = ap.certify_placement(inst, placement, work_budget=0)
+        witness, = proof["certificate"]["witnesses"]
+        self.assertEqual((witness["buffers"], witness["lower_bound"]), (["B", "C", "D"], 12))
+        # Even a corrupt discovery helper cannot produce an unchecked bound.
+        with patch.object(_clique, "improve", return_value=["A", "C", "D"]):
+            self.assertEqual(_search._load(list(inst.buffers), set(inst.conflicts)), 10)
+            self.assertEqual(ap.certify_placement(inst, placement, work_budget=0)["status"], "unknown")
+
+    def test_cliques_against_exhaustive_subsets(self):
+        rng = random.Random(101)  # noqa: S311 - deterministic graphs
+        for _ in range(75):
+            names = list("abcdefg")
+            buffers = [_buffer(k, rng.randint(1, 8), [[t, t + 2] for t in rng.sample(range(8), rng.randrange(3))])
+                       for k in names]
+            edges = [list(e) for e in itertools.combinations(names, 2) if rng.randrange(4) == 0]
+            inst = _instance(buffers, edges)
+            roots, conflicts = list(inst.buffers), set(inst.conflicts)
+
+            def all_pairs(group):
+                for a, b in itertools.combinations(group, 2):
+                    if ((a.id, b.id) not in conflicts and
+                            not any(max(s, u) < min(t, v) for s, t in a.intervals for u, v in b.intervals)):
+                        return False
+                return True
+
+            optimum = max(sum(b.size for b in group) for k in range(1, 8)
+                          for group in itertools.combinations(roots, k) if all_pairs(group))
+            chosen = _clique.improve(roots, conflicts, 0)
+            group = [b for b in roots if b.id in chosen]
+            self.assertTrue(all_pairs(group))
+            self.assertEqual(sum(b.size for b in group), optimum)
+            self.assertEqual(_search._load(roots, conflicts), optimum)
+            with patch.object(_clique, "_NODES", 1):
+                self.assertLessEqual(_search._load(roots, conflicts), optimum)
 
     def test_tampering_and_older_replay_method(self):
         instance = _instance([_buffer("x", 1, [[0, 1]]), _buffer("y", 1, [[0, 1]])])
