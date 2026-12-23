@@ -81,11 +81,25 @@ its own temporary environment. From outside the checkout it exercises
 the console command, the 28 to 16 MiB demo and the 9 to 7 byte pipeline,
 then replays the saved optimum with `python -m arenaplan`.
 
-Before tagging, match the project version and changelog. A `vX.Y.Z` tag
-triggers a fresh build and checks its version. Review the complete run,
-including optional jobs, and retain the `distributions` artifact and hashes.
-The workflow has read-only repository access and never uploads to PyPI.
-After release approval, publish only those reviewed files and record the
-tag, hashes, run and package links. From that tag run
-`python scripts/check_release.py --published` to install the exact version
-from PyPI without a local cache and repeat the installed examples.
+## Publish a release
+
+Configure the [GitHub deployment environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+named `pypi` for version tags. On PyPI, register a
+[trusted publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
+for `arenaplan` with owner `symbiogenesis`, repository `ArenaPlan`, workflow
+`validate.yml` and environment `pypi`.
+
+1. Match the project version to the first changelog heading, written as
+   `## X.Y.Z (YYYY-MM-DD)`. Push the `vX.Y.Z` tag to run validation.
+   Tag pushes alone never publish.
+2. Once approved, run **Validate ArenaPlan** on that tag with **publish**
+   enabled. The [workflow](.github/workflows/validate.yml) builds one pair
+   of distributions and runs all platform, native and proof checks. The
+   upload job waits for those checks and any environment review. Only this
+   job can request a publishing identity. It downloads the tested artifact
+   by ID and publishes without a checkout or rebuild.
+3. Keep the tag, run link, `distributions` artifact and hashes together.
+   The final job checks the hashes of both files on PyPI, installs the exact
+   version with the reviewed wheel hash and repeats the examples. To repeat
+   this step locally, download the artifact into `dist/` in a clean checkout
+   of the tag and run `python scripts/check_release.py --published`.
