@@ -60,7 +60,7 @@ def source_identity() -> dict[str, str]:
     """Use the same package-relative names in the checkout and installed wheels."""
     package = Path(__file__).resolve().parent
     names = ("__init__.py", "__main__.py", "cli.py", "core.py", "contracts.py",
-             "resources.py", "adapters.py", "structure.py", "_stacks.py",
+             "_search.py", "resources.py", "adapters.py", "structure.py", "_stacks.py",
              "_intervals.py", "_corpus.py", "proofs/MemoryPlannerContracts.v",
              "proofs/MemoryPlannerResources.v", "proofs/MemoryPlannerCertificates.v",
              "native/interfaces.json",

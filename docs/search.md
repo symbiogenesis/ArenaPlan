@@ -1,0 +1,82 @@
+# Gap placement and exact search
+
+The [search code](../arenaplan/_search.py) operates on the parsed instance
+and the componentwise limits chosen by the caller. It proposes layouts
+for the [independent checker](../arenaplan/core.py). Search completeness
+alone never authorizes a checked optimality or infeasibility claim.
+
+## First fit
+
+A root and all direct views move together. The allowed pools are the
+intersection of their pool restrictions. A fixed view pins the root at
+the view's offset minus its displacement. A view at displacement `d` with
+alignment `a` requires a root address congruent to `-d` modulo `a`.
+Combining congruences gives one arithmetic progression or an empty domain,
+even for non-power-of-two alignments.
+
+First fit prioritizes fixed offsets, then fewer eligible pools, then larger
+roots. Input order resolves remaining ties by the first member of each
+family. In each pool, a reservation or a conflicting placed buffer occupying
+`[l, r)` forbids a positive-size member of size `s` at displacement `d`
+from using root addresses in `[l - s + 1 - d, r - d)`. The search skips
+those ranges directly, rounding up to the next aligned root address. For a
+reservation, checking the entire root covers all its views. For competing
+buffers, only member pairs with overlapping lifetimes or explicit conflict
+edges contribute. This allows a live view to protect just its own bytes.
+Zero-sized families still need addresses within pool capacity.
+
+The heuristic takes the first gap in each pool and picks the least increase
+in height, then the smallest pool ID and offset. Failure leaves any checked
+incumbent intact. For instance, with five bytes, two coexisting buffers of
+sizes 3 and 2, and alignment 4 for the latter, placing the larger buffer
+first at zero leaves no aligned gap. Backtracking finds offsets 2 and 0.
+
+## Branch and bound
+
+Exact search uses the same aligned gaps and lazily considers later legal
+addresses. Among similarly constrained families it tries those with more
+conflicting neighbors first. A partial assignment gives lower bounds on
+the final sum of heights.
+
+- Each pool must reach its last reservation, each assigned positive end
+  and the earliest possible end of each positive root forced into it.
+- Simultaneously live roots need disjoint bytes. So does any clique of
+  pairwise conflicting roots. Add the stronger of the live peak and a
+  greedily found clique weight to the total reserved length. Apply this
+  bound separately to forced roots in each pool and to all roots globally.
+  Counting only roots avoids charging aliases twice.
+- Take the maximum of applicable bounds. A larger offset in the same
+  pool cannot decrease this bound. At equal cost, substitute the earliest
+  possible pool and offset for each unassigned family to bound the tie
+  break. When the incumbent meets the cost bound, try families in input
+  order to resolve ties sooner.
+
+These reductions belong only to search. Independent Cartesian replay
+checks original buffer tuples, including separate choices for each view.
+
+## Work and reproducible comparisons
+
+The greedy attempt consumes one search unit, including a failed attempt.
+Each surviving exact extension assigns a root and all its views and costs
+one unit. A fresh empty layout costs one unit. Empty domains and bounds
+can eliminate entire subtrees without an extension. A zero search budget
+requests no new layout from these methods. See [planning and replay](planning.md)
+for other candidate producers and the separate replay budget.
+
+The counters measure deterministic decisions. They exclude preprocessing,
+sorting, checking and callback time. Pairwise conflict checks can require
+quadratic work and the exact search tree can still be exponential.
+
+Run `python -m unittest tests.test_search -v` for the
+[differential tests and measurements](../tests/test_search.py). The
+following synthetic cases start without a greedy seed and minimize total
+extent, breaking ties by input-order pool and offset, at full capacities.
+The original unpruned product has `(capacity - size + 1) ** count` complete
+tuples for each of these unit-aligned single-pool cases. The exact column
+counts partial assignments through search exhaustion. Neither count
+measures elapsed time or independent certificate replay.
+
+| Synthetic case | Capacity | Unpruned tuples | Exact extensions | Selected bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 12 one-byte buffers, buffer i live on [i, i+20) | 12 | 8,916,100,448,256 | 12 | 12 |
+| 16 two-byte buffers, buffer i live on [i, i+4), byte 0 reserved | 11 | 10,000,000,000,000,000 | 357 | 9 |
