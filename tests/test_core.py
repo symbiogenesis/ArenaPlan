@@ -160,6 +160,22 @@ class TestCore(unittest.TestCase):
             ensure(first["evidence"]["baseline_pool_heights"] == {"a": 8, "b": 2},
                    "baseline pool metric lost")
 
+    def test_candidate_ranking_retains_checked_coordinates_and_cost(self) -> None:
+        instance = memory.parse_instance(_raw([_buffer("0", 2), _buffer("1", 2)]))
+
+        def proposals():
+            candidate = _placement(2, 0)
+            yield candidate
+            candidate[0]["offset"] = 8
+            yield _placement(0, 2)[::-1]  # Same cost, earlier in input order.
+            yield _placement(0, 3)  # Beats the baseline but loses to the incumbent.
+
+        for result in (memory.plan(instance, _placement(0, 6), candidates=proposals()),
+                       memory.solve(instance, candidates=proposals(), work_budget=0)):
+            self.assertEqual(result["placement"], _placement(0, 2))
+            self.assertEqual(result["evidence"]["selected_candidate"], "1")
+            self.assertEqual(memory.verify_evidence(instance, result)["pool_heights"], {"a": 4})
+
     def test_certificates_are_scoped_and_replayed(self) -> None:
         instance = memory.parse_instance(_raw([_buffer("0", 2), _buffer("1", 2)], 4))
         solved = memory.solve(instance, work_budget=20, certify=True)

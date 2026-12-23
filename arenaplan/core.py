@@ -347,10 +347,9 @@ def _ordered(instance: Instance, placement: object) -> Placement:
             for b in instance.buffers]
 
 
-def _key(instance: Instance, placement: Placement) -> tuple[int, tuple[tuple[str, int], ...]]:
-    return (sum(pool_heights(instance, placement).values()),
-            tuple((_text(r["pool"], "pool"), _number(r["offset"], "offset"))
-                  for r in _ordered(instance, placement)))
+def _key(placement: Placement, heights: dict[str, int]) -> tuple[int, tuple[tuple[str, int], ...]]:
+    """Rank a checked, input-ordered layout by total extent and then coordinates."""
+    return sum(heights.values()), tuple((r["pool"], r["offset"]) for r in placement)
 
 
 def _limits(instance: Instance, limits: object) -> dict[str, int]:
@@ -831,6 +830,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
 
     selected = retained
     original = pool_heights(instance, retained) if mode == "total-only" else limits
+    selected_heights = original
     winner = "baseline" if retained is not None else None
     rejected: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
@@ -840,7 +840,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
         rejected.append({"candidate": record["candidate"], "findings": findings})
 
     def consider(label: str, generator: Candidate, work: int = 1) -> None:
-        nonlocal selected, winner
+        nonlocal selected, selected_heights, winner
         record: dict[str, Any] = {"candidate": label, "eligible": True, "work": work}
         attempts.append(record)
         try:
@@ -862,8 +862,8 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
                 reject(record, ["pool growth requires a strictly smaller total"])
                 return
             record["status"] = "checked feasible"
-            if selected is None or _key(instance, canonical) < _key(instance, selected):
-                selected, winner = canonical, label
+            if selected is None or _key(canonical, heights) < _key(selected, selected_heights):
+                selected, selected_heights, winner = canonical, heights, label
         except Exception as error:  # A failed optional producer cannot erase the incumbent.
             reject(record, [f"generator failed: {type(error).__name__}: {error}"])
             if isinstance(error, UnsupportedError):
