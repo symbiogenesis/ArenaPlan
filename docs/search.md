@@ -186,6 +186,15 @@ and [Vela's blocker search](https://github.com/nxp-imx/ethos-u-vela/blob/lf-6.18
 See the [two-pool experiment](benchmarks.md#additional-workloads) for
 the contribution of ordering and repair separately.
 
+## Tight domains
+
+If automatic search still has no fit after repair, it can try a
+[finite-domain search](finite.md). With six or more families and at
+least 12 steps left, it gets up to half the remaining steps. This pass
+propagates compatibility between pairs of families before branching
+on the family with the fewest surviving choices. A failed pass leaves
+the original domains intact for branch and bound.
+
 ## Branch and bound
 
 Exact search uses the same aligned gaps and lazily considers later legal

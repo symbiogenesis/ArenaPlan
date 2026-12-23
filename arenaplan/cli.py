@@ -74,7 +74,7 @@ def source_identity() -> dict[str, str]:
     names = ("__init__.py", "__main__.py", "cli.py", "core.py", "contracts.py",
              "_search.py", "_contour.py", "_clique.py", "_packing.py", "_portfolio.py", "_native_cli.py",
              "_pool_bounds.py", "_large_intervals.py", "reuse.py", "resources.py", "adapters.py",
-             "structure.py", "_stacks.py", "_reorder.py",
+             "structure.py", "_stacks.py", "_reorder.py", "_finite.py",
              "_intervals.py", "_corpus.py", "proofs/MemoryPlannerContracts.v",
              "proofs/MemoryPlannerResources.v", "proofs/MemoryPlannerCertificates.v",
              "proofs/MemoryPlannerPlacement.v", "proofs/MemoryPlannerQuery.v", "native/interfaces.json",

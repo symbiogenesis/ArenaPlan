@@ -467,6 +467,16 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             if result.at_bound:
                 return result
 
+    remaining = budget - result.work
+    if stop_at_bound and result.placement is None and len(families) >= 6 and remaining >= 12:
+        from . import _finite
+
+        proposal, used = _finite.propose(instance, limits, families, pools, edges, remaining // 2)
+        if used:
+            consider("finite-domains", proposal, used)
+            if result.at_bound:
+                return result
+
     def choices(family: _Family) -> Iterator[_Location]:
         total = sum(heights.values())
         size = family.root.size
