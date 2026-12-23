@@ -31,6 +31,15 @@ incumbent intact. For instance, with five bytes, two coexisting buffers of
 sizes 3 and 2, and alignment 4 for the latter, placing the larger buffer
 first at zero leaves no aligned gap. Backtracking finds offsets 2 and 0.
 
+For one unreserved pool of positive, single-interval buffers without
+views, pinned offsets or explicit conflicts, [first fit](../arenaplan/_search.py)
+scans occupied spans directly. Sorting by decreasing size is stable.
+It rounds each skipped span's end up to the new buffer's alignment.
+Automatic search can defer constructing domains until after contour
+packing because every buffer can start at zero in isolation and the
+live peak covers every individual size. [Differential tests](../tests/test_interval_greedy.py)
+compare both paths, including tight limits and interrupted searches.
+
 ## Automatic interval packing
 
 When the cheapest checked candidate still exceeds the search lower bound

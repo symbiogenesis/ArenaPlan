@@ -159,8 +159,43 @@ def _priority(family: _Family) -> tuple[bool, int]:
     return (all(b.fixed_offset is None for b in family.members), len(family.domains))
 
 
+def _simple_intervals(instance: Instance) -> bool:
+    return (len(instance.pools) == 1 and not instance.pools[0].reserved and not instance.conflicts
+            and all(b.alias_of is None and b.fixed_offset is None and b.size > 0 and len(b.intervals) == 1
+                    for b in instance.buffers))
+
+
+def _interval_greedy(instance: Instance, limit: int) -> Placement | None:
+    """First fit without family domains or a conflict graph for single intervals."""
+    pool = instance.pools[0].id
+    placed: list[tuple[int, int, int, int]] = []
+    offsets = {}
+    # All families have the same pool and pin priority. A stable sort keeps
+    # ties in input order, just as in the general first-fit pass.
+    for b in sorted(instance.buffers, key=lambda b: b.size, reverse=True):
+        start, end = b.intervals[0]
+        blocked = [(left, right) for t, u, left, right in placed if t < end and start < u]
+        blocked.sort()
+        base = 0
+        size, step = b.size, b.alignment
+        for left, right in blocked:
+            if base + size <= left:
+                break
+            # Two blockers can overlap in space when they are disjoint in
+            # time. Never move back into a range already skipped.
+            if base < right:
+                base = right + (-right) % step
+        if base + size > limit:
+            return None
+        placed.append((start, end, base, base + size))
+        offsets[b.id] = base
+    return [{"id": b.id, "pool": pool, "offset": offsets[b.id]} for b in instance.buffers]
+
+
 def greedy(instance: Instance, limits: dict[str, int]) -> Placement | None:
     """Propose one complete layout without scanning offsets. Caller checks it."""
+    if _simple_intervals(instance):
+        return _interval_greedy(instance, limits[instance.pools[0].id])
     pools = {p.id: p for p in instance.pools}
     if any(p.reserved and p.reserved[-1][1] > limits[p.id] for p in instance.pools):
         return None
@@ -196,7 +231,7 @@ def _fill(order: Iterable[str], placed: dict[str, _Location], families: dict[str
     return heights
 
 
-def _load(roots: list[Buffer], edges: _Edges) -> int:
+def _load(roots: list[Buffer] | tuple[Buffer, ...], edges: _Edges) -> int:
     """Both a simultaneous peak and any pairwise conflict clique require disjoint bytes."""
     events: dict[int, int] = {}
     for root in roots:
@@ -291,29 +326,38 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
     mode tie_limits protects the baseline when the total is unchanged.
     """
     pools = {p.id: p for p in instance.pools}
-    families = _families(instance, pools, limits)
     edges = set(instance.conflicts)
-    if any(not f.domains for f in families.values()):
-        return SearchResult(incumbent, 0, True)
-    heights, minimum = _bounds(families, pools, edges)
-    if minimum > sum(limits.values()) or any(h > limits[p] for p, h in heights.items()):
-        return SearchResult(incumbent, 0, True)
-    if not families:
-        if incumbent is not None or not budget:
-            return SearchResult(incumbent, 0, incumbent is not None)
-        return SearchResult([] if not _check_placement(instance, []) else None, 1, True)
-
-    placed: dict[str, _Location] = {}
     # Families are in first appearance order. A view adds the same constant to
     # both offsets, hence the root coordinates alone preserve lexicographic ties.
     first = {}
-    for name, family in families.items():
-        pool, domain = next(iter(family.domains.items()))
-        first[name] = pool, domain.start
+    if stop_at_bound and instance.buffers and _simple_intervals(instance):
+        # Every root can start at zero. The live peak dominates each size,
+        # so only a search past the contour needs actual aligned domains.
+        pool = instance.pools[0].id
+        minimum = _load(instance.buffers, edges)
+        if minimum > limits[pool]:
+            return SearchResult(incumbent, 0, True)
+        heights = {pool: minimum}
+        first = dict.fromkeys((b.id for b in instance.buffers), (pool, 0))
+        families = None
+    else:
+        families = _families(instance, pools, limits)
+        if any(not f.domains for f in families.values()):
+            return SearchResult(incumbent, 0, True)
+        heights, minimum = _bounds(families, pools, edges)
+        if minimum > sum(limits.values()) or any(h > limits[p] for p, h in heights.items()):
+            return SearchResult(incumbent, 0, True)
+        if not families:
+            if incumbent is not None or not budget:
+                return SearchResult(incumbent, 0, incumbent is not None)
+            return SearchResult([] if not _check_placement(instance, []) else None, 1, True)
+        for name, family in families.items():
+            pool, domain = next(iter(family.domains.items()))
+            first[name] = pool, domain.start
     best = None
     if incumbent is not None:
         by_id = {r["id"]: (r["pool"], r["offset"]) for r in incumbent}
-        best = (sum(_extents(instance, incumbent).values()), tuple(by_id[k] for k in families))
+        best = (sum(_extents(instance, incumbent).values()), tuple(by_id[k] for k in first))
         if best == (minimum, tuple(first.values())):
             return SearchResult(incumbent, 0, True)
         if stop_at_bound and best[0] == minimum:
@@ -343,7 +387,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             return
         record.update(status="checked feasible", pool_heights=extents)
         locations = {r["id"]: (r["pool"], r["offset"]) for r in candidate}
-        key = total, tuple(locations[k] for k in families)
+        key = total, tuple(locations[k] for k in first)
         if best is None or key < best:
             result.placement, best, result.producer = candidate, key, strategy
             result.at_bound = total == minimum
@@ -358,6 +402,9 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             if result.at_bound or result.work >= budget:
                 return result
 
+    placed: dict[str, _Location] = {}
+    if families is None:
+        families = _families(instance, pools, limits)
     degree = _degrees(families, edges)
     # Preserve short exact searches. Bound both the fraction spent on
     # repairs and the number of quadratic repacks on large problems.
