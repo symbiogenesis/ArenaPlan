@@ -114,6 +114,13 @@ these steps within the final search attempt. Automatic mode can stop
 at the lower bound without resolving further ties. Exact search without
 `--auto` retains full tie resolution subject to its budget.
 
+For simple interval inputs above 256 buffers, [large interval passes](large-intervals.md)
+can try mixed alignments, varying demand and dense overlaps after the
+contour. Above 512 buffers automatic search ends with these passes so
+that it can skip the quadratic general search. For 257–512 buffers it
+can also stop here with a checked fit when the contour was ineligible.
+An unfinished search still leaves any checked incumbent intact.
+
 ## Additional orders and blocker repair
 
 If the cost bound remains open, [automatic search](../arenaplan/_portfolio.py)

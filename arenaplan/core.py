@@ -1096,7 +1096,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
         else:
             attempts.append({"candidate": "exact", "eligible": True, "work": search.work,
                              "status": ("cost bound reached" if search.at_bound else
-                                        "no improvement" if complete else "budget exhausted")})
+                                        "no improvement" if complete or work < budget else "budget exhausted")})
         if search.contour_work:
             attempts[-1]["contour_work"] = search.contour_work
         if search.strategies:
@@ -1117,8 +1117,8 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
             evidence["objective"]["mode"] = mode
             evidence.update(diagnostics)
         else:
-            evidence = _receipt(instance, "unknown", None, limits, mode=mode,
-                                reason="search budget exhausted", **diagnostics)
+            reason = "search budget exhausted" if work >= budget else "no fit in bounded automatic passes"
+            evidence = _receipt(instance, "unknown", None, limits, mode=mode, reason=reason, **diagnostics)
         return {"placement": None, "evidence": evidence}
 
     if penalties:

@@ -196,6 +196,10 @@ def _interval_greedy(instance: Instance, limit: int) -> Placement | None:
 def greedy(instance: Instance, limits: dict[str, int]) -> Placement | None:
     """Propose one complete layout without scanning offsets. Caller checks it."""
     if _simple_intervals(instance):
+        if len(instance.buffers) > 512:
+            from . import _large_intervals
+
+            return _large_intervals.greedy(instance, limits[instance.pools[0].id])
         return _interval_greedy(instance, limits[instance.pools[0].id])
     pools = {p.id: p for p in instance.pools}
     if any(p.reserved and p.reserved[-1][1] > limits[p.id] for p in instance.pools):
@@ -420,6 +424,18 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             result.contour_work = contour_work
             consider("contour", candidate, contour_work)
             if result.at_bound or result.work >= budget:
+                return result
+        if families is None and len(instance.buffers) > 256:
+            from . import _large_intervals
+
+            ceiling = min(limits[instance.pools[0].id], best[0] - 1) if best else limits[instance.pools[0].id]
+            candidate, used = _large_intervals.propose(instance, minimum, ceiling, budget - result.work)
+            if used:
+                consider("large-intervals", candidate, used)
+            # The general graph and repeated full repacks below are quadratic.
+            # A bounded interval pass never claims exhaustion of the model.
+            if (result.at_bound or result.work >= budget or len(instance.buffers) > 512
+                    or (used and not contour_work and best is not None)):
                 return result
 
     placed: dict[str, _Location] = {}

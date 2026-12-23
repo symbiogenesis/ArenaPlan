@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Checks for sparse pressure orders and dense time sweeps."""
+
+import random
+import unittest
+from dataclasses import replace
+from unittest.mock import patch
+
+import arenaplan as ap
+from arenaplan import _large_intervals as large
+from arenaplan import _search
+from tests.test_interval_greedy import _case
+
+
+def _uneven(copies=160):
+    return _case([(start + 16 * i, end + 16 * i, size, 1) for i in range(copies)
+                  for start, end, size in ((3, 9, 5), (5, 11, 8), (7, 13, 2), (1, 4, 9))])
+
+
+class LargeIntervals(unittest.TestCase):
+    def test_uneven_load_tight_fit_and_replay(self):
+        instance = _uneven()
+        self.assertIsNone(_search._interval_greedy(instance, 15))
+        with patch.object(_search, "_degrees", side_effect=AssertionError("unexpected general graph")):
+            result = ap.solve(instance, auto=True, mode="limited", pool_limits={"p": 15},
+                              work_budget=1500, certify=True, replay_budget=0)
+        self.assertEqual(result["evidence"]["selected_candidate"], "large-intervals")
+        self.assertLessEqual(result["evidence"]["search_work"], 1500)
+        receipt = ap.verify_evidence(instance, result, work_budget=0)
+        self.assertEqual(receipt["status"], "checked optimal")
+        self.assertEqual(receipt["pool_heights"], {"p": 15})
+
+    def test_mixed_alignments_and_large_byte_units(self):
+        for unit in (1, 3, 1 << 50):
+            jobs = [(i, i + 1, unit * size, unit * align) for i in range(1025)
+                    for size, align in ((3, 1), (2, 4))]
+            instance = _case(jobs)
+            limit = 5 * unit
+            self.assertIsNone(large.greedy(instance, limit))
+            with patch.object(_search, "_interval_greedy", side_effect=AssertionError("quadratic first fit")):
+                result = ap.solve(instance, auto=True, mode="limited", pool_limits={"p": limit},
+                                  work_budget=1 + len(jobs))
+            self.assertEqual(result["evidence"]["selected_candidate"], "large-intervals")
+            self.assertEqual(ap.pool_heights(instance, result["placement"]), {"p": limit})
+
+    def test_dense_common_tick_bypasses_graph(self):
+        jobs = [(0, 1, size, align) for _ in range(500) for size, align in ((3, 1), (2, 4))]
+        instance = _case(jobs)
+        self.assertIsNone(large._neighbors(jobs))
+        control = large.greedy(instance, 4000)
+        candidate, work = large.propose(instance, 2500, 3200, len(jobs))
+        self.assertEqual(work, len(jobs))
+        self.assertFalse(ap.check_placement(instance, candidate))
+        self.assertLessEqual(ap.pool_heights(instance, candidate)["p"], 3200)
+        self.assertGreater(ap.pool_heights(instance, control)["p"], 3200)
+        with patch.object(_search, "_degrees", side_effect=AssertionError("unexpected general graph")):
+            result = ap.solve(instance, auto=True)
+        self.assertEqual(result["evidence"]["selected_candidate"], "large-intervals")
+        self.assertEqual(result["evidence"]["pool_heights"], {"p": 2998})
+        self.assertFalse(result["evidence"]["search_complete"])
+
+    def test_sweep_reuses_released_bytes_in_both_directions(self):
+        # Free both neighbors of the middle job, then recover the entire span.
+        jobs = [(0, 1, 10, 1), (1, 2, 3, 1), (1, 3, 3, 1), (1, 2, 4, 1), (3, 4, 10, 1)]
+        instance = _case(jobs)
+        for reverse in (True, False):
+            offsets, work = large._sweep(jobs, 10, reverse)
+            self.assertEqual(work, len(jobs))
+            self.assertEqual((offsets[0], offsets[-1]), (0, 0))
+            self.assertFalse(ap.check_placement(instance, large._rows(instance, offsets)))
+
+    def test_neighbor_sweep_matches_half_open_intersections(self):
+        jobs = [(0, 2, 4, 1), (2, 3, 2, 1), (1, 5, 3, 1), (2, 4, 1, 1), (4, 5, 8, 1)]
+        graph, pressure, edges = large._neighbors(jobs)
+        self.assertEqual(edges, 5)
+        self.assertEqual(pressure, [7, 6, 11, 6, 11])
+        for i, (start, end, _, _) in enumerate(jobs):
+            self.assertEqual(sorted(graph[i]), [j for j, (s, e, _, _) in enumerate(jobs)
+                                                if i != j and start < e and s < end])
+
+    def test_random_sparse_first_fit_and_both_sweeps(self):
+        rng = random.Random(923)  # noqa: S311 - deterministic differential test
+        for _ in range(10):
+            jobs = []
+            for _ in range(270):
+                start = rng.randrange(300)
+                jobs.append((start, start + rng.randint(1, 30), rng.randint(1, 42), rng.randint(1, 14)))
+            instance = _case(jobs)
+            for cap in (320, 2000):
+                self.assertEqual(large.greedy(instance, cap), _search._interval_greedy(instance, cap))
+            for reverse in (False, True):
+                offsets, _ = large._sweep(jobs, 2000, reverse)
+                self.assertLessEqual(ap.pool_heights(instance, large._rows(instance, offsets))["p"], 2000)
+            target = _search._load(instance.buffers, set())
+            candidate, work = large.propose(instance, target, 2000, 10_000)
+            self.assertLessEqual(work, 9 * len(jobs))
+            self.assertGreaterEqual(ap.pool_heights(instance, candidate)["p"], target)
+
+    def test_scope_budget_and_determinism(self):
+        instance = _uneven()
+        n = len(instance.buffers)
+        pool, = instance.pools
+        head, *rest = instance.buffers
+        for modified in (replace(head, size=0), replace(head, fixed_offset=0), replace(head, alias_of="1"),
+                         replace(head, intervals=()), replace(head, intervals=((0, 1), (2, 4)))):
+            self.assertEqual(large.propose(replace(instance, buffers=(modified, *rest)), 15, 20, n), (None, 0))
+        for model in (_uneven(64), replace(instance, conflicts=(("0", "1"),)),
+                      replace(instance, pools=(replace(pool, reserved=((0, 1),)),)),
+                      replace(instance, pools=(pool, replace(pool, id="q")))):
+            self.assertEqual(large.propose(model, 15, 20, n), (None, 0))
+        self.assertEqual(large.propose(instance, 15, 20, n - 1), (None, 0))
+        self.assertEqual(large.propose(instance, 15, 14, n), (None, 0))
+        first = large.propose(instance, 15, 20, n)
+        self.assertEqual(first, large.propose(instance, 15, 20, 2 * n - 1))
+        best = large.propose(instance, 15, 20, 2 * n)
+        self.assertEqual(best, large.propose(instance, 15, 20, 2 * n))
+        self.assertEqual(ap.pool_heights(instance, best[0])["p"], 15)
+        self.assertLessEqual(best[1], 2 * n)
