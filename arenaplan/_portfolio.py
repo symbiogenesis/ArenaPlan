@@ -91,9 +91,9 @@ def _moves(placed: _Layout, families: dict[str, _Family], edges: _Edges) -> Iter
     for name, (pool, base) in placed.items():
         if not families[name].root.size or base + families[name].root.size != ends[pool]:
             continue
-        group = _chain(name, placed, families, edges)
         # Moving the root alone can change its pool or fill a lower gap.
         yield [name]
+        group = _chain(name, placed, families, edges)
         for count in range(2, len(group) + 1):
             yield group[:count]
         if len(group) > 1:
@@ -176,9 +176,10 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
         return
     # Different seeds can have different local minima. Improve each
     # independently, starting with the cheapest, and keep the best overall.
-    winner = min(seeds)
+    ranked = sorted(seeds)
+    winner = ranked[0]
     improved = seeds[winner] if trials else None
-    for key in sorted(seeds):
+    for key in ranked:
         current = seeds[key]
         while winner[0] > target and trials < budget:
             seen.clear()
