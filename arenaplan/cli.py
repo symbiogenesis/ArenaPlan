@@ -47,7 +47,7 @@ def parser() -> argparse.ArgumentParser:
                         help="JSON array of [left ID, right ID, cost] triples. Limited solve may spend "
                              "up to the explicit pool limits to reduce reuse cost.")
     result.add_argument("--auto", action="store_true",
-                        help="try greedy orders, two-stack and contour packing, repair and exact search")
+                        help="enable automatic search for plan (already enabled for solve)")
     _native_cli.add_options(result)
     result.add_argument("--work-budget", type=int,
                         help="search steps (default 100000 for solve, --auto or nonempty reuse costs, otherwise 0)")
@@ -179,7 +179,8 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         two_stack = structure.TwoStackCandidate(max_objects=args.two_stack_max_objects) if args.two_stack else None
         if two_stack is not None:
             candidates.append(two_stack)
-        result = planner.plan(instance, baseline, candidates=candidates, auto=args.auto,
+        result = planner.plan(instance, baseline, candidates=candidates,
+                              auto=False if args.two_stack else (args.auto or None),
                               reuse_penalties=penalties,
                               allow_pool_regression=args.allow_pool_regression,
                               idealloc=_native_cli.bridge(args), work_budget=work_budget,
@@ -198,7 +199,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         payload = read_json(source, inputs) if source else None
         return _native_cli.run_lrat(args, instance, inputs, payload, limits)
     if args.action == "solve":
-        return planner.solve(instance, mode=args.mode or "global", pool_limits=limits, auto=args.auto,
+        return planner.solve(instance, mode=args.mode or "global", pool_limits=limits,
                              reuse_penalties=penalties,
                              idealloc=_native_cli.bridge(args), work_budget=work_budget,
                              certify=args.certify, replay_budget=replay_budget)

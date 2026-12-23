@@ -39,6 +39,11 @@ python -m arenaplan solve --instance examples/instance.json --certify
 ArenaPlan reports `checked optimal` at **7 bytes**. Giving each buffer
 its own space would take 9 bytes.
 
+`solve` automatically selects [search strategies](docs/search.md) for
+the supplied constraints and work budget. It checks candidate layouts
+before accepting them. Add `--certify` to request a proof of minimum
+bytes. A `checked feasible` result fits but may have room to shrink.
+
 | Buffer | Size | Active ticks | Byte offset |
 | --- | ---: | --- | ---: |
 | `decode` | 4 bytes | 0, 1 | 0 |
@@ -85,6 +90,8 @@ after your code returns.
 
 - [Input format](docs/planning.md#input-format) and [verification](docs/planning.md#certification-and-replay)
 - [Pool limits](docs/planning.md#when-a-pool-may-grow) and [buffer lifetimes](docs/contracts.md)
+- [Multi-pool bounds](docs/pool-bounds.md), [large intervals](docs/large-intervals.md) and [reuse costs](docs/reuse.md)
+- [SAT certificates](docs/certificates.md) and [reproducible stress cases](docs/stress.md)
 - [Interactive viewer](docs/viewer.md) and [planner integrations](docs/adapters.md)
 - [Contributing](CONTRIBUTING.md) and [changelog](CHANGELOG.md)
 

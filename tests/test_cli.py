@@ -152,6 +152,7 @@ class TestCli(unittest.TestCase):
             code, solved = invoke(["solve", "--instance", str(instance), "--work-budget", "4", "--certify"])
             ensure(code == 0 and solved["placement"][0]["offset"] == 0,
                    "solve without a supplied baseline still finds a checked placement")
+            self.assertIn("two-stack", [row["candidate"] for row in solved["evidence"]["candidates"]])
             evidence.write_text(json.dumps(solved), encoding="utf-8")
             code, verified = invoke(["verify", "--instance", str(instance), "--evidence", str(evidence)])
             ensure(code == 0 and verified["evidence"]["status"] == "checked optimal",

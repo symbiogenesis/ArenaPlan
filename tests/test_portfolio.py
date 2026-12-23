@@ -20,6 +20,17 @@ def _case(specs, cap=16):
 
 
 class TestPortfolio(unittest.TestCase):
+    def test_dispatch_is_automatic_when_search_is_requested(self):
+        instance = mixed_case(random.Random(1), 0)  # noqa: S311 - deterministic comparison
+        result = ap.solve(instance, work_budget=1000)
+        self.assertEqual(result, ap.solve(instance, work_budget=1000, auto=True))
+        baseline = _search.greedy(instance, {"A": 10000, "B": 10000})
+        self.assertEqual(ap.plan(instance, baseline)["placement"], baseline)
+        self.assertEqual(ap.plan(instance, baseline, work_budget=64),
+                         ap.plan(instance, baseline, work_budget=64, auto=True))
+        exact = ap.solve(instance, auto=False, work_budget=1000)
+        self.assertNotIn("strategies", exact["evidence"]["candidates"][-1])
+
     def test_alignment_and_pool_orders_leave_room_for_rank_repair(self):
         instance = mixed_case(random.Random(1), 0)  # noqa: S311 - deterministic comparison
         result = ap.solve(instance, auto=True, work_budget=1000)

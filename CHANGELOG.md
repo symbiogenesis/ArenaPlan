@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+* `solve` and positive-budget `plan` now choose search strategies
+  automatically. A plain `plan` still checks the supplied layout and
+  candidates. Python callers can request exact tie resolution with
+  `auto=False`. New strategies include [large interval packing](docs/large-intervals.md),
+  [rank repair](docs/search.md#additional-orders-and-blocker-repair) and
+  [finite-domain search](docs/finite.md).
+* Added replayable [alignment](docs/planning.md#certification-and-replay)
+  and [multi-pool](docs/pool-bounds.md) bounds. The optional
+  [SAT encoder](docs/certificates.md) now uses binary arithmetic for
+  larger queries.
+* Callers can supply [weighted reuse costs](docs/reuse.md). The planner
+  may spend extra memory on reuse only under explicit limited-solve
+  ceilings. Added [feasible stress workloads](docs/stress.md) and
+  benchmarks for query sizes and PyPTO reuse costs.
+
 * Reduced [planning time and peak Python allocations](docs/benchmarks.md#python-allocations)
   on the 18 comparison inputs. The planner reuses a validated snapshot
   internally, defers domain construction for single intervals and

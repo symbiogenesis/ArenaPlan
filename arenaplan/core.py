@@ -945,14 +945,15 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
 
 def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate] = (),
          work_budget: int | None = None, certify: bool = False, replay_budget: int = 100000,
-         auto: bool = False, idealloc: Candidate | None = None,
+         auto: bool | None = None, idealloc: Candidate | None = None,
          allow_pool_regression: bool = False, reuse_penalties: object = None) -> dict[str, Any]:
     """Keep the checked baseline's per-pool ceilings unless explicitly waived.
 
     With allow_pool_regression=True a pool may grow up to its capacity only
     for a strictly smaller sum. All placement constraints still apply.
     Optional callbacks run only after baseline validation and bound their own
-    resources. Automatic selection enables additional bounded strategies.
+    resources. With a positive work budget, strategies are automatic by
+    default. Omit the budget and options to check the baseline alone.
     Supplied reuse penalties break byte ties and trigger bounded refinement.
     """
     if type(allow_pool_regression) is not bool:
@@ -962,6 +963,8 @@ def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate
     if work_budget is None:
         work_budget = 100000 if auto or reuse_penalties else 0
     _number(work_budget, "work_budget")
+    if auto is None:
+        auto = work_budget > 0
     _number(replay_budget, "replay_budget")
     retained: Placement = []
     findings = _check_placement(instance, baseline, canonical=retained)
@@ -976,10 +979,12 @@ def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate
 
 def solve(instance: Instance, *, mode: str = "global", pool_limits: object = None,
           work_budget: int = 100000, certify: bool = False, replay_budget: int = 100000,
-          auto: bool = False, idealloc: Candidate | None = None,
+          auto: bool = True, idealloc: Candidate | None = None,
           candidates: Iterable[Candidate] = (), reuse_penalties: object = None) -> dict[str, Any]:
     """Search full capacities or explicit limits. Optional callbacks bound their own resources.
 
+    Search selects strategies automatically. Set auto=False to spend the
+    budget on first fit and exact tie resolution instead.
     Supplied reuse penalties break byte ties under global search. With explicit
     limits, favor lower penalty within the ceilings. Proofs cover bytes only.
     """

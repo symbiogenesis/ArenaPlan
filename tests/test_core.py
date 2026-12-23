@@ -481,7 +481,7 @@ class TestCore(unittest.TestCase):
                     _, expected = min((sum(h), loc) for loc, h in layouts.items()
                                       if (h[0] <= limits[0] and h[1] <= limits[1])
                                       or (allow and sum(h) < sum(limits)))
-                    result = memory.plan(instance, rows(baseline), work_budget=100,
+                    result = memory.plan(instance, rows(baseline), work_budget=100, auto=False,
                                          allow_pool_regression=allow, certify=True, replay_budget=0)
                     self.assertTrue(result["evidence"]["search_complete"])
                     self.assertEqual(result["placement"], rows(expected))

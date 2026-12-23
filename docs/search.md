@@ -43,7 +43,7 @@ compare both paths, including tight limits and interrupted searches.
 ## Automatic interval packing
 
 When the cheapest checked candidate still exceeds the search lower bound
-or there is no fit yet, `--auto` can try [contour packing](../arenaplan/_contour.py).
+or there is no fit yet, automatic search can try [contour packing](../arenaplan/_contour.py).
 It accepts one unreserved pool, positive single-interval buffers, no fixed
 offsets, aliases or extra edges, and sizes divisible by all alignments.
 It works in bytes. The limits depend on whether every maximal live set
@@ -111,8 +111,8 @@ and candidate insertion rank costs one step. During group repair the
 gap scan excludes ranks that cannot fit under the trial height limit.
 An insertion with no surviving rank costs one step. `contour_work` counts
 these steps within the final search attempt. Automatic mode can stop
-at the lower bound without resolving further ties. Exact search without
-`--auto` retains full tie resolution subject to its budget.
+at the lower bound without resolving further ties. Python calls with
+`auto=False` retain full tie resolution subject to their budget.
 
 For simple interval inputs above 256 buffers, [large interval passes](large-intervals.md)
 can try mixed alignments, varying demand and dense overlaps after the

@@ -110,7 +110,15 @@ attempt. [Gap selection and branch-and-bound](search.md) work on roots
 and their direct views together. Every proposal must pass the ordinary
 placement check and the current limits before it can replace a layout.
 
-`--auto` or `auto=True` also tries [two-stack placement](#two-stack-placement)
+`solve` selects strategies automatically by default. A plain `plan`
+checks the baseline and any supplied candidates. Give `plan` a positive
+work budget, `--auto`, `auto=True` or nonempty reuse costs to request
+automatic search. In Python, `auto=False` keeps first fit and branch
+and bound with full tie resolution when the budget allows it. An explicit
+CLI `--two-stack` uses the requested object limit and disables automatic
+candidate selection.
+
+Automatic search also tries [two-stack placement](#two-stack-placement)
 with a 512-object recognition limit. Configure an optional
 [idealloc bridge](adapters.md#idealloc) with `idealloc=candidate` or
 `--idealloc PATH --idealloc-sha256 HEX`. A missing executable, unsupported
@@ -120,21 +128,26 @@ automatic mode also tries [contour packing and repair](search.md#automatic-inter
 When the bound remains open it can try [additional orders and blocker
 repair](search.md#additional-orders-and-blocker-repair) on the general
 model, including multiple pools and aliases.
+For tightly constrained inputs it can [propagate remaining choices](finite.md).
+For [large interval inputs](large-intervals.md) it can place by peak
+pressure or sweep by release time, avoiding a dense conflict graph.
 It can stop at a lower bound on total bytes without enumerating equal-cost
 layouts. The evidence then distinguishes `cost_bound_reached` from
 `search_complete`. Only independent certification can claim optimality.
-The last stage uses any remaining search budget for branch and bound.
+Except for the large interval cutoff, the last stage uses any remaining
+search budget for branch and bound.
 Read `evidence.candidates`
 for eligibility, work, status, rejection details and proposed heights,
 `selected_candidate` for the winner and `placement` for the selected rows.
 The last search record's optional `strategies` lists the work, outcome
 and any checked heights of individual strategies.
 
-* `--work-budget` defaults to 100000 for `solve` or `--auto` and zero
-  otherwise. A greedy attempt costs one unit even on failure. Each
+* `--work-budget` defaults to 100000 for `solve`, `--auto` or nonempty
+  reuse costs and zero otherwise. A greedy attempt costs one unit even on failure. Each
   surviving partial root assignment in exact search costs one more.
-  `search_work` includes these, contour placements, extra greedy orders
-  and repair trials. Zero skips all automatic proposals and
+  `search_work` includes these, contour and interval placements, extra
+  greedy orders, repair trials and finite-domain steps. Bound computation
+  and reuse refinement have separate limits. Zero skips all automatic proposals and
   exact search. A zero-budget `solve` with no other producer is unknown.
 * For other producers, `work` counts calls. Files, the separately bounded
   two-stack recognizer, explicitly configured idealloc and Python callbacks
