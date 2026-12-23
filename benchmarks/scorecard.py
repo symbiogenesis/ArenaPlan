@@ -35,10 +35,10 @@ def _costs(method: str, runs: list[dict], clock: str) -> str:
     else:
         count = f"{median(work):,} ({max(work):,}) {unit}"
     times = [r[clock] / 1_000_000 for r in runs]
-    wall = f"{median(times):,.2f} ({max(times):,.2f})"
+    wall = f"{median(times):,.2f} | {max(times):,.2f}"
     worker = max(r[rss] for r in runs) / 1024
     child = max(r["child_kib"] for r in runs) / 1024
-    return f"{count} | {wall} | {worker:.1f} | {format(child, '.1f') if child else '—'}"
+    return f"{wall} | {worker:.1f} | {format(child, '.1f') if child else '—'} | {count}"
 
 
 def render(*, rerun: bool = False) -> str:
@@ -89,15 +89,21 @@ def render(*, rerun: bool = False) -> str:
         lines.append(f"| {label} | {optimal}/{len(small)} | {fits}/{len(large)} | "
                      f"{at_peak}/{len(large)} | {arena} |")
         clock = "worker_ns" if key in challenge.METHODS else "planning_ns"
-        large_costs.append(f"| A–K | {label} | {_costs(method, large, clock)} |")
-        small_costs.append(f"| 7 traces | {label} | {_costs(method, small, 'planning_ns')} |")
+        large_costs.append(f"| {label} | {_costs(method, large, clock)} |")
+        small_costs.append(f"| {label} | {_costs(method, small, 'planning_ns')} |")
 
     lines.extend(["", "### Planning cost", "",
-                  "Work and wall time show the **median (maximum)** per attempt. A single",
-                  "count means every attempt used the same amount of work. Memory columns",
-                  "show the highest peak resident set size (RSS) across attempts.", "",
-                  "| Suite | Planner | Work | Wall time (ms) | Worker (MiB) | Child (MiB) |",
-                  "| --- | --- | ---: | ---: | ---: | ---: |", *large_costs, *small_costs])
+                  "Wall time includes every attempt, even when a planner returned no",
+                  "usable layout. Worker and child columns show peak resident memory.",
+                  "These peaks can occur at different times, so don't add them together.", "",
+                  "Each planner [counts work differently](docs/benchmarks.md#reading-the-scorecard).",
+                  "Work shows the median count, with the maximum in parentheses when",
+                  "counts vary."])
+    for title, rows in (("MiniMalloc challenging suite A–K (154–454 buffers)", large_costs),
+                        ("Seven smaller traces (3–32 buffers)", small_costs)):
+        lines.extend(["", f"#### {title}", "",
+                      "| Planner | Median (ms) | Max (ms) | Worker (MiB) | Child (MiB) | Work |",
+                      "| --- | ---: | ---: | ---: | ---: | ---: |", *rows])
     return "\n".join(lines) + "\n"
 
 

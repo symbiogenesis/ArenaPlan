@@ -25,10 +25,13 @@ class TestScorecard(unittest.TestCase):
         table = scorecard.render(rerun=True)
         self.assertIn("| ArenaPlan | 7/7 | 11/11 | 11/11 |", table)
         self.assertIn("| MiniMalloc fit | 7/7 | 11/11 | 8/11 |", table)
-        self.assertIn("| A–K | ArenaPlan | 144 (93,725) steps |", table)
-        self.assertIn("| 7 traces | MiniMalloc fit | 0 backtracks |", table)
-        self.assertIn("| 7 traces | ExecuTorch | 5 (32) placements |", table)
-        self.assertIn("| A–K | idealloc | 1 iteration |", table)
+        _, large, small = table.split("#### ")
+        self.assertTrue(large.startswith("MiniMalloc challenging suite A–K"))
+        self.assertRegex(large, r"\| ArenaPlan \| .* \| 144 \(93,725\) steps \|")
+        self.assertRegex(large, r"\| idealloc \| .* \| 1 iteration \|")
+        self.assertTrue(small.startswith("Seven smaller traces"))
+        self.assertRegex(small, r"\| MiniMalloc fit \| .* \| 0 backtracks \|")
+        self.assertRegex(small, r"\| ExecuTorch \| .* \| 5 \(32\) placements \|")
         self.assertIn(table, (compare.ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_costs_include_unsuccessful_attempts_and_keep_process_peaks_separate(self):
@@ -42,7 +45,7 @@ class TestScorecard(unittest.TestCase):
             ]
         ]
         self.assertEqual(scorecard._costs("MiniMalloc", runs, "worker_ns"),
-                         "7 (500) backtracks | 2.00 (5,000.00) | 4.0 | 2.5")
+                         "2.00 | 5,000.00 | 4.0 | 2.5 | 7 (500) backtracks")
         runs[0]["backtracks"] = False
         with self.assertRaisesRegex(ValueError, "backtracks"):
             scorecard._costs("MiniMalloc", runs, "worker_ns")

@@ -30,10 +30,10 @@ the [original tools](#reproduce-the-measurements).
 
 ## Reading the scorecard
 
-The two tables answer different questions. The arena is the memory
-the target needs for the supplied buffers. The planning cost describes
-the host that produced the offsets. The target can use the offsets
-without running the planner.
+The arena table shows how much memory the target needs for the supplied
+buffers. The planning cost tables show the time and memory the host
+used to produce the offsets for each suite. The target can use the
+offsets without running the planner.
 
 Each configuration ran once per input, except for three independent
 idealloc trials. The README takes the median and maximum over individual
