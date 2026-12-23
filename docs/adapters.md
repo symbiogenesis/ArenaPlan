@@ -46,7 +46,10 @@ against the pinned v1.5.1 interface. The reviewed Linux and macOS wheels
 match. The Windows x86-64 wheel uses different line endings and is refused.
 The check covers that file only.
 
-The callback preserves the frontend's spec identities, pool assignments,
+The callback accepts the pinned suite's ordered device lists as well as
+sets. It preserves the list order for upstream greedy tie breaking and
+refuses duplicate identities. See the [paired CPU exports](benchmarks.md#workloads-and-execution).
+It preserves the frontend's spec identities, pool assignments,
 reserved input prefixes and extra padding. It accepts direct storage views
 with known roots and offsets. Chained views, overlapping concurrent
 siblings, external roots, unbounded shapes and incomplete lifetimes raise

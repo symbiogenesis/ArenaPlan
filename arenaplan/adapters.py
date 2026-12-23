@@ -366,7 +366,7 @@ class GraphModule(Protocol):
 
 
 class ExecuTorchModule(Protocol):
-    def greedy(self, alignment: int, specs: set[TensorSpec], graph_module: GraphModule,
+    def greedy(self, alignment: int, specs: set[TensorSpec] | list[TensorSpec], graph_module: GraphModule,
                graph_signature: object, extra_padding: int = 0) -> ExecuTorchResult: ...
     def get_node_tensor_specs(self, node: object) -> Iterable[TensorSpec]: ...
     def SpecAllocResult(self, mem_id: int, mem_obj_id: int,  # noqa: N802
@@ -389,7 +389,7 @@ explicitly. The unmodified greedy generator operates on a private graph copy.
         self.last_evidence: dict[str, object] = {}
         self.__name__ = "arenaplan_checked_planner"
 
-    def __call__(self, alignment: int, specs: set[TensorSpec],
+    def __call__(self, alignment: int, specs: set[TensorSpec] | list[TensorSpec],
                  graph_module: GraphModule, graph_signature: object,
                  extra_padding: int = 0) -> ExecuTorchResult:
         self.last_evidence = _failure("planning has not completed", "executorch")
@@ -399,16 +399,21 @@ explicitly. The unmodified greedy generator operates on a private graph copy.
             self.last_evidence = _failure(str(error), "executorch")
             raise UnsupportedAdapterError(str(error)) from error
 
-    def _plan(self, alignment: int, specs: set[TensorSpec], graph_module: GraphModule,
+    def _plan(self, alignment: int, specs: set[TensorSpec] | list[TensorSpec], graph_module: GraphModule,
               graph_signature: object, extra_padding: int) -> ExecuTorchResult:
         _integer(alignment, "alignment", 1)
         _integer(extra_padding, "extra_padding")
+        # The pinned suite passes ordered per-device lists at runtime, despite
+        # its set annotation. Preserve input order for greedy's equal-size ties.
+        members = set(specs)
+        if len(members) != len(specs):
+            raise UnsupportedAdapterError("duplicate spec identity in device partition")
         ordered: list[TensorSpec] = []
         for node in graph_module.graph.nodes:
             for spec in self.upstream.get_node_tensor_specs(node):
-                if spec in specs and spec not in ordered:
+                if spec in members and spec not in ordered:
                     ordered.append(spec)
-        if set(ordered) != specs:
+        if set(ordered) != members:
             raise UnsupportedAdapterError("spec identity is absent from the graph's stable node order")
         # Copy these together: shared references between graph, specs, and aliases
         # must remain shared in the generator's isolated snapshot.
@@ -433,8 +438,9 @@ explicitly. The unmodified greedy generator operates on a private graph copy.
                            other.storage_base_offset < view.storage_base_offset + view.allocated_memory)
                 if spatial and start <= other_end and other_start <= end:
                     raise UnsupportedAdapterError("concurrent overlapping sibling views are unsupported by ExecuTorch")
-        baseline = self.upstream.greedy(alignment, set(baseline_order), clone_graph,
-                                        clone_signature, extra_padding)
+        cloned = dict(zip(ordered, baseline_order, strict=True))
+        partition = [cloned[s] for s in specs] if isinstance(specs, list) else baseline_order
+        baseline = self.upstream.greedy(alignment, partition, clone_graph, clone_signature, extra_padding)
         if set(baseline.spec_dict) != set(baseline_order):
             raise UnsupportedAdapterError("baseline changed the policy-filtered spec set")
         allocations = {model_spec: baseline.spec_dict[baseline_spec]

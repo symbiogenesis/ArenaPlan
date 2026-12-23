@@ -1,0 +1,152 @@
+{
+  "instance": {
+    "name": "executorch",
+    "pools": [
+      {
+        "id": "1",
+        "capacity": 384
+      }
+    ],
+    "buffers": [
+      {
+        "id": "tensor-0",
+        "allowed_pools": [
+          "1"
+        ],
+        "size": 128,
+        "alignment": 16,
+        "intervals": [
+          [
+            0,
+            7
+          ]
+        ]
+      },
+      {
+        "id": "tensor-1",
+        "allowed_pools": [
+          "1"
+        ],
+        "size": 128,
+        "alignment": 16,
+        "intervals": [
+          [
+            1,
+            5
+          ]
+        ]
+      },
+      {
+        "id": "tensor-2",
+        "allowed_pools": [
+          "1"
+        ],
+        "size": 128,
+        "alignment": 16,
+        "intervals": [
+          [
+            3,
+            7
+          ]
+        ]
+      },
+      {
+        "id": "tensor-3",
+        "allowed_pools": [
+          "1"
+        ],
+        "size": 128,
+        "alignment": 16,
+        "intervals": [
+          [
+            5,
+            9
+          ]
+        ]
+      },
+      {
+        "id": "tensor-4",
+        "allowed_pools": [
+          "1"
+        ],
+        "size": 128,
+        "alignment": 16,
+        "intervals": [
+          [
+            7,
+            10
+          ]
+        ]
+      }
+    ],
+    "assumptions": [
+      "Caller tensor bounds and lifetimes are sound.",
+      "The suite already applied input/output policy.",
+      "ExecuTorch interface 3b60683923245cf472b7323426920e15623ba361."
+    ]
+  },
+  "baseline": [
+    {
+      "id": "tensor-0",
+      "pool": "1",
+      "offset": 256
+    },
+    {
+      "id": "tensor-1",
+      "pool": "1",
+      "offset": 128
+    },
+    {
+      "id": "tensor-2",
+      "pool": "1",
+      "offset": 0
+    },
+    {
+      "id": "tensor-3",
+      "pool": "1",
+      "offset": 128
+    },
+    {
+      "id": "tensor-4",
+      "pool": "1",
+      "offset": 0
+    }
+  ],
+  "placement": [
+    {
+      "id": "tensor-0",
+      "pool": "1",
+      "offset": 0
+    },
+    {
+      "id": "tensor-1",
+      "pool": "1",
+      "offset": 128
+    },
+    {
+      "id": "tensor-2",
+      "pool": "1",
+      "offset": 256
+    },
+    {
+      "id": "tensor-3",
+      "pool": "1",
+      "offset": 128
+    },
+    {
+      "id": "tensor-4",
+      "pool": "1",
+      "offset": 0
+    }
+  ],
+  "provenance": {
+    "source": "benchmarks/executorch_run.py",
+    "license": "Apache-2.0",
+    "kind": "constructed residual graph, real CPU export and execution",
+    "executorch_commit": "3b60683923245cf472b7323426920e15623ba361",
+    "executorch": "1.5.1",
+    "torch": "2.14.0+cpu",
+    "compared_bytes": 384,
+    "output_sha256": "6a6cbdf08ff29ffb881033143199eab570d3520f09902997bacda004480cf23d"
+  }
+}

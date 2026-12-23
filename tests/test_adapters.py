@@ -131,7 +131,7 @@ class Upstream:
     def get_node_tensor_specs(self, node: object) -> list[adapter.TensorSpec]:
         return [cast(adapter.TensorSpec, node)]
 
-    def greedy(self, alignment: int, specs: set[adapter.TensorSpec],
+    def greedy(self, alignment: int, specs: set[adapter.TensorSpec] | list[adapter.TensorSpec],
                graph_module: adapter.GraphModule, graph_signature: object,
                extra_padding: int = 0) -> adapter.ExecuTorchResult:
         ordered = [cast(adapter.TensorSpec, node) for node in graph_module.graph.nodes
@@ -168,7 +168,7 @@ class Upstream:
 
 class ZeroEndpointUpstream(Upstream):
     @override
-    def greedy(self, alignment: int, specs: set[adapter.TensorSpec],
+    def greedy(self, alignment: int, specs: set[adapter.TensorSpec] | list[adapter.TensorSpec],
                graph_module: adapter.GraphModule, graph_signature: object,
                extra_padding: int = 0) -> adapter.ExecuTorchResult:
         result = super().greedy(alignment, specs, graph_module, graph_signature, extra_padding)
@@ -320,6 +320,18 @@ class TestAdapters(unittest.TestCase):
         ensure(first.mem_offset is None and second.mem_offset is None and first.alignment == 16,
                "callback applied suite-owned output mutations")
         ensure(module.input_mem_buffer_sizes == [0, 16, 32], "baseline mutated graph prefix")
+
+    def test_exec_configured_device_lists_preserve_greedy_order(self) -> None:
+        first, second = Spec(16, [0, 1]), Spec(16, [0, 2])
+        graph = Module(Graph([first, second]))
+        callback = adapter.ExecuTorchAlgorithm(Upstream())
+        with patch.object(callback.upstream, "greedy", wraps=callback.upstream.greedy) as greedy:
+            result = callback(16, [second, first], graph, None)
+            self.assertEqual(set(result.spec_dict), {first, second})
+            self.assertEqual([s.lifetime for s in greedy.call_args.args[1]], [[0, 2], [0, 1]])
+            with self.assertRaisesRegex(adapter.UnsupportedAdapterError, "duplicate spec"):
+                callback(16, [first, first], graph, None)
+            greedy.assert_called_once()
 
     def test_aliases_and_unsupported_views(self) -> None:
         root = Spec(32, [0, 2], mem_id=2)
