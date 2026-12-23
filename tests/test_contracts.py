@@ -9,7 +9,7 @@ from collections.abc import Callable
 from itertools import combinations
 from typing import Any
 
-from arenaplan import contracts
+from arenaplan import contracts, core
 from tests import ensure
 
 
@@ -298,6 +298,23 @@ class TestContracts(unittest.TestCase):
                        "all placement constraints must survive extraction")
         expected = {frozenset((f"{a}@0", f"{b}@1")) for a in ("a", "b") for b in ("a", "b")}
         ensure(_edge_set(result) == expected, "independent request slots must not share their reservations")
+
+    def test_device_completion_changes_the_checked_minimum(self) -> None:
+        earlier = None
+        for late, mib in ((False, 16), (True, 28)):
+            source = contracts.demo_contract(late_completion=late)
+            report = contracts.extract_contract(source)
+            instance = core.parse_instance(report["instance"])
+            result = core.solve(instance, auto=True, certify=True, replay_budget=0)
+            replay = core.verify_evidence(instance, result, work_budget=0)
+            self.assertEqual(replay["status"], "checked optimal")
+            self.assertEqual(replay["pool_heights"], {"scratch": mib << 20})
+            self.assertEqual(replay["replay_work"], 0)
+            if late:
+                self.assertIsNotNone(earlier)
+                self.assertTrue(core.check_placement(instance, earlier))
+            else:
+                earlier = result["placement"]
 
     def test_evidence_identity_and_replay(self) -> None:
         source = contracts.demo_contract()

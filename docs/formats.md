@@ -44,6 +44,13 @@ per declared pool. An optional `certification` records a separate attempt
 under the same numeric limits. A cutoff can leave the outer placement
 checked feasible while the exact claim stays unknown.
 
+The new `independent-demand-lower-bound` method carries the buffer IDs,
+tick (or null for a clique), reserved byte count and bound for each
+witness. A null pool means the witness bounds the total. See the
+[proof rules](planning.md#certification-and-replay). The current checker
+still replays earlier Cartesian claims using their original method.
+Older v2 readers may refuse the new method.
+
 ## Replay an older result
 
 The reader accepts legacy `portable-memory-checker-v1` evidence without

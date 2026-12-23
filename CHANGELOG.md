@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-* Contract replay now checks JSON number types.
+* [Certification](docs/planning.md#certification-and-replay) can prove
+  optimality from simultaneous demand and explicit conflicts without
+  Cartesian enumeration. Contract replay now checks JSON number types.
 
 ## 0.1.0 (2026-12-22)
 

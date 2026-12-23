@@ -51,8 +51,9 @@ the final sum of heights.
   break. When the incumbent meets the cost bound, try families in input
   order to resolve ties sooner.
 
-These reductions belong only to search. Independent Cartesian replay
-checks original buffer tuples, including separate choices for each view.
+The independent checker recomputes [lower bounds](planning.md#certification-and-replay)
+from the original instance. Its Cartesian replay checks original buffer
+tuples, including separate choices for each view, without search reductions.
 
 ## Work and reproducible comparisons
 

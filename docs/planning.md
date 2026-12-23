@@ -100,8 +100,20 @@ for eligibility, work, status, rejection details and proposed heights,
 
 ## Certification and replay
 
-`--certify` requests a forced-extent lower-bound check or independent
-exhaustive replay. `--replay-budget` defaults to 100000 complete tuples.
+`--certify` first checks if the layout reaches a provable lower bound.
+The checker can use forced extents, a tick at which a set of buffers
+must coexist, or a set whose members conflict pairwise. Each such set
+needs disjoint storage. Only positive-sized roots contribute to the sum,
+so a view cannot double-count its backing. Add the union of the reserved
+bytes once. Use the larger of this sum and the forced extent in each
+pool. Different pools may peak at different ticks, but their witnesses
+can include only buffers forced into those pools. A single global witness
+may include movable buffers and bounds the sum over all pools.
+
+The checker reconstructs these witnesses from the original instance,
+independently of the solver. A found clique need not be the largest one.
+If the bound falls short, the gap is unresolved and the checker tries
+independent Cartesian replay. `--replay-budget` defaults to 100000 complete tuples.
 Replay does not reuse search pruning. A certification cutoff keeps
 `checked feasible` and records the inconclusive attempt in
 `evidence.certification`. When replaying a saved optimality claim, a

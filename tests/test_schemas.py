@@ -97,6 +97,11 @@ class TestDraft202012(unittest.TestCase):
         ):
             validator.validate(result)
         self.assertEqual(plan["evidence"]["status"], "checked optimal")
+        for key, value in (("tick", -1), ("pool", ""), ("buffers", ["decode", "decode"]),
+                           ("reserved_bytes", True), ("lower_bound", -1)):
+            bad = deepcopy(plan)
+            bad["evidence"]["certificate"]["witnesses"][0][key] = value
+            self.assertFalse(validator.is_valid(bad), key)
         for field in ("baseline_placement", "non_regression", "baseline_pool_heights",
                       "pool_heights", "claim_version", "objective", "certificate"):
             bad = deepcopy(plan)

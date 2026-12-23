@@ -131,6 +131,15 @@
                 {"$ref": "#/$defs/cartesian", "properties": {"strict_objective_bound": {"type": "integer", "minimum": 0}}},
                 {
                   "type": "object", "additionalProperties": false,
+                  "required": ["method", "witnesses"],
+                  "properties": {
+                    "method": {"const": "independent-demand-lower-bound"},
+                    "witnesses": {"type": "array", "minItems": 1, "uniqueItems": true,
+                                  "items": {"$ref": "#/$defs/demandWitness"}}
+                  }
+                },
+                {
+                  "type": "object", "additionalProperties": false,
                   "required": ["method", "pool_lower_bounds"],
                   "properties": {
                     "method": {"const": "independent-forced-extent-lower-bound"},
@@ -147,6 +156,17 @@
           "proof_endpoint": {"const": "independent Python feasibility checker; no source or target refinement"},
           "certificate": false
         }
+      }
+    },
+    "demandWitness": {
+      "type": "object", "additionalProperties": false,
+      "required": ["pool", "tick", "buffers", "reserved_bytes", "lower_bound"],
+      "properties": {
+        "pool": {"anyOf": [{"$ref": "#/$defs/name"}, {"type": "null"}]},
+        "tick": {"anyOf": [{"$ref": "#/$defs/quantity"}, {"type": "null"}]},
+        "buffers": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/name"}},
+        "reserved_bytes": {"type": "integer", "minimum": 0},
+        "lower_bound": {"type": "integer", "minimum": 0}
       }
     },
     "cartesian": {

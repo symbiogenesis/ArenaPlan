@@ -6,9 +6,9 @@ explicit conflicts add coexistence obligations. Empty intervals express a pure
 conflict graph. Direct aliases constrain views into a root buffer, not ownership
 or safe device completion. Every such upstream fact remains a supplied assumption.
 
-The checker never calls search. Optional exact evidence is bounded Cartesian
-replay over every legal integer placement, not a proof about this Python program
-and not an imported SAT/CP certificate. A replay budget limit is always unknown.
+The checker never calls search. Optional exact evidence uses independently
+computed lower bounds or bounded Cartesian replay over integer placements.
+An unfinished enumeration leaves the requested claim unknown.
 """
 
 import hashlib
@@ -379,6 +379,94 @@ def _receipt(instance: Instance, status: str, placement: Placement | None,
             **extra}
 
 
+def _disjoint_roots(roots: list[Buffer], conflicts: set[tuple[str, str]],
+                    target: int) -> tuple[int | None, list[Buffer]]:
+    """Witness disjoint byte demand without consulting search or candidate offsets."""
+    events: dict[int, int] = {}
+    for root in roots:
+        for start, end in root.intervals:
+            events[start] = events.get(start, 0) + root.size
+            events[end] = events.get(end, 0) - root.size
+    # Apply starts and ends at the same instant together. Recover the actual
+    # witness at that tick so the bound charges only demonstrably live roots.
+    live = peak = 0
+    tick = None
+    for time in sorted(events):
+        live += events[time]
+        if live > peak:
+            peak, tick = live, time
+    active = [b for b in roots if tick is not None and any(s <= tick < e for s, e in b.intervals)]
+    if (peak == target or len(active) == len(roots)
+            or (not conflicts and all(len(b.intervals) == 1 for b in roots))):
+        # Pairwise intersecting single intervals share a common tick.
+        return tick, active
+
+    # Pairwise coexistence suffices even if there is no single common tick.
+    # A greedy clique may miss the best bound. Only the selected pairs matter.
+    clique: list[Buffer] = []
+    for root in sorted(roots, key=lambda b: (-b.size, b.id)):
+        if all(tuple(sorted((root.id, other.id))) in conflicts or
+               any(a < d and c < b for a, b in root.intervals for c, d in other.intervals)
+               for other in clique):
+            clique.append(root)
+    if sum(b.size for b in clique) > peak:
+        return None, clique
+    return tick, active
+
+
+def _lower_bound_certificate(instance: Instance, heights: dict[str, int]) -> dict[str, Any] | None:
+    """Certify equality with a lower bound on the sum of pool extents."""
+    lower = {p.id: max((end for _, end in p.reserved), default=0) for p in instance.pools}
+    forced: dict[str, list[Buffer]] = {p.id: [] for p in instance.pools}
+    roots: list[Buffer] = []
+    for b in instance.buffers:
+        if not b.size:
+            continue
+        pool = b.fixed_pool or (b.allowed_pools[0] if len(b.allowed_pools) == 1 else None)
+        if pool is not None:
+            lower[pool] = max(lower[pool], (b.fixed_offset or 0) + b.size)
+        # A live view need not occupy the whole root, and two views may
+        # overlap. Use views only for the individual extent bound above.
+        if b.alias_of is None:
+            roots.append(b)
+            if pool is not None:
+                forced[pool].append(b)
+    if lower == heights:
+        return {"method": "independent-forced-extent-lower-bound", "pool_lower_bounds": lower}
+
+    conflicts = set(instance.conflicts)
+    reserved = {p.id: sum(end - start for start, end in p.reserved) for p in instance.pools}
+
+    def witness(pool: str | None, members: list[Buffer], reserved_bytes: int, floor: int,
+                target: int) -> dict[str, Any]:
+        if floor == target:
+            tick, selected = None, []
+        else:
+            tick, selected = _disjoint_roots(members, conflicts, target - reserved_bytes)
+        return {"pool": pool, "tick": tick, "buffers": [b.id for b in selected],
+                "reserved_bytes": reserved_bytes, "lower_bound": max(floor, reserved_bytes + sum(b.size for b in selected))}
+
+    # Each pool may peak at a different tick. Never infer a forced pool
+    # from the candidate assignment. All reservations are disjoint from
+    # every buffer, but their largest endpoint may include usable holes.
+    witnesses = []
+    for pool, members in forced.items():
+        row = witness(pool, members, reserved[pool], lower[pool], heights[pool])
+        if row["lower_bound"] != heights[pool]:
+            break
+        witnesses.append(row)
+    else:
+        return {"method": "independent-demand-lower-bound", "witnesses": witnesses}
+    if len(instance.pools) > 1:
+        # A single clique can span pools. Its bytes plus the reserved bytes
+        # bound the sum, even when every root may move between pools.
+        total = sum(heights.values())
+        row = witness(None, roots, sum(reserved.values()), 0, total)
+        if row["lower_bound"] == total:
+            return {"method": "independent-demand-lower-bound", "witnesses": [row]}
+    return None
+
+
 def certify_placement(instance: Instance, placement: Placement | None, *,
                       pool_limits: object = None, work_budget: int = 100000) -> dict[str, Any]:
     """Independently exclude every better layout, or every layout for infeasibility.
@@ -390,27 +478,32 @@ def certify_placement(instance: Instance, placement: Placement | None, *,
     instance = _snapshot(instance)
     budget = _number(work_budget, "work_budget")
     limits = _limits(instance, pool_limits)
+    heights = None
     if placement is not None:
         findings = check_placement(instance, placement)
         if findings:
             return _receipt(instance, "unknown", None, limits, findings=findings, replay_work=0)
         placement = _ordered(instance, placement)
-        if any(h > limits[p] for p, h in pool_heights(instance, placement).items()):
+        heights = pool_heights(instance, placement)
+        if any(h > limits[p] for p, h in heights.items()):
             return _receipt(instance, "unknown", None, limits,
                             findings=["candidate exceeds stated pool limits"], replay_work=0)
-    bound = sum(pool_heights(instance, placement).values()) if placement is not None else None
-    # Every forced-pool positive extent charges at least its size (or fixed end).
-    # Taking a max within each pool avoids unsoundly summing aliases or lifetimes.
-    # This bound remains sound for unrestricted conflicts and arbitrary alignments.
-    lower_bounds = {p.id: max((end for _, end in p.reserved), default=0) for p in instance.pools}
-    for buffer in instance.buffers:
-        forced = buffer.fixed_pool or (buffer.allowed_pools[0] if len(buffer.allowed_pools) == 1 else None)
-        if forced is not None and buffer.size:
-            lower_bounds[forced] = max(lower_bounds[forced], (buffer.fixed_offset or 0) + buffer.size)
-    if bound is not None and bound == sum(lower_bounds.values()):
-        return _receipt(instance, "checked optimal", placement, limits, replay_work=0,
-                        certificate={"method": "independent-forced-extent-lower-bound",
-                                     "pool_lower_bounds": lower_bounds})
+    return _certify_checked(instance, placement, heights, limits, budget)
+
+
+def _certify_checked(instance: Instance, placement: Placement | None, heights: dict[str, int] | None,
+                     limits: dict[str, int], budget: int, method: str | None = None) -> dict[str, Any]:
+    # A saved Cartesian claim retains its original replay method and budget
+    # semantics even when a newer lower bound would now prove the same optimum.
+    if method != "complete-cartesian-replay":
+        if heights is not None:
+            certificate = _lower_bound_certificate(instance, heights)
+            if certificate is not None:
+                return _receipt(instance, "checked optimal", placement, limits, replay_work=0,
+                                certificate=certificate)
+        if method is not None:
+            raise PlannerError("certificate mismatch")
+    bound = sum(heights.values()) if heights is not None else None
     work = 0
     for candidate in _domains(instance, limits):
         if work >= budget:
@@ -504,6 +597,7 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
     if status == "checked infeasible":
         if "certification" in evidence or placement is not None or evidence["pool_heights"] is not None:
             raise PlannerError("infeasible result carries a placement or heights")
+        heights = None
     else:
         heights = pool_heights(instance, placement)
         if not _same_json(heights, evidence.get("pool_heights")) or any(h > limits[p] for p, h in heights.items()):
@@ -529,8 +623,9 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
             raise PlannerError("feasibility result carries an exact certificate")
         return _receipt(instance, status, placement, limits, mode=mode, **scope)
 
-    _mapping(evidence.get("certificate"), "certificate")
-    checked = certify_placement(instance, placement, pool_limits=limits, work_budget=budget)
+    certificate = _mapping(evidence.get("certificate"), "certificate")
+    method = _text(certificate.get("method"), "certificate.method")
+    checked = _certify_checked(instance, placement, heights, limits, budget, method)
     if checked["status"] == status and not _same_json(checked["certificate"], evidence["certificate"]):
         raise PlannerError("certificate mismatch")
     checked["objective"]["mode"] = mode

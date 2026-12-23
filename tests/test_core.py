@@ -152,12 +152,13 @@ class TestCore(unittest.TestCase):
 
         refused = memory.plan(instance, [], candidates=[observe])
         ensure(refused["placement"] is None and not called, "invalid baseline reached optional work")
-        first = memory.plan(instance, baseline, work_budget=3, certify=True, replay_budget=0)
-        second = memory.plan(instance, baseline, work_budget=3, certify=True, replay_budget=0)
-        ensure(first == second and first["evidence"]["status"] == "checked feasible",
-               "deterministic cutoff changed incumbent or claimed optimality")
-        ensure(first["evidence"]["baseline_pool_heights"] == {"a": 8, "b": 2},
-               "baseline pool metric lost")
+        for budget, status in ((0, "checked feasible"), (3, "checked optimal")):
+            first = memory.plan(instance, baseline, work_budget=budget, certify=True, replay_budget=0)
+            second = memory.plan(instance, baseline, work_budget=budget, certify=True, replay_budget=0)
+            ensure(first == second and first["evidence"]["status"] == status,
+                   "deterministic budgets changed incumbent or misclassified optimality")
+            ensure(first["evidence"]["baseline_pool_heights"] == {"a": 8, "b": 2},
+                   "baseline pool metric lost")
 
     def test_certificates_are_scoped_and_replayed(self) -> None:
         instance = memory.parse_instance(_raw([_buffer("0", 2), _buffer("1", 2)], 4))
@@ -189,7 +190,7 @@ class TestCore(unittest.TestCase):
                "infeasibility did not replay")
         unknown = memory.solve(impossible, work_budget=0)
         ensure(unknown["evidence"]["status"] == "unknown", "budget exhaustion became infeasibility")
-        bounded = memory.certify_placement(instance, _placement(0, 2), work_budget=0)
+        bounded = memory.certify_placement(loose, _placement(0, 4), work_budget=0)
         ensure(bounded["status"] == "unknown", "unfinished replay became optimality")
         one = memory.parse_instance(_raw([_buffer("0", 3, fixed_offset=3)], 6))
         lower = memory.certify_placement(one, _placement(3), work_budget=0)
@@ -331,12 +332,13 @@ class TestCore(unittest.TestCase):
             self.assertEqual(verified["objective"]["pool_limits"], {"a": 9, "b": limit})
             self.assertEqual(sum(verified["pool_heights"].values()), cost)
         self.assertEqual(global_result["placement"], _placement(0, pool="b"))
-        cutoff = memory.solve(instance, certify=True, replay_budget=0)
+        cutoff = memory.solve(instance, mode="limited", pool_limits={"a": 9, "b": 0},
+                              certify=True, replay_budget=0)
         self.assertEqual(cutoff["evidence"]["status"], "checked feasible")
-        self.assertEqual(cutoff["placement"], global_result["placement"])
-        replay = memory.verify_evidence(instance, global_result, work_budget=0)
+        self.assertEqual(cutoff["placement"], limited["placement"])
+        replay = memory.verify_evidence(instance, limited, work_budget=0)
         self.assertEqual(replay["status"], "unknown")
-        self.assertEqual(replay["feasible_placement"], global_result["placement"])
+        self.assertEqual(replay["feasible_placement"], limited["placement"])
         global_result["evidence"]["objective"]["pool_limits"]["b"] = 0
         self.assertEqual(memory.verify_evidence(instance, global_result)["status"], "unknown")
 

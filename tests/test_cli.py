@@ -157,8 +157,9 @@ class TestCli(unittest.TestCase):
                            f"{action} must refuse the unused control {option}={value}")
                     ensure(not report["input_sha256"], "unused controls are refused before opening inputs")
 
-        raw = {"name": "bounded-replay", "pools": [{"id": "a", "capacity": 4}],
-               "buffers": [{"id": name, "size": 2, "allowed_pools": ["a"], "intervals": [[0, 1]]}
+        # Alignment leaves a hole that the live demand alone cannot prove.
+        raw = {"name": "bounded-replay", "pools": [{"id": "a", "capacity": 5}],
+               "buffers": [{"id": name, "size": 2, "alignment": 3, "allowed_pools": ["a"], "intervals": [[0, 1]]}
                            for name in ("first", "second")]}
         with tempfile.TemporaryDirectory() as directory:
             instance = Path(directory) / "instance.json"
@@ -227,7 +228,8 @@ class TestCli(unittest.TestCase):
                 verify = ["verify", "--instance", str(instance), "--evidence", str(saved)]
                 self.assertEqual(invoke(verify)[1]["evidence"]["status"], "checked optimal")
                 code, partial = invoke([*verify, "--replay-budget", "1"])
-                self.assertEqual(code, 1)
+                # Both searches at full capacity can hit reserved bytes plus demand.
+                self.assertEqual(code, 0 if cap else 1)
                 self.assertEqual(partial["placement"], report["placement"])
                 text = StringIO()
                 with redirect_stdout(text):
