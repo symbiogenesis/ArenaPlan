@@ -108,6 +108,9 @@ with a 512-object recognition limit. Configure an optional
 input, invalid proposal or timeout leaves the best checked layout intact.
 No native executable is selected automatically. For eligible intervals
 automatic mode also tries [contour packing and repair](search.md#automatic-interval-packing).
+When the bound remains open it can try [additional orders and blocker
+repair](search.md#additional-orders-and-blocker-repair) on the general
+model, including multiple pools and aliases.
 It can stop at a lower bound on total bytes without enumerating equal-cost
 layouts. The evidence then distinguishes `cost_bound_reached` from
 `search_complete`. Only independent certification can claim optimality.
@@ -115,12 +118,14 @@ The last stage uses any remaining search budget for branch and bound.
 Read `evidence.candidates`
 for eligibility, work, status, rejection details and proposed heights,
 `selected_candidate` for the winner and `placement` for the selected rows.
+The last search record's optional `strategies` lists the work, outcome
+and any checked heights of individual strategies.
 
 * `--work-budget` defaults to 100000 for `solve` or `--auto` and zero
   otherwise. A greedy attempt costs one unit even on failure. Each
   surviving partial root assignment in exact search costs one more.
-  `search_work` includes these and contour placements and repair trials.
-  Zero skips greedy, automatic two-stack, contour packing and
+  `search_work` includes these, contour placements, extra greedy orders
+  and repair trials. Zero skips all automatic proposals and
   exact search. A zero-budget `solve` with no other producer is unknown.
 * For other producers, `work` counts calls. Files, the separately bounded
   two-stack recognizer, explicitly configured idealloc and Python callbacks

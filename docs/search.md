@@ -97,6 +97,41 @@ these steps within the final search attempt. Automatic mode can stop
 at the lower bound without resolving further ties. Exact search without
 `--auto` retains full tie resolution subject to its budget.
 
+## Additional orders and blocker repair
+
+If the cost bound remains open, [automatic search](../arenaplan/_portfolio.py)
+can try three more first-fit orders. All prioritize fixed addresses and
+then fewer eligible pools. They use the same aligned gaps as ordinary
+first fit, including reservations, fixed locations and displaced views.
+
+* **Pressure** prioritizes the largest live demand encountered during
+  any use, then longer total use, earlier start and larger size. Each
+  active family contributes its full root size once. A small live view
+  can overstate that demand, so this estimate is used only for ordering.
+* **Conflicts** prioritizes the most neighboring families, then larger
+  size. One conflicting pair of members makes two families neighbors.
+* **Last use** puts the latest final release first. Simultaneous releases
+  keep their input order.
+
+When all seeds fail, move the first unplaced family ahead of its blockers
+and retry up to 12 times. With complete layouts, start with the cheapest
+and try each distinct seed. Find the families determining each pool's
+height. For each one, follow the occupied ranges blocking earlier aligned
+addresses or moves to other eligible pools. Follow up to two blockers
+per family, including indirect ones, up to eight families in total.
+Retry subsets and permutations of this group while the other families
+stay fixed. Recompute blockers after each improvement.
+
+With at least two families and four remaining steps after contour packing,
+these orders and repairs get at most half the remaining budget, capped at
+three orders plus `min(512, floor(16384 / buffer_count))` repairs. Each
+order or repair costs one step, even if incomplete. A step may involve
+many gap scans. Any unused steps remain available for branch and bound.
+Every proposed replacement goes through the placement and limit checks.
+
+The ideas draw on [TVM's conflict ordering](https://apache.googlesource.com/tvm/%2B/fb43fc85774b4d1e65a8ce7451fb09d00e648c45/src/tir/usmp/algo/greedy.cc)
+and [Vela's blocker search](https://github.com/nxp-imx/ethos-u-vela/blob/lf-6.18.20_2.0.0/ethosu/vela/hillclimb_allocation.py).
+
 ## Branch and bound
 
 Exact search uses the same aligned gaps and lazily considers later legal

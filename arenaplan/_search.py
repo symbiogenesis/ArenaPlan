@@ -5,8 +5,8 @@ Only search uses this domain reduction. Independent replay enumerates the
 original buffers (including views) and checks the original constraints.
 """
 
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
 from itertools import combinations
 from math import gcd
 
@@ -129,19 +129,21 @@ def _conflict(left: Buffer, right: Buffer, edges: _Edges) -> bool:
     return False
 
 
+def _blocked(family: _Family, other: _Family, base: int, edges: _Edges) -> Iterator[tuple[int, int]]:
+    for left in family.members:
+        for right in other.members:
+            if _conflict(left, right, edges):
+                # Translate forbidden starts of each view to its root.
+                relative = base + right.alias_offset - left.alias_offset
+                yield relative - left.size + 1, relative + right.size
+
+
 def _offsets(family: _Family, pool: Pool, placed: dict[str, _Location],
              families: dict[str, _Family], edges: _Edges) -> Iterator[int]:
     blocked = _reserved(pool, family.root.size)
     for name, (other_pool, base) in placed.items():
-        if other_pool != pool.id:
-            continue
-        for left in family.members:
-            for right in families[name].members:
-                if _conflict(left, right, edges):
-                    # Left's view must avoid right's view. Translate the forbidden
-                    # starts back to the left root, preserving both exact endpoints.
-                    relative = base + right.alias_offset - left.alias_offset
-                    blocked.append((relative - left.size + 1, relative + right.size))
+        if other_pool == pool.id:
+            blocked.extend(_blocked(family, families[name], base, edges))
     return _gaps(family.domains[pool.id], blocked)
 
 
@@ -160,13 +162,25 @@ def _priority(family: _Family) -> tuple[bool, int]:
 def greedy(instance: Instance, limits: dict[str, int]) -> Placement | None:
     """Propose one complete layout without scanning offsets. Caller checks it."""
     pools = {p.id: p for p in instance.pools}
-    heights = {p.id: max((end for _, end in p.reserved), default=0) for p in instance.pools}
-    if any(h > limits[p] for p, h in heights.items()):
+    if any(p.reserved and p.reserved[-1][1] > limits[p.id] for p in instance.pools):
         return None
     families = _families(instance, pools, limits)
     placed: dict[str, _Location] = {}
-    edges = set(instance.conflicts)
-    for family in sorted(families.values(), key=lambda f: (_priority(f), -f.root.size)):
+    order = sorted(families, key=lambda k: (_priority(families[k]), -families[k].root.size))
+    _fill(order, placed, families, pools, set(instance.conflicts))
+    return _placement(instance, placed) if len(placed) == len(families) else None
+
+
+def _fill(order: Iterable[str], placed: dict[str, _Location], families: dict[str, _Family],
+          pools: dict[str, Pool], edges: _Edges) -> dict[str, int]:
+    """Fill aligned gaps around retained families. Stop at the first failure."""
+    heights = {p.id: p.reserved[-1][1] if p.reserved else 0 for p in pools.values()}
+    for name, (pool, base) in placed.items():
+        size = families[name].root.size
+        if size:
+            heights[pool] = max(heights[pool], base + size)
+    for name in order:
+        family = families[name]
         choices = []
         size = family.root.size
         for pool in family.domains:
@@ -175,11 +189,11 @@ def greedy(instance: Instance, limits: dict[str, int]) -> Placement | None:
                 growth = max(0, offset + size - heights[pool]) if size else 0
                 choices.append((growth, pool, offset))
         if not choices:
-            return None
+            break
         growth, pool, offset = min(choices)
         placed[family.root.id] = pool, offset
         heights[pool] += growth
-    return _placement(instance, placed)
+    return heights
 
 
 def _load(roots: list[Buffer], edges: _Edges) -> int:
@@ -229,12 +243,16 @@ def _bounds(families: dict[str, _Family], pools: dict[str, Pool],
     return heights, total
 
 
-def _order(families: dict[str, _Family], edges: _Edges) -> list[_Family]:
+def _degrees(families: dict[str, _Family], edges: _Edges) -> dict[str, int]:
     degree = dict.fromkeys(families, 0)
     for left, right in combinations(families.values(), 2):
         if any(_conflict(a, b, edges) for a in left.members for b in right.members):
             degree[left.root.id] += 1
             degree[right.root.id] += 1
+    return degree
+
+
+def _order(families: dict[str, _Family], degree: dict[str, int]) -> list[_Family]:
 
     def starts(family: _Family) -> int:
         # Upper bound before exclusions. len(range(...)) can overflow for
@@ -255,7 +273,12 @@ class SearchResult:
     complete: bool
     at_bound: bool = False
     contour_work: int = 0
-    from_contour: bool = False
+    producer: str = "exact"
+    strategies: list[dict] = field(default_factory=list)
+
+    @property
+    def from_contour(self) -> bool:
+        return self.producer == "contour"
 
 
 def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | None,
@@ -298,25 +321,56 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
     if not budget:
         return SearchResult(incumbent, 0, False)
 
-    contour_work = 0
-    from_contour = False
+    tie_total = sum(tie_limits.values()) if tie_limits is not None else None
+    result = SearchResult(incumbent, 0, False)
+
+    def consider(strategy: str, candidate: Placement | None, used: int) -> None:
+        nonlocal best
+        result.work += used
+        record = {"candidate": strategy, "work": used, "status": "no proposal"}
+        result.strategies.append(record)
+        if candidate is None:
+            return
+        record["status"] = "rejected"
+        if check_placement(instance, candidate):
+            return
+        extents = pool_heights(instance, candidate)
+        total = sum(extents.values())
+        if any(h > limits[p] for p, h in extents.items()):
+            return
+        if (tie_limits is not None and total >= tie_total
+                and any(h > tie_limits[p] for p, h in extents.items())):
+            return
+        record.update(status="checked feasible", pool_heights=extents)
+        locations = {r["id"]: (r["pool"], r["offset"]) for r in candidate}
+        key = total, tuple(locations[k] for k in families)
+        if best is None or key < best:
+            result.placement, best, result.producer = candidate, key, strategy
+            result.at_bound = total == minimum
+
     if stop_at_bound:
         from ._contour import propose
 
         candidate, contour_work = propose(instance, minimum, budget)
-        if candidate is not None and not check_placement(instance, candidate):
-            extents = pool_heights(instance, candidate)
-            key = (sum(extents.values()), tuple((r["pool"], r["offset"]) for r in candidate))
-            if all(h <= limits[p] for p, h in extents.items()) and (best is None or key < best):
-                incumbent, best, from_contour = candidate, key, True
-                if best[0] == minimum:
-                    return SearchResult(candidate, contour_work, False, at_bound=True,
-                                        contour_work=contour_work, from_contour=True)
-        if contour_work == budget:
-            return SearchResult(incumbent, contour_work, False, contour_work=contour_work,
-                                from_contour=from_contour)
+        if contour_work:
+            result.contour_work = contour_work
+            consider("contour", candidate, contour_work)
+            if result.at_bound or result.work >= budget:
+                return result
 
-    tie_total = sum(tie_limits.values()) if tie_limits is not None else None
+    degree = _degrees(families, edges)
+    # Preserve short exact searches. Bound both the fraction spent on
+    # repairs and the number of quadratic repacks on large problems.
+    available = budget - result.work
+    if stop_at_bound and available >= 4 and len(families) > 1:
+        from . import _portfolio
+
+        allowance = min(available // 2, _portfolio.ORDER_COUNT + min(512, 16384 // len(instance.buffers)))
+        for strategy, proposal, used in _portfolio.propose(
+                instance, families, pools, edges, degree, result.placement, minimum, allowance, tie_limits):
+            consider(strategy, proposal, used)
+            if result.at_bound:
+                return result
 
     def choices(family: _Family) -> Iterator[_Location]:
         total = sum(heights.values())
@@ -344,8 +398,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
                 yield pool, offset
 
     # If the primary objective is already tight, decide ties in input order.
-    order = list(families.values()) if best and best[0] == minimum else _order(families, edges)
-    work = contour_work
+    order = list(families.values()) if best and best[0] == minimum else _order(families, degree)
     stack = [choices(order[0])]
     previous: list[int] = []
     while stack:
@@ -357,10 +410,9 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
         if choice is None:
             stack.pop()
             continue
-        if work >= budget:
-            return SearchResult(incumbent, work, False, contour_work=contour_work,
-                                from_contour=from_contour)
-        work += 1
+        if result.work >= budget:
+            return result
+        result.work += 1
         pool, offset = choice
         placed[root.id] = choice
         previous.append(heights[pool])
@@ -371,9 +423,11 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             continue
         candidate = _placement(instance, placed)
         if not check_placement(instance, candidate):
-            incumbent = candidate
-            from_contour = False
+            result.placement = candidate
+            result.producer = "exact"
             best = (sum(heights.values()), tuple(placed[k] for k in families))
             if stop_at_bound and best[0] == minimum:
-                return SearchResult(incumbent, work, False, at_bound=True, contour_work=contour_work)
-    return SearchResult(incumbent, work, True, contour_work=contour_work, from_contour=from_contour)
+                result.at_bound = True
+                return result
+    result.complete = True
+    return result

@@ -4,7 +4,8 @@
 
 * Automatic search now packs small groups with constant demand and
   expands the packing budget when every maximal live set fills the
-  target.
+  target. It also tries [three more orders and local repairs](docs/search.md#additional-orders-and-blocker-repair)
+  across pools, including indirect blockers and displaced views.
 * Bounded weighted clique search strengthens demand bounds. The checker
   can prove [infeasibility from excess demand](docs/planning.md#certification-and-replay)
   and validates saved demand witnesses without repeating discovery.

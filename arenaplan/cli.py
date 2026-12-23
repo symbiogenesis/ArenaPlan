@@ -43,7 +43,8 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--evidence", type=Path, help="complete result JSON for independent replay")
     result.add_argument("--mode", choices=("global", "limited"), help="solve scope (default global)")
     result.add_argument("--pool-limits", type=Path, help="JSON map of per-pool limits for limited solve or LRAT")
-    result.add_argument("--auto", action="store_true", help="try greedy, bounded two-stack and exact search")
+    result.add_argument("--auto", action="store_true",
+                        help="try greedy orders, two-stack and contour packing, repair and exact search")
     _native_cli.add_options(result)
     result.add_argument("--work-budget", type=int,
                         help="search steps (default 100000 for solve or --auto, otherwise 0)")
@@ -68,7 +69,7 @@ def source_identity() -> dict[str, str]:
     """Use the same package-relative names in the checkout and installed wheels."""
     package = Path(__file__).resolve().parent
     names = ("__init__.py", "__main__.py", "cli.py", "core.py", "contracts.py",
-             "_search.py", "_contour.py", "_clique.py", "_native_cli.py",
+             "_search.py", "_contour.py", "_clique.py", "_portfolio.py", "_native_cli.py",
              "resources.py", "adapters.py", "structure.py", "_stacks.py",
              "_intervals.py", "_corpus.py", "proofs/MemoryPlannerContracts.v",
              "proofs/MemoryPlannerResources.v", "proofs/MemoryPlannerCertificates.v",

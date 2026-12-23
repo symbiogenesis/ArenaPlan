@@ -796,7 +796,7 @@ def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate
     With allow_pool_regression=True a pool may grow up to its capacity only
     for a strictly smaller sum. All placement constraints still apply.
     Optional callbacks run only after baseline validation and bound their own
-    resources. Automatic selection enables the bounded two-stack candidate.
+    resources. Automatic selection enables additional bounded strategies.
     """
     if type(allow_pool_regression) is not bool:
         raise PlannerError("allow_pool_regression must be a boolean")
@@ -909,13 +909,15 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
         complete = search.complete
         work += search.work
         if search.placement is not None and search.placement is not selected:
-            consider("contour" if search.from_contour else "exact", search.placement, search.work)
+            consider(search.producer, search.placement, search.work)
         else:
             attempts.append({"candidate": "exact", "eligible": True, "work": search.work,
                              "status": ("cost bound reached" if search.at_bound else
                                         "no improvement" if complete else "budget exhausted")})
         if search.contour_work:
             attempts[-1]["contour_work"] = search.contour_work
+        if search.strategies:
+            attempts[-1]["strategies"] = search.strategies
         if search.at_bound:
             attempts[-1]["cost_bound_reached"] = True
         attempts[-1]["complete"] = complete
