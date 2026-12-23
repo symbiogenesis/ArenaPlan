@@ -2,7 +2,9 @@
 # Adapted from FreeHold for ArenaPlan. See NOTICE for provenance.
 """Portable boundary checks, retained baselines and finite certificate replay."""
 
+import hashlib
 import itertools
+import json
 import random
 import unittest
 from copy import deepcopy
@@ -37,6 +39,43 @@ def _refused(raw: object) -> None:
 
 
 class TestCore(unittest.TestCase):
+    def test_snapshot_canonical_digest_and_mutation_isolation(self):
+        class Name(str):
+            pass
+
+        raw = _raw([_buffer("0", 2), _buffer("1", 1, fixed_pool="a")],
+                   assumptions=["µ"], conflicts=[["1", "0"]])
+        instance = memory.parse_instance(raw)
+        encoded = json.dumps(asdict(instance), sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(encoded.encode()).hexdigest()
+        name = Name(instance.name)
+        name.state = []
+        object.__setattr__(instance, "name", name)
+        # Extra Python attributes are outside the model. Mutable fields in
+        # hand-built records still need validation, normalization and copying.
+        object.__setattr__(instance.buffers[0], "cache", object())
+        intervals = [[0, 1], [1, 2]]
+        object.__setattr__(instance.buffers[0], "intervals", intervals)
+        self.assertEqual(memory.instance_digest(instance), digest)
+
+        def mutate(copy):
+            if isinstance(copy.name, Name):
+                copy.name.state.append("changed")
+            intervals.clear()
+            object.__setattr__(copy.pools[0], "capacity", 0)
+            object.__setattr__(copy.buffers[0], "size", 0)
+            return _placement(0, 0)
+
+        result = memory.solve(instance, auto=True, candidates=[mutate], certify=True)
+        self.assertEqual(name.state, [])
+        self.assertEqual(result["evidence"]["instance_digest"], digest)
+        self.assertEqual(result["evidence"]["rejected"][0]["findings"], ["overlap: 0/1"])
+        self.assertEqual(memory.verify_evidence(memory.parse_instance(raw), result)["status"], "checked optimal")
+        self.assertNotEqual(memory.instance_digest(instance), digest)
+        object.__delattr__(instance.buffers[0], "alignment")
+        with self.assertRaises(memory.PlannerError):
+            memory.solve(instance)
+
     def test_retain_only_the_rows_that_passed_the_checker(self):
         class ChangingRows(list):
             def __iter__(self):

@@ -71,8 +71,11 @@ type Candidate = Placement | Callable[[Instance], Placement]
 
 
 def _mapping(value: object, label: str) -> dict[str, Any]:
-    if not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
+    if not isinstance(value, dict):
         raise PlannerError(f"{label}: expected an object with string keys")
+    for key in value:
+        if not isinstance(key, str):
+            raise PlannerError(f"{label}: expected an object with string keys")
     return value
 
 
@@ -91,6 +94,9 @@ def _sequence(value: object, label: str) -> list[Any] | tuple[Any, ...]:
 
 
 def _text(value: object, label: str) -> str:
+    # A str subclass can carry mutable attributes or override equality.
+    if type(value) is not str and isinstance(value, str):
+        value = str.__str__(value)
     if not isinstance(value, str) or not value.strip():
         raise PlannerError(f"{label}: expected a nonempty string")
     return value
@@ -111,7 +117,13 @@ def _ranges(value: object, label: str, maximum: int = MAX_INTEGER) -> tuple[tupl
         start, end = _number(pair[0], label), _number(pair[1], label)
         if not start < end <= maximum:
             raise PlannerError(f"{label}: require 0 <= start < end <= {maximum}")
+        # The validated pair contains only exact ints. A one-range tuple
+        # can be shared even across snapshots without sharing mutable state.
+        if type(value) is tuple and len(value) == 1 and type(pair) is tuple:
+            return value
         result.append((start, end))
+    if len(result) <= 1:
+        return tuple(result)
     # Canonicalize overlapping/adjacent ranges without changing their byte/time set.
     merged: list[tuple[int, int]] = []
     for start, end in sorted(result):
@@ -126,11 +138,20 @@ def parse_instance(raw: object) -> Instance:
     """Validate every constraint and detach all input containers from the caller."""
     data = _mapping(raw, "instance")
     _fields(data, {"name", "pools", "buffers"}, {"conflicts", "assumptions"}, "instance")
+    return _parse(data, snapshot=False)
+
+
+def _parse(data: dict[str, Any], *, snapshot: bool) -> Instance:
+    # A snapshot has a known field schema, but *all* field values are
+    # untrusted. Rebuild the records directly, without an asdict deep copy.
     name = _text(data["name"], "name")
     pools = []
     for raw_pool in _sequence(data["pools"], "pools"):
-        row = _mapping(raw_pool, "pool")
-        _fields(row, {"id", "capacity"}, {"reserved"}, "pool")
+        if snapshot:
+            row = vars(raw_pool)
+        else:
+            row = _mapping(raw_pool, "pool")
+            _fields(row, {"id", "capacity"}, {"reserved"}, "pool")
         capacity = _number(row["capacity"], "capacity")
         pools.append(Pool(_text(row["id"], "pool.id"), capacity,
                           _ranges(row.get("reserved", ()), "reserved", capacity)))
@@ -139,19 +160,30 @@ def parse_instance(raw: object) -> Instance:
         raise PlannerError("pools: require nonempty unique identities")
     buffers = []
     for raw_buffer in _sequence(data["buffers"], "buffers"):
-        row = _mapping(raw_buffer, "buffer")
-        _fields(row, {"id", "size", "allowed_pools"},
-                {"alignment", "intervals", "fixed_pool", "fixed_offset", "alias_of", "alias_offset"},
-                "buffer")
+        if snapshot:
+            row = vars(raw_buffer)
+        else:
+            row = _mapping(raw_buffer, "buffer")
+            _fields(row, {"id", "size", "allowed_pools"},
+                    {"alignment", "intervals", "fixed_pool", "fixed_offset", "alias_of", "alias_offset"},
+                    "buffer")
         identifier = _text(row["id"], "buffer.id")
-        allowed = tuple(_text(p, "allowed_pools")
-                        for p in _sequence(row["allowed_pools"], "allowed_pools"))
-        allowed_ids = set(allowed)
-        if not allowed or len(allowed_ids) != len(allowed) or not allowed_ids <= pool_ids:
+        choices = _sequence(row["allowed_pools"], "allowed_pools")
+        if len(choices) == 1:
+            only = _text(choices[0], "allowed_pools")
+            allowed = choices if type(choices) is tuple and only is choices[0] else (only,)
+            valid = only in pool_ids
+        else:
+            allowed = tuple(_text(p, "allowed_pools") for p in choices)
+            allowed_ids = set(allowed)
+            valid = bool(allowed) and len(allowed_ids) == len(allowed) and allowed_ids <= pool_ids
+        if not valid:
             raise PlannerError(f"{identifier}: allowed_pools must name unique known pools")
         fixed_pool = row.get("fixed_pool")
-        if fixed_pool is not None and fixed_pool not in allowed:
-            raise PlannerError(f"{identifier}: fixed_pool must be allowed")
+        if fixed_pool is not None:
+            fixed_pool = _text(fixed_pool, "fixed_pool")
+            if fixed_pool not in allowed:
+                raise PlannerError(f"{identifier}: fixed_pool must be allowed")
         fixed_offset = row.get("fixed_offset")
         if fixed_offset is not None:
             fixed_offset = _number(fixed_offset, "fixed_offset")
@@ -181,7 +213,10 @@ def parse_instance(raw: object) -> Instance:
     conflicts = set()
     for raw_pair in _sequence(data.get("conflicts", ()), "conflicts"):
         pair = _sequence(raw_pair, "conflict")
-        if len(pair) != 2 or any(not isinstance(x, str) or x not in by_id for x in pair):
+        if len(pair) != 2:
+            raise PlannerError("conflicts: expected pairs of known buffer identities")
+        pair = (_text(pair[0], "conflict"), _text(pair[1], "conflict"))
+        if pair[0] not in by_id or pair[1] not in by_id:
             raise PlannerError("conflicts: expected pairs of known buffer identities")
         if pair[0] == pair[1]:
             raise PlannerError("conflicts: self-conflict")
@@ -198,11 +233,29 @@ def _snapshot(instance: Instance) -> Instance:
     # through object.__setattr__. Revalidate and detach at each public trust boundary.
     if not isinstance(instance, Instance):
         raise PlannerError("expected an Instance from parse_instance")
-    return parse_instance(asdict(instance))
+    # Retain the full schema check for subclasses and hand-built instances
+    # containing other record types. Never reuse a caller's frozen objects.
+    if (type(instance) is Instance and vars(instance).keys() >= Instance.__dataclass_fields__.keys()
+            and type(instance.pools) is tuple and type(instance.buffers) is tuple
+            and all(type(p) is Pool and vars(p).keys() >= Pool.__dataclass_fields__.keys()
+                    for p in instance.pools)
+            and all(type(b) is Buffer and vars(b).keys() >= Buffer.__dataclass_fields__.keys()
+                    for b in instance.buffers)):
+        return _parse(vars(instance), snapshot=True)
+    try:
+        return parse_instance(asdict(instance))
+    except AttributeError as error:
+        raise PlannerError("incomplete instance record") from error
 
 
 def instance_digest(instance: Instance) -> str:
-    data = json.dumps(asdict(_snapshot(instance)), sort_keys=True, separators=(",", ":"))
+    return _digest(_snapshot(instance))
+
+
+def _digest(instance: Instance) -> str:
+    # Only freshly validated records reach here. Encode their fields directly
+    # with the same canonical JSON as asdict, avoiding a second object graph.
+    data = json.dumps(instance, default=vars, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 
@@ -420,10 +473,12 @@ def _domains(instance: Instance, limits: dict[str, int]) -> Iterator[Placement]:
 
 
 def _receipt(instance: Instance, status: str, placement: Placement | None,
-             limits: dict[str, int], *, mode: str | None = None, **extra: object) -> dict[str, Any]:
+             limits: dict[str, int], *, mode: str | None = None, digest: str | None = None,
+             **extra: object) -> dict[str, Any]:
+    """Describe an already checked placement on the operation's private snapshot."""
     if mode is None:
         mode = "global" if limits == _limits(instance, None) else "limited"
-    return {"status": status, "claim_version": CLAIM_VERSION, "instance_digest": instance_digest(instance),
+    return {"status": status, "claim_version": CLAIM_VERSION, "instance_digest": digest or _digest(instance),
             "model": MODEL, "checker_version": CHECKER_VERSION,
             "objective": {"metric": "sum-pool-extents-in-bytes", "pool_limits": dict(limits), "mode": mode,
                           "scope": "legal layouts satisfying the stated componentwise pool limits",
@@ -695,7 +750,8 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
     if evidence.get("model") != MODEL or not (legacy or (
             evidence.get("checker_version") == CHECKER_VERSION and evidence.get("claim_version") == CLAIM_VERSION)):
         return {"status": "unsupported", "findings": ["claim, checker or model version mismatch"]}
-    if evidence.get("instance_digest") != instance_digest(instance):
+    digest = _digest(instance)
+    if evidence.get("instance_digest") != digest:
         raise PlannerError("instance digest mismatch")
     status = evidence.get("status")
     if status not in ("checked feasible", "checked optimal", "checked infeasible"):
@@ -714,7 +770,7 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
     if (mode not in ("baseline", "total-only", "global", "limited")
             or (mode in ("global", "total-only") and limits != capacities)):
         raise PlannerError("invalid objective mode or global limits")
-    expected = _receipt(instance, status, None, limits, mode=mode)
+    expected = _receipt(instance, status, None, limits, mode=mode, digest=digest)
     if legacy:
         expected["objective"].pop("mode")
     if objective != expected["objective"]:
@@ -750,7 +806,7 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
         # limits. Validate its binding without performing a second enumeration.
         attempt = _mapping(evidence["certification"], "certification")
         nested_status = "checked optimal" if status == "checked optimal" else "unknown"
-        header = _receipt(instance, nested_status, None, limits)
+        header = _receipt(instance, nested_status, None, limits, digest=digest)
         header["pool_heights"] = heights
         if legacy:
             header.pop("claim_version")
@@ -764,7 +820,7 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
     if status == "checked feasible":
         if "certificate" in evidence:
             raise PlannerError("feasibility result carries an exact certificate")
-        return _receipt(instance, status, placement, limits, mode=mode, **scope)
+        return _receipt(instance, status, placement, limits, mode=mode, digest=digest, **scope)
 
     certificate = _mapping(evidence.get("certificate"), "certificate")
     method = _text(certificate.get("method"), "certificate.method")
@@ -776,7 +832,7 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
                                              certificate, overflow=overflow)
         if verified is None:
             raise PlannerError("insufficient demand bound")
-        checked = _receipt(instance, status, placement, limits, replay_work=0, certificate=verified)
+        checked = _receipt(instance, status, placement, limits, replay_work=0, certificate=verified, digest=digest)
     else:
         checked = _certify_checked(instance, placement, heights, limits, budget, method)
     if checked["status"] == status and not _same_json(checked["certificate"], evidence["certificate"]):
@@ -841,8 +897,9 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
     from .idealloc import IdeallocCandidate
     from .structure import TwoStackCandidate
 
+    digest = _digest(instance)
     selected = retained
-    original = pool_heights(instance, retained) if mode == "total-only" else limits
+    original = _extents(instance, retained) if mode == "total-only" else limits
     selected_heights = original
     winner = "baseline" if retained is not None else None
     rejected: list[dict[str, Any]] = []
@@ -852,12 +909,17 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
         record.update(status="rejected", findings=findings)
         rejected.append({"candidate": record["candidate"], "findings": findings})
 
-    def consider(label: str, generator: Candidate, work: int = 1) -> None:
+    def consider(label: str, generator: Candidate, work: int = 1, *, internal: bool = False) -> None:
         nonlocal selected, selected_heights, winner
         record: dict[str, Any] = {"candidate": label, "eligible": True, "work": work}
         attempts.append(record)
         try:
-            candidate = generator(_snapshot(instance)) if callable(generator) else generator
+            if internal and isinstance(generator, TwoStackCandidate):
+                candidate = generator._from_snapshot(instance, digest)
+            elif callable(generator):
+                candidate = generator(instance if internal else _snapshot(instance))
+            else:
+                candidate = generator
             if candidate is None:
                 reject(record, ["no complete placement found"])
                 return
@@ -893,13 +955,13 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
 
     work = 0
     if budget:
-        consider("greedy", lambda copy: _search.greedy(copy, dict(limits)))
+        consider("greedy", lambda model: _search.greedy(model, dict(limits)), internal=True)
         work += 1
     elif auto:
         attempts.append({"candidate": "greedy", "eligible": True, "work": 0, "status": "disabled by budget"})
     if auto:
         if budget:
-            consider("two-stack", TwoStackCandidate(max_objects=512))
+            consider("two-stack", TwoStackCandidate(max_objects=512), internal=True)
         else:
             attempts.append({"candidate": "two-stack", "eligible": None, "work": 0, "status": "disabled by budget"})
     if idealloc is not None:
@@ -942,7 +1004,8 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
         return {"placement": None, "evidence": evidence}
 
     scope = _baseline(retained, original, mode) if retained is not None else {}
-    evidence = _receipt(instance, "checked feasible", selected, limits, mode=mode, **scope, **diagnostics)
+    evidence = _receipt(instance, "checked feasible", selected, limits, mode=mode, digest=digest,
+                        **scope, **diagnostics)
     if certify:
         attempt = certify_placement(instance, selected, pool_limits=limits, work_budget=replay_budget)
         evidence["certification"] = attempt

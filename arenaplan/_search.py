@@ -16,8 +16,8 @@ from .core import (
     Instance,
     Placement,
     Pool,
-    check_placement,
-    pool_heights,
+    _check_placement,
+    _extents,
 )
 
 type _Location = tuple[str, int]
@@ -301,7 +301,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
     if not families:
         if incumbent is not None or not budget:
             return SearchResult(incumbent, 0, incumbent is not None)
-        return SearchResult([] if not check_placement(instance, []) else None, 1, True)
+        return SearchResult([] if not _check_placement(instance, []) else None, 1, True)
 
     placed: dict[str, _Location] = {}
     # Families are in first appearance order. A view adds the same constant to
@@ -313,7 +313,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
     best = None
     if incumbent is not None:
         by_id = {r["id"]: (r["pool"], r["offset"]) for r in incumbent}
-        best = (sum(pool_heights(instance, incumbent).values()), tuple(by_id[k] for k in families))
+        best = (sum(_extents(instance, incumbent).values()), tuple(by_id[k] for k in families))
         if best == (minimum, tuple(first.values())):
             return SearchResult(incumbent, 0, True)
         if stop_at_bound and best[0] == minimum:
@@ -332,9 +332,9 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
         if candidate is None:
             return
         record["status"] = "rejected"
-        if check_placement(instance, candidate):
+        if _check_placement(instance, candidate):
             return
-        extents = pool_heights(instance, candidate)
+        extents = _extents(instance, candidate)
         total = sum(extents.values())
         if any(h > limits[p] for p, h in extents.items()):
             return
@@ -422,7 +422,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             stack.append(choices(order[len(stack)]))
             continue
         candidate = _placement(instance, placed)
-        if not check_placement(instance, candidate):
+        if not _check_placement(instance, candidate):
             result.placement = candidate
             result.producer = "exact"
             best = (sum(heights.values()), tuple(placed[k] for k in families))

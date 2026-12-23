@@ -7,7 +7,6 @@ producer supplies feasible candidates, while optimality certification remains
 the portable planner's separate replay. No exponential fallback is used.
 """
 
-from dataclasses import asdict
 from typing import Any
 
 from arenaplan import _corpus as candidates
@@ -26,7 +25,11 @@ def object_limit(max_objects: int) -> int:
 def convert(instance: planner.Instance, *, max_objects: int) -> memory.Case:
     """Preserve identities and [start,end) exactly, refusing every richer constraint."""
     object_limit(max_objects)
-    instance = planner.parse_instance(asdict(instance))
+    instance = planner._snapshot(instance)
+    return _convert(instance, max_objects, planner._digest(instance))
+
+
+def _convert(instance: planner.Instance, max_objects: int, digest: str) -> memory.Case:
     if not 1 <= len(instance.buffers) <= max_objects:
         raise planner.UnsupportedError(f"two-stack requires 1..{max_objects} buffers")
     if len(instance.pools) != 1:
@@ -48,7 +51,7 @@ def convert(instance: planner.Instance, *, max_objects: int) -> memory.Case:
         start, end = buffer.intervals[0]
         objects.append(memory.Object(buffer.id, pool.id, buffer.size, buffer.size, buffer.alignment,
                                      start, end, end, end, end, 0))
-    case = memory.Case(instance.name, "portable-instance:" + planner.instance_digest(instance),
+    case = memory.Case(instance.name, "portable-instance:" + digest,
                        "unchanged-half-open-intervals", (memory.Arena(pool.id, pool.id, pool.capacity),),
                        tuple(objects))
     try:
@@ -70,20 +73,24 @@ class TwoStackCandidate:
         }
 
     def __call__(self, instance: planner.Instance) -> planner.Placement:
+        instance = planner._snapshot(instance)
+        return self._from_snapshot(instance, planner._digest(instance))
+
+    def _from_snapshot(self, instance: planner.Instance, digest: str) -> planner.Placement:
         self.last_evidence = {
             "method": "two-laminar-stacks", "max_objects": self.max_objects,
             "status": "unsupported", "findings": [],
             "certification": "separate portable finite replay required",
-            "instance_digest": planner.instance_digest(instance), "objects": len(instance.buffers),
+            "instance_digest": digest, "objects": len(instance.buffers),
         }
         try:
-            return self._produce(instance)
+            return self._produce(instance, digest)
         except (planner.PlannerError, memory.CaseError) as error:
             self.last_evidence["findings"] = [str(error)]
             raise
 
-    def _produce(self, instance: planner.Instance) -> planner.Placement:
-        case = convert(instance, max_objects=self.max_objects)
+    def _produce(self, instance: planner.Instance, digest: str) -> planner.Placement:
+        case = _convert(instance, object_limit(self.max_objects), digest)
         self.last_evidence["unit_bytes"] = structure.common_unit(case)
         colouring = structure.two_colouring(case)
         self.last_evidence["crossing_graph"] = colouring
@@ -93,11 +100,11 @@ class TwoStackCandidate:
         raw = structure.two_stack_placement(case, colouring["lower"], colouring["upper"])
         placement = [{"id": row["id"], "pool": row["arena"], "offset": row["base"]}
                      for row in raw]
-        findings = planner.check_placement(instance, placement)
+        findings = planner._check_placement(instance, placement)
         if findings:
             self.last_evidence["status"] = "rejected candidate"
             raise planner.PlannerError("two-stack candidate refused: " + "; ".join(findings))
-        heights = planner.pool_heights(instance, placement)
+        heights = planner._extents(instance, placement)
         if heights[case.arenas[0].id] != self.last_evidence["peak_live_load"]:
             self.last_evidence["status"] = "rejected candidate"
             raise planner.PlannerError("two-stack candidate did not attain the peak live load")
