@@ -424,7 +424,6 @@ def extract_contract(raw: object, *, max_paths: int = 4096, max_events: int = 10
     sizes = {obj["id"]: obj["size"] for obj in objects}
     retained_limits = {obj["id"]: obj.get("retained_limit", 1) for obj in objects}
     paths = _expand(contract["body"], limits, expansion_budget)
-    conflicts: set[tuple[str, str]] = set()
     witnesses: dict[tuple[str, str], dict[str, Any]] = {}
     path_records: list[dict[str, Any]] = []
     used: set[str] = set()
@@ -445,11 +444,20 @@ def extract_contract(raw: object, *, max_paths: int = 4096, max_events: int = 10
                 outcome = _step(event, live, tokens, names, retained_limits, seen_holders, seen_tokens)
             except ContractError as exc:
                 raise type(exc)(f"path {index}, event {tick}: {exc}") from exc
-            event_count += 1
-            barriers += event["op"] == "barrier"
-            used.update(live)
+            # Charge every live pair at each tick. Only acquisition can create a new pair.
+            pair_checks += len(live) * (len(live) - 1) // 2
+            if pair_checks > limits.max_pair_checks:
+                raise UnsupportedContractError("coexistence extraction exceeds max_pair_checks")
             if event["op"] == "acquire":
-                started[event["object"]] = {"object": event["object"], "acquire": tick}
+                acquired = event["object"]
+                used.add(acquired)
+                started[acquired] = {"object": acquired, "acquire": tick}
+                for other in live:
+                    if other == acquired:
+                        continue
+                    pair = _pair(acquired, other)
+                    if pair not in witnesses:
+                        witnesses[pair] = {"objects": list(pair), "path": index, "event": tick}
             elif event["op"] == "release":
                 started[event["object"]]["release"] = tick
             elif event["op"] == "barrier":
@@ -458,14 +466,10 @@ def extract_contract(raw: object, *, max_paths: int = 4096, max_events: int = 10
             peak_post_release = max(peak_post_release, sum(sizes[n] for n, s in live.items() if not s.held))
             peak_holders = max(peak_holders, sum(len(s.retained) for s in live.values()))
             peak_devices = max(peak_devices, len(tokens))
-            pair_checks += len(live) * (len(live) - 1) // 2
-            if pair_checks > limits.max_pair_checks:
-                raise UnsupportedContractError("coexistence extraction exceeds max_pair_checks")
-            for pair in combinations(sorted(live), 2):
-                conflicts.add(pair)
-                witnesses.setdefault(pair, {"objects": list(pair), "path": index, "event": tick})
         if outcome is None:
             raise ContractError(f"path {index}: missing terminal outcome")
+        event_count += len(path.events)
+        barriers += len(leases)
         path_records.append({"labels": list(path.labels), "outcome": outcome,
                              "events": len(path.events), "operations": [e["op"] for e in path.events],
                              "leases": leases, "peak_charged_bytes": peak_bytes,
@@ -481,7 +485,7 @@ def extract_contract(raw: object, *, max_paths: int = 4096, max_events: int = 10
         buffers.extend({**{k: copy.deepcopy(v) for k, v in obj.items() if k != "retained_limit"},
                         "id": f"{obj['id']}@{slot}", "intervals": []}
                        for obj in objects)
-        expanded.update(_pair(f"{a}@{slot}", f"{b}@{slot}") for a, b in conflicts)
+        expanded.update(_pair(f"{a}@{slot}", f"{b}@{slot}") for a, b in witnesses)
     for left_slot, right_slot in combinations(range(slots), 2):
         pair_checks += len(used) ** 2
         if pair_checks > limits.max_pair_checks:

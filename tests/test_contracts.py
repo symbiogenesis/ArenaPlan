@@ -110,6 +110,17 @@ class TestContracts(unittest.TestCase):
         ensure(_edge_set(report) == union, "branch extraction must union every executable alternative")
         ensure(report["evidence"]["expanded_paths"] == 80, "no generated branch may disappear")
 
+    def test_first_conflict_witness_and_repeated_pair_charges(self) -> None:
+        # Each overlap lasts five ticks, from acquisition through scrub.
+        overlap = [_event("acquire", "b"), *_service("a"), *_service("b")[1:]]
+        source = _contract([*overlap, *overlap, _finish()], ("a", "b"))
+        evidence = contracts.extract_contract(source, max_pair_checks=10)["evidence"]
+        self.assertEqual(evidence["pair_checks"], 10)
+        self.assertEqual(evidence["local_conflict_witnesses"],
+                         [{"objects": ["a", "b"], "path": 0, "event": 1}])
+        _reject(lambda: contracts.extract_contract(source, max_pair_checks=9),
+                "coexistence extraction exceeds max_pair_checks", contracts.UnsupportedContractError)
+
     def test_barrier_mutations(self) -> None:
         valid = _contract([*_service("a"), _finish()])
         for op in ("release", "revoke", "sweep", "scrub"):
