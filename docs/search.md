@@ -55,6 +55,17 @@ The independent checker recomputes [lower bounds](planning.md#certification-and-
 from the original instance. Its Cartesian replay checks original buffer
 tuples, including separate choices for each view, without search reductions.
 
+## Checking large placements
+
+For 16 or more buffers the checker can establish disjointness by sweeping
+each pool's time events and checking explicit edges separately. Release
+precedes acquire at a shared tick. A segment tree indexed by byte starts
+tests whether any earlier live range ends above the new start while
+starting below its end. For `m` lifetime intervals the sweep takes
+`O(m log m)` time and `O(m)` storage, independent of the number of bytes.
+An overlap, including one that may be legal between aliases, falls back
+to pairwise checks for complete diagnostics in input order.
+
 ## Work and reproducible comparisons
 
 The greedy attempt consumes one search unit, including a failed attempt.

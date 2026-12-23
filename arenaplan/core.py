@@ -201,6 +201,60 @@ def instance_digest(instance: Instance) -> str:
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 
+def _disjoint_during_use(events: list[tuple[int, bool, int, int]]) -> bool:
+    """Sweep one pool in time. Release before acquire at equal ticks.
+
+    The tree stores the largest active byte end under each node, indexed
+    by start address. Before inserting [left, right), check all starts
+    strictly below right for an end strictly above left. Active starts
+    remain unique until the first overlap, so release can clear its leaf.
+    """
+    if not events:
+        return True
+    points = sorted({address for _, _, left, right in events for address in (left, right)})
+    width = 1 << (len(points) - 1).bit_length()
+    leaf = {address: width + i for i, address in enumerate(points)}
+    ends = [0] * (2 * width)
+    for _, acquire, left, right in sorted(events):
+        if acquire:
+            # Each left sibling along this path covers part of [0, right).
+            node = leaf[right]
+            while node > 1:
+                if node % 2 and ends[node - 1] > left:
+                    return False
+                node //= 2
+        node = leaf[left]
+        ends[node] = right if acquire else 0
+        while node > 1:
+            node //= 2
+            ends[node] = max(ends[2 * node], ends[2 * node + 1])
+    return True
+
+
+def _disjoint(instance: Instance, by_id: dict[str, dict[str, Any]]) -> bool:
+    """Fast success only. The pairwise path handles aliases and diagnostics."""
+    events: dict[str, list[tuple[int, bool, int, int]]] = {}
+    spans = {}
+    for buffer in instance.buffers:
+        if not buffer.size:
+            continue
+        row = by_id[buffer.id]
+        pool, start = row["pool"], row["offset"]
+        end = start + buffer.size
+        spans[buffer.id] = pool, start, end
+        queue = events.setdefault(pool, [])
+        for begin, finish in buffer.intervals:
+            queue.append((begin, True, start, end))
+            queue.append((finish, False, start, end))
+    for left, right in instance.conflicts:
+        if left in spans and right in spans:
+            p, a, b = spans[left]
+            q, c, d = spans[right]
+            if p == q and a < d and c < b:
+                return False
+    return all(_disjoint_during_use(queue) for queue in events.values())
+
+
 def check_placement(instance: Instance, placement: object) -> list[str]:
     """Independent feasibility decision; never trust candidate extents or heights."""
     instance = _snapshot(instance)
@@ -210,7 +264,6 @@ def check_placement(instance: Instance, placement: object) -> list[str]:
     by_id: dict[str, dict[str, Any]] = {}
     buffers = {b.id: b for b in instance.buffers}
     pools = {p.id: p for p in instance.pools}
-    conflicts = set(instance.conflicts)
     for raw in placement:
         try:
             row = _mapping(raw, "placement")
@@ -248,6 +301,11 @@ def check_placement(instance: Instance, placement: object) -> list[str]:
             root = by_id[buffer.alias_of]
             if pool != root["pool"] or offset != root["offset"] + buffer.alias_offset:
                 errors.append(f"alias: {buffer.id}")
+    # For large layouts avoid scanning every pair when nothing overlaps.
+    # Even a permitted overlap within a family takes the full path below.
+    if not errors and len(instance.buffers) >= 16 and _disjoint(instance, by_id):
+        return []
+    conflicts = set(instance.conflicts)
     for i, left in enumerate(instance.buffers):
         if left.id not in by_id or not left.size:
             continue
