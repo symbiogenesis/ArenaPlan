@@ -84,7 +84,7 @@ def decode_jobs(instance: planner.Instance, text: str) -> planner.Placement:
         if offset > planner.MAX_INTEGER // unit:
             raise ValueError("idealloc byte offset exceeds the planner's integer range")
         rows[index] = offset * unit
-    if set(rows) != set(range(len(instance.buffers))):
+    if len(rows) != len(instance.buffers):
         raise ValueError("missing idealloc identity")
     return [{"id": b.id, "pool": instance.pools[0].id, "offset": rows[index]}
             for index, b in enumerate(instance.buffers)]
