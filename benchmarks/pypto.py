@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare checked peak-byte layouts on pinned PyPTO captures or MiniMalloc A–K."""
+"""Compare checked peak-byte layouts or measure PyPTO reuse costs separately."""
 
 import argparse
 import gzip
@@ -15,6 +15,7 @@ from pathlib import Path
 
 import arenaplan as ap
 from arenaplan.cli import source_identity, unique_object
+from arenaplan.reuse import _penalties
 from benchmarks import compare, other_planners
 
 REVISION = "a3a3bd161e643c5f86b9a6d52837736477d5d17f"
@@ -30,7 +31,12 @@ class Case:
     instance: ap.Instance
     document: dict  # Exactly the input sent to dsa-bench, with a common peak objective.
     source: str
-    omitted_penalties: int = 0
+    reuse_penalties: tuple[tuple[str, str, int], ...] = ()
+
+    @property
+    def omitted_penalties(self) -> int:
+        # The original scorecard and saved reports measure peak bytes only.
+        return len(self.reuse_penalties)
 
     def identity(self):
         return {"source": self.source, "instance_digest": ap.instance_digest(self.instance),
@@ -90,7 +96,11 @@ def _geometry(doc: dict, source: str) -> Case:
                         "intervals": [[r["lower"], r["upper"]] for r in b["live_intervals"]]})
     inst = ap.parse_instance({"name": doc["instance"], "buffers": buffers,
                               "pools": pools, "conflicts": conflicts})
-    return Case(inst, dict(doc, problem=problem), source, len(costs["reuse_penalties"]))
+    weights = []
+    for pair in costs["reuse_penalties"]:
+        _fields(pair, "first", "second", "cost", "reason")
+        weights.append((_id(pair["first"]), _id(pair["second"]), pair["cost"]))
+    return Case(inst, dict(doc, problem=problem), source, _penalties(inst, weights))
 
 
 def _pypto(root: Path) -> list[Case]:
@@ -297,10 +307,50 @@ def _write(path: Path, report: dict) -> None:
     path.write_bytes(gzip.compress(data, mtime=0) if path.suffix == ".gz" else data)
 
 
+def reuse_table(report: dict, cases: list[Case], budget: int = 1000) -> str:
+    """Recheck saved baselines, then optimize weights under four explicit ceilings."""
+    render(report, cases)  # Validate identities, layouts, heights and proof receipts.
+    selected = [(case, saved["runs"]["ArenaPlan"]) for case, saved in zip(cases, report["cases"], strict=True)
+                if case.reuse_penalties]
+    fits = [(case, run) for case, run in selected if run["status"] == "fit"]
+    infeasible = sum(run["status"] == "checked infeasible" for _, run in selected)
+    lines = [f"{len(selected)} cases with reuse penalties. {infeasible} checked infeasible, {len(fits)} fit.",
+             f"The fits contain {sum(len(case.reuse_penalties) for case, _ in fits)} weighted pairs.",
+             "Costs count weighted same-pool byte overlaps. No device latency was measured.", "",
+             "| Extra bytes allowed per pool | Lower cost | Higher cost | Original cost | New cost | Added bytes |",
+             "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    for slack in (0, 4096, 8192, None):
+        lower = higher = original = total = extra = 0
+        for case, run in fits:
+            inst, weights = case.instance, case.reuse_penalties
+            start = ap.reuse_cost(inst, run["placement"], weights)
+            limits = {p.id: p.capacity if slack is None else min(p.capacity, run["heights"][p.id] + slack)
+                      for p in inst.pools}
+            result = ap.solve(inst, candidates=[run["placement"]], auto=True, work_budget=budget,
+                              mode="limited", pool_limits=limits, reuse_penalties=weights)
+            receipt = ap.verify_evidence(inst, result, work_budget=0)
+            cost = ap.reuse_cost(inst, result["placement"], weights)
+            if (receipt["status"] not in ("checked feasible", "checked optimal")
+                    or receipt["objective"]["pool_limits"] != limits or result["evidence"]["reuse"]["cost"] != cost):
+                raise ValueError("reuse result failed independent checks")
+            original += start
+            total += cost
+            lower += cost < start
+            higher += cost > start
+            extra += sum(receipt["pool_heights"].values()) - sum(run["heights"].values())
+        label = "Physical capacity" if slack is None else f"{slack:,}"
+        lines.append(f"| {label} | {lower} | {higher} | {original} | {total} | {extra:,} |")
+    return "\n".join(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     run = actions.add_parser("measure")
+    reuse = actions.add_parser("reuse", help="rescore the original pairs under checked pool limits")
+    reuse.add_argument("file", type=Path, help="saved PyPTO peak-byte report")
+    reuse.add_argument("--source", type=Path, required=True, help="pinned dsa-solver checkout")
+    reuse.add_argument("--work-budget", type=int, default=1000)
     for cmd in (run, actions.add_parser("table")):
         cmd.add_argument("file", type=Path, help="JSON report, optionally compressed as .json.gz")
         cmd.add_argument("--source", type=Path, help="pinned dsa-solver checkout for PyPTO, omit for A–K")
@@ -314,6 +364,9 @@ def main() -> None:
     cases = _pypto(args.source) if args.source else _challenging()
     if args.action == "table":
         print(render(_read(args.file), cases))
+        return
+    if args.action == "reuse":
+        print(reuse_table(_read(args.file), cases, args.work_budget))
         return
     budget = args.work_budget if args.work_budget is not None else (1000 if args.source else 100000)
     solvers = args.solver or (["local-search"] if args.dsa_bench else [])

@@ -26,6 +26,34 @@ def invoke(arguments: list[str]) -> tuple[int, dict[str, Any]]:
 
 
 class TestCli(unittest.TestCase):
+    def test_penalty_input_and_explicit_ceiling(self):
+        raw = {"name": "reuse", "pools": [{"id": "p", "capacity": 2}],
+               "buffers": [{"id": b, "size": 1, "allowed_pools": ["p"]} for b in "ab"]}
+        weights = [["a", "b", 3]]
+        with tempfile.TemporaryDirectory() as directory:
+            model, pairs, limits = (Path(directory, name) for name in ("i", "pairs", "limits"))
+            model.write_text(json.dumps(raw))
+            pairs.write_text(json.dumps(weights))
+            limits.write_text(json.dumps({"p": 2}))
+            args = ["--instance", str(model), "--reuse-penalties", str(pairs)]
+            self.assertEqual(invoke(["check", *args])[0], 2)
+            compact = invoke(["solve", *args])[1]
+            self.assertEqual(compact["evidence"]["reuse"]["cost"], 3)
+            self.assertEqual(compact["input_sha256"][str(pairs)], hashlib.sha256(pairs.read_bytes()).hexdigest())
+            code, wide = invoke(["solve", *args, "--mode", "limited", "--pool-limits", str(limits)])
+            self.assertEqual(code, 0)
+            self.assertEqual(wide["evidence"]["reuse"]["cost"], 0)
+            # An earlier, equally tall candidate must not displace a better
+            # checked reuse score, even if there is no budget for repair.
+            raw["buffers"].append({"id": "c", "size": 1, "fixed_offset": 1, "allowed_pools": ["p"]})
+            baseline = [*wide["placement"], {"id": "c", "pool": "p", "offset": 1}]
+            tied = [dict(row, offset=0) for row in wide["placement"]] + [baseline[-1]]
+            kept = planner.plan(planner.parse_instance(raw), baseline, candidates=[tied],
+                                work_budget=0, reuse_penalties=weights)
+            self.assertEqual(kept["placement"], baseline)
+            pairs.write_text("null")
+            self.assertEqual(invoke(["solve", *args])[0], 2)
+
     def test_service_overlay(self) -> None:
         code, report = invoke(["demo"])
         instance = planner.parse_instance(report["instance"])

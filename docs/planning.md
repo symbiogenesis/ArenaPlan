@@ -51,6 +51,13 @@ The planner minimizes the sum of heights. Among the candidates it sees,
 it breaks ties by pool ID and offset in input buffer order. The outer `evidence.objective` gives the
 mode and numerical `pool_limits`. Text output includes both.
 
+When the caller supplies [reuse penalties](reuse.md), a lower reuse
+cost wins byte ties. In limited mode only, the caller's explicit limits
+allow a cheaper reuse score to win even if the layout uses more bytes.
+The CLI accepts `--reuse-penalties pairs.json` on `solve` and `plan`.
+The file contains an array of triples such as `[["decode", "encode", 7]]`.
+The JSON result reports the costs separately from the byte certificate.
+
 | Mode | Python | CLI | Ceiling in each pool |
 | --- | --- | --- | --- |
 | Baseline | `plan(instance, baseline)` | `plan --instance I --baseline P` | Checked height of that baseline |

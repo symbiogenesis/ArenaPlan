@@ -946,20 +946,21 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
 def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate] = (),
          work_budget: int | None = None, certify: bool = False, replay_budget: int = 100000,
          auto: bool = False, idealloc: Candidate | None = None,
-         allow_pool_regression: bool = False) -> dict[str, Any]:
+         allow_pool_regression: bool = False, reuse_penalties: object = None) -> dict[str, Any]:
     """Keep the checked baseline's per-pool ceilings unless explicitly waived.
 
     With allow_pool_regression=True a pool may grow up to its capacity only
     for a strictly smaller sum. All placement constraints still apply.
     Optional callbacks run only after baseline validation and bound their own
     resources. Automatic selection enables additional bounded strategies.
+    Supplied reuse penalties break byte ties and trigger bounded refinement.
     """
     if type(allow_pool_regression) is not bool:
         raise PlannerError("allow_pool_regression must be a boolean")
     mode = "total-only" if allow_pool_regression else "baseline"
     instance = _snapshot(instance)
     if work_budget is None:
-        work_budget = 100000 if auto else 0
+        work_budget = 100000 if auto or reuse_penalties else 0
     _number(work_budget, "work_budget")
     _number(replay_budget, "replay_budget")
     retained: Placement = []
@@ -970,27 +971,31 @@ def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate
             reason="invalid baseline refused", findings=findings, search_work=0)}
     limits = _limits(instance, None) if allow_pool_regression else _extents(instance, retained)
     return _optimize(instance, mode, limits, retained,
-                     candidates, work_budget, certify, replay_budget, auto, idealloc)
+                     candidates, work_budget, certify, replay_budget, auto, idealloc, reuse_penalties)
 
 
 def solve(instance: Instance, *, mode: str = "global", pool_limits: object = None,
           work_budget: int = 100000, certify: bool = False, replay_budget: int = 100000,
           auto: bool = False, idealloc: Candidate | None = None,
-          candidates: Iterable[Candidate] = ()) -> dict[str, Any]:
-    """Search full capacities or explicit limits. Optional callbacks bound their own resources."""
+          candidates: Iterable[Candidate] = (), reuse_penalties: object = None) -> dict[str, Any]:
+    """Search full capacities or explicit limits. Optional callbacks bound their own resources.
+
+    Supplied reuse penalties break byte ties under global search. With explicit
+    limits, favor lower penalty within the ceilings. Proofs cover bytes only.
+    """
     instance = _snapshot(instance)
     _number(work_budget, "work_budget")
     _number(replay_budget, "replay_budget")
     if mode not in ("global", "limited") or (mode == "limited") != (pool_limits is not None):
         raise PlannerError("solve requires global mode or limited mode with explicit pool_limits")
     return _optimize(instance, mode, _limits(instance, pool_limits), None, candidates,
-                     work_budget, certify, replay_budget, auto, idealloc)
+                     work_budget, certify, replay_budget, auto, idealloc, reuse_penalties)
 
 
 def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: Placement | None,
               candidates: Iterable[Candidate], budget: int, certify: bool, replay_budget: int,
-              auto: bool, idealloc: Candidate | None) -> dict[str, Any]:
-    from . import _search
+              auto: bool, idealloc: Candidate | None, reuse_penalties: object) -> dict[str, Any]:
+    from . import _search, reuse
     from .structure import TwoStackCandidate
 
     digest = _digest(instance)
@@ -1000,6 +1005,16 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
     winner = "baseline" if retained is not None else None
     rejected: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
+    penalties = reuse._penalties(instance, reuse_penalties)
+    if penalties:
+        buffers = {b.id: b for b in instance.buffers}
+
+    def rank(rows: Placement, heights: dict[str, int]) -> tuple:
+        total, locations = _key(rows, heights)
+        if not penalties:
+            return total, locations
+        cost = sum(w for _, _, w in reuse._active(buffers, rows, penalties))
+        return (cost, total, locations) if mode == "limited" else (total, cost, locations)
 
     def reject(record: dict[str, Any], findings: list[str]) -> None:
         record.update(status="rejected", findings=findings)
@@ -1033,7 +1048,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
                 reject(record, ["pool growth requires a strictly smaller total"])
                 return
             record["status"] = "checked feasible"
-            if selected is None or _key(canonical, heights) < _key(selected, selected_heights):
+            if selected is None or rank(canonical, heights) < rank(selected, selected_heights):
                 selected, selected_heights, winner = canonical, heights, label
         except Exception as error:  # A failed optional producer cannot erase the incumbent.
             reject(record, [f"generator failed: {type(error).__name__}: {error}"])
@@ -1106,6 +1121,13 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
                                 reason="search budget exhausted", **diagnostics)
         return {"placement": None, "evidence": evidence}
 
+    if penalties:
+        ceilings = limits if mode == "limited" else selected_heights
+        refined, info = reuse._refine(instance, selected, penalties, ceilings, min(4 * budget, 16384))
+        if refined is not selected:
+            consider("reuse", refined, info["work"], internal=True)
+            diagnostics["selected_candidate"] = winner
+        diagnostics["reuse"] = info
     scope = _baseline(retained, original, mode) if retained is not None else {}
     evidence = _receipt(instance, "checked feasible", selected, limits, mode=mode, digest=digest,
                         **scope, **diagnostics)

@@ -43,6 +43,9 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--evidence", type=Path, help="complete result JSON for independent replay")
     result.add_argument("--mode", choices=("global", "limited"), help="solve scope (default global)")
     result.add_argument("--pool-limits", type=Path, help="JSON map of per-pool limits for limited solve or LRAT")
+    result.add_argument("--reuse-penalties", type=Path,
+                        help="JSON array of [left ID, right ID, cost] triples. Limited solve may spend "
+                             "up to the explicit pool limits to reduce reuse cost.")
     result.add_argument("--auto", action="store_true",
                         help="try greedy orders, two-stack and contour packing, repair and exact search")
     _native_cli.add_options(result)
@@ -70,7 +73,7 @@ def source_identity() -> dict[str, str]:
     package = Path(__file__).resolve().parent
     names = ("__init__.py", "__main__.py", "cli.py", "core.py", "contracts.py",
              "_search.py", "_contour.py", "_clique.py", "_packing.py", "_portfolio.py", "_native_cli.py",
-             "_pool_bounds.py", "resources.py", "adapters.py", "structure.py", "_stacks.py",
+             "_pool_bounds.py", "reuse.py", "resources.py", "adapters.py", "structure.py", "_stacks.py",
              "_intervals.py", "_corpus.py", "proofs/MemoryPlannerContracts.v",
              "proofs/MemoryPlannerResources.v", "proofs/MemoryPlannerCertificates.v",
              "proofs/MemoryPlannerPlacement.v", "proofs/MemoryPlannerQuery.v", "native/interfaces.json",
@@ -97,6 +100,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         "instance": {"plan", "check", "solve", "verify", "certify-lrat", "replay-lrat"},
         "mode": {"solve"},
         "pool_limits": {"solve", "certify-lrat"},
+        "reuse_penalties": {"solve", "plan"},
         "auto": {"plan", "solve"},
         "baseline": {"plan"},
         "allow_pool_regression": {"plan"},
@@ -158,6 +162,13 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         if args.instance is None:
             raise ValueError("--instance is required for this action")
         instance = planner.parse_instance(read_json(args.instance, inputs))
+    penalties = None
+    if args.reuse_penalties:
+        penalties = read_json(args.reuse_penalties, inputs)
+        if not isinstance(penalties, list):
+            raise ValueError("--reuse-penalties requires an array of weighted pairs")
+        if penalties and args.work_budget is None:
+            work_budget = 100000
     if args.action in {"plan", "demo"}:
         if args.action == "plan":
             if args.baseline is None:
@@ -168,6 +179,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         if two_stack is not None:
             candidates.append(two_stack)
         result = planner.plan(instance, baseline, candidates=candidates, auto=args.auto,
+                              reuse_penalties=penalties,
                               allow_pool_regression=args.allow_pool_regression,
                               idealloc=_native_cli.bridge(args), work_budget=work_budget,
                               certify=args.certify, replay_budget=replay_budget)
@@ -186,6 +198,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         return _native_cli.run_lrat(args, instance, inputs, payload, limits)
     if args.action == "solve":
         return planner.solve(instance, mode=args.mode or "global", pool_limits=limits, auto=args.auto,
+                             reuse_penalties=penalties,
                              idealloc=_native_cli.bridge(args), work_budget=work_budget,
                              certify=args.certify, replay_budget=replay_budget)
     if args.action == "verify":
@@ -244,6 +257,10 @@ def main(argv: list[str] | None = None) -> int:
                 print("  Per-pool baseline protection waived. Individual pools may grow.")
         if evidence.get("selected_candidate") is not None:
             print(f"  selected {evidence['selected_candidate']} after {evidence['search_work']:,} search steps")
+        if "reuse" in evidence:
+            reuse = evidence["reuse"]
+            print(f"  reuse cost {reuse['cost']:,} across {reuse['pair_count']:,} pairs "
+                  f"after {reuse['work']:,} refinement steps. Certificates cover bytes only.")
         for pool, height in (evidence.get("pool_heights") or {}).items():
             before = evidence.get("baseline_pool_heights", {}).get(pool)
             usage = f"  {pool} uses {height:,} {'byte' if height == 1 else 'bytes'}"
