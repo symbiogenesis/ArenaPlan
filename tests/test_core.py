@@ -37,6 +37,26 @@ def _refused(raw: object) -> None:
 
 
 class TestCore(unittest.TestCase):
+    def test_retain_only_the_rows_that_passed_the_checker(self):
+        class ChangingRows(list):
+            def __iter__(self):
+                yield from super().__iter__()
+                self[1]["offset"] = 0
+
+        instance = memory.parse_instance(_raw([_buffer("0", 2), _buffer("1", 2)]))
+        self.assertEqual(memory.pool_heights(instance, ChangingRows(_placement(0, 2))), {"a": 4})
+        certified = memory.plan(instance, _placement(0, 2), certify=True)
+        certified["placement"] = ChangingRows(_placement(0, 2))
+        certified["evidence"]["baseline_placement"] = ChangingRows(_placement(0, 2))
+        replay = memory.verify_evidence(instance, certified, work_budget=0)
+        self.assertEqual(replay["status"], "checked optimal")
+        self.assertEqual(replay["pool_heights"], {"a": 4})
+        self.assertEqual(replay["baseline_placement"], _placement(0, 2))
+        for result in (memory.plan(instance, ChangingRows(_placement(0, 2))),
+                       memory.solve(instance, candidates=[ChangingRows(_placement(0, 2))], work_budget=0)):
+            self.assertEqual(result["placement"], _placement(0, 2))
+            self.assertEqual(memory.verify_evidence(instance, result)["status"], "checked feasible")
+
     def test_schema_and_integer_boundaries(self) -> None:
         raw = _raw([_buffer("0", 0)])
         for key, value in (("size", True), ("size", -1), ("size", memory.MAX_INTEGER + 1),

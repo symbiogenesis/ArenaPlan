@@ -262,11 +262,11 @@ def _disjoint(instance: Instance, by_id: dict[str, dict[str, Any]]) -> bool:
 
 def check_placement(instance: Instance, placement: object) -> list[str]:
     """Independent feasibility decision; never trust candidate extents or heights."""
-    return _check_placement(_snapshot(instance), placement)
+    return _check_placement(_snapshot(instance), placement, canonical=[])
 
 
-def _check_placement(instance: Instance, placement: object) -> list[str]:
-    """Check against the validated snapshot owned by the calling operation."""
+def _check_placement(instance: Instance, placement: object, *, canonical: Placement | None = None) -> list[str]:
+    """Check on the owned snapshot. Optionally retain the exact rows checked."""
     if not isinstance(placement, list):
         return ["schema: placement must be a list"]
     errors: list[str] = []
@@ -276,10 +276,11 @@ def _check_placement(instance: Instance, placement: object) -> list[str]:
     for raw in placement:
         try:
             row = _mapping(raw, "placement")
-            _fields(row, {"id", "pool", "offset"}, set(), "placement")
+            if len(row) != 3 or "id" not in row or "pool" not in row or "offset" not in row:
+                _fields(row, {"id", "pool", "offset"}, set(), "placement")
             identifier = _text(row["id"], "placement.id")
-            _text(row["pool"], "placement.pool")
-            _number(row["offset"], "placement.offset")
+            pool = _text(row["pool"], "placement.pool")
+            offset = _number(row["offset"], "placement.offset")
         except PlannerError as error:
             errors.append(f"schema: {error}")
             continue
@@ -287,7 +288,8 @@ def _check_placement(instance: Instance, placement: object) -> list[str]:
             errors.append(f"identity: duplicate {identifier}")
         if identifier not in buffers:
             errors.append(f"identity: unknown {identifier}")
-        by_id[identifier] = row
+        # Never iterate an external proposal again to obtain its coordinates.
+        by_id[identifier] = row if canonical is None else {"id": identifier, "pool": pool, "offset": offset}
     for buffer in instance.buffers:
         row = by_id.get(buffer.id)
         if row is None:
@@ -302,7 +304,7 @@ def _check_placement(instance: Instance, placement: object) -> list[str]:
             errors.append(f"fixed-offset: {buffer.id}")
         if pool not in pools or offset + buffer.size > pools[pool].capacity:
             errors.append(f"capacity: {buffer.id}")
-        if pool in pools and buffer.size and any(
+        if pool in pools and buffer.size and pools[pool].reserved and any(
                 max(offset, start) < min(offset + buffer.size, end)
                 for start, end in pools[pool].reserved):
             errors.append(f"reserved: {buffer.id}")
@@ -313,6 +315,8 @@ def _check_placement(instance: Instance, placement: object) -> list[str]:
     # For large layouts avoid scanning every pair when nothing overlaps.
     # Even a permitted overlap within a family takes the full path below.
     if not errors and len(instance.buffers) >= 16 and _disjoint(instance, by_id):
+        if canonical is not None:
+            canonical.extend(by_id[b.id] for b in instance.buffers)
         return []
     conflicts = set(instance.conflicts)
     placed = (b for b in instance.buffers if b.size and b.id in by_id)
@@ -326,16 +330,23 @@ def _check_placement(instance: Instance, placement: object) -> list[str]:
                 lrow["offset"] + left.size, rrow["offset"] + right.size)
                 and _coexist(left, right, conflicts)):
             errors.append(f"overlap: {left.id}/{right.id}")
+    if not errors and canonical is not None:
+        canonical.extend(by_id[b.id] for b in instance.buffers)
     return errors
 
 
 def pool_heights(instance: Instance, placement: object) -> dict[str, int]:
     """Extent objective, including reserved regions; zero-sized views charge no bytes."""
-    instance = _snapshot(instance)
-    findings = _check_placement(instance, placement)
+    return _checked_rows(_snapshot(instance), placement)[1]
+
+
+def _checked_rows(instance: Instance, placement: object) -> tuple[Placement, dict[str, int]]:
+    """Keep external rows and measured extents bound to the same check."""
+    rows: Placement = []
+    findings = _check_placement(instance, placement, canonical=rows)
     if findings:
         raise PlannerError("invalid placement: " + "; ".join(findings))
-    return _extents(instance, _sequence(placement, "placement"))
+    return rows, _extents(instance, rows)
 
 
 def _extents(instance: Instance, placement: Iterable[dict[str, Any]]) -> dict[str, int]:
@@ -347,12 +358,6 @@ def _extents(instance: Instance, placement: Iterable[dict[str, Any]]) -> dict[st
         if size:
             heights[row["pool"]] = max(heights[row["pool"]], row["offset"] + size)
     return heights
-
-
-def _ordered(instance: Instance, placement: object) -> Placement:
-    by_id = {row["id"]: row for row in _sequence(placement, "placement")}
-    return [{"id": b.id, "pool": by_id[b.id]["pool"], "offset": by_id[b.id]["offset"]}
-            for b in instance.buffers]
 
 
 def _key(placement: Placement, heights: dict[str, int]) -> tuple[int, tuple[tuple[str, int], ...]]:
@@ -432,7 +437,7 @@ def _receipt(instance: Instance, status: str, placement: Placement | None,
                                "no proof of Python implementation, source or target refinement"
                                if status in {"checked optimal", "checked infeasible"} else
                                "independent Python feasibility checker; no source or target refinement"),
-            "pool_heights": pool_heights(instance, placement) if placement is not None else None,
+            "pool_heights": _extents(instance, placement) if placement is not None else None,
             **extra}
 
 
@@ -609,11 +614,12 @@ def certify_placement(instance: Instance, placement: Placement | None, *,
     limits = _limits(instance, pool_limits)
     heights = None
     if placement is not None:
-        findings = _check_placement(instance, placement)
+        canonical = []
+        findings = _check_placement(instance, placement, canonical=canonical)
         if findings:
             return _receipt(instance, "unknown", None, limits, findings=findings, replay_work=0)
-        placement = _ordered(instance, placement)
-        heights = pool_heights(instance, placement)
+        placement = canonical
+        heights = _extents(instance, placement)
         if any(h > limits[p] for p, h in heights.items()):
             return _receipt(instance, "unknown", None, limits,
                             findings=["candidate exceeds stated pool limits"], replay_work=0)
@@ -721,12 +727,11 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
     if mode in _GUARANTEES:
         if status == "checked infeasible" or evidence.get("non_regression") != _GUARANTEES[mode]:
             raise PlannerError("invalid baseline non-regression claim")
-        baseline = evidence.get("baseline_placement")
-        original = pool_heights(instance, baseline)
+        baseline, original = _checked_rows(instance, evidence.get("baseline_placement"))
         if ((mode == "baseline" and original != limits)
                 or not _same_json(original, evidence.get("baseline_pool_heights"))):
             raise PlannerError("baseline height or limit mismatch")
-        scope = _baseline(_ordered(instance, baseline), original, mode)
+        scope = _baseline(baseline, original, mode)
     elif _BASELINE_FIELDS & evidence.keys():
         raise PlannerError("standalone result carries baseline fields")
 
@@ -735,7 +740,7 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
             raise PlannerError("infeasible result carries a placement or heights")
         heights = None
     else:
-        heights = pool_heights(instance, placement)
+        placement, heights = _checked_rows(instance, placement)
         if not _same_json(heights, evidence.get("pool_heights")) or any(h > limits[p] for p, h in heights.items()):
             raise PlannerError("height or pool-limit mismatch")
         if mode == "total-only" and _regresses_without_savings(heights, original):
@@ -781,7 +786,7 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
     if placement is not None and checked["status"] == "unknown":
         # The requested optimum remains unverified. Keep the checked witness
         # separately so consumers cannot confuse this with a successful replay.
-        checked["feasible_placement"] = _ordered(instance, placement)
+        checked["feasible_placement"] = placement
     return checked
 
 
@@ -804,13 +809,13 @@ def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate
         work_budget = 100000 if auto else 0
     _number(work_budget, "work_budget")
     _number(replay_budget, "replay_budget")
-    findings = _check_placement(instance, baseline)
+    retained: Placement = []
+    findings = _check_placement(instance, baseline, canonical=retained)
     if findings:
         return {"placement": None, "evidence": _receipt(
             instance, "unknown", None, _limits(instance, None), mode=mode,
             reason="invalid baseline refused", findings=findings, search_work=0)}
-    retained = _ordered(instance, baseline)
-    limits = _limits(instance, None) if allow_pool_regression else pool_heights(instance, retained)
+    limits = _limits(instance, None) if allow_pool_regression else _extents(instance, retained)
     return _optimize(instance, mode, limits, retained,
                      candidates, work_budget, certify, replay_budget, auto, idealloc)
 
@@ -856,12 +861,12 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
             if candidate is None:
                 reject(record, ["no complete placement found"])
                 return
-            findings = _check_placement(instance, candidate)
+            canonical: Placement = []
+            findings = _check_placement(instance, candidate, canonical=canonical)
             if findings:
                 reject(record, findings)
                 return
-            canonical = _ordered(instance, candidate)
-            heights = pool_heights(instance, canonical)
+            heights = _extents(instance, canonical)
             record["pool_heights"] = heights
             if any(h > limits[p] for p, h in heights.items()):
                 reject(record, ["componentwise pool regression" if mode == "baseline" else "pool limit exceeded"])
