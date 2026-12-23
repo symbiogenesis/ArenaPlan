@@ -1,5 +1,9 @@
 # ArenaPlan changelog
 
+## Unreleased
+
+* Contract replay now checks JSON number types.
+
 ## 0.1.0 (2026-12-22)
 
 * The standalone library and CLI check pool-relative layouts, preserve

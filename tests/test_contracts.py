@@ -310,6 +310,14 @@ class TestContracts(unittest.TestCase):
         broken = copy.deepcopy(report)
         broken["instance"]["conflicts"].clear()
         ensure(bool(contracts.replay_extraction(source, broken)), "conflict deletion must invalidate replay")
+        broken = copy.deepcopy(report)
+        obj = broken["instance"]["buffers"][0]
+        obj["size"] = float(obj["size"])
+        self.assertTrue(contracts.replay_extraction(source, broken))
+        single = contracts.demo_contract(slots=1)
+        broken = contracts.extract_contract(single)
+        broken["evidence"]["slots"] = True
+        self.assertTrue(contracts.replay_extraction(single, broken))
         source["objects"][0]["size"] += 1
         changed = contracts.extract_contract(source)
         ensure(changed["evidence"]["contract_sha256"] != report["evidence"]["contract_sha256"]

@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from itertools import combinations, product
 from typing import Any
 
+from .core import _same_json
+
 SCHEMA = "memory-component-contract-v1"
 VERSION = "memory-planner-contracts-v2"
 LIMIT = (1 << 63) - 1
@@ -510,7 +512,7 @@ def replay_extraction(raw: object, report: object) -> list[str]:
         expected = extract_contract(raw)
     except ContractError as exc:
         return [str(exc)]
-    return [] if supplied == expected else ["extraction report differs from deterministic replay"]
+    return [] if _same_json(supplied, expected) else ["extraction report differs from deterministic replay"]
 
 
 def demo_contract(*, late_completion: bool = False, slots: int = 4) -> dict[str, Any]:
