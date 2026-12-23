@@ -51,6 +51,20 @@ def _sha(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _worker_peak() -> int | None:
+    """Peak RSS of this executable, excluding any pre-exec launcher peak."""
+    try:
+        with open("/proc/self/status", encoding="ascii", errors="replace") as status:
+            for line in status:
+                if line.startswith("VmHWM:"):
+                    fields = line.split()
+                    if len(fields) == 3 and fields[1].isdecimal() and fields[2] == "kB":
+                        return int(fields[1])
+    except OSError:
+        pass
+    return None
+
+
 def _measure(method: str, instance: ap.Instance, options: dict) -> dict:
     # Import frameworks before starting the clock. Each trial has a fresh
     # interpreter, so process peak RSS still includes imported libraries.
@@ -132,6 +146,8 @@ def _measure(method: str, instance: ap.Instance, options: dict) -> dict:
 
         info.update(host_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                     child_kib=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+        if (peak := _worker_peak()) is not None:
+            info["worker_kib"] = peak
     return info
 
 
@@ -221,7 +237,8 @@ def render(report: dict) -> str:
                 field, unit = WORK[method]
                 work = "—" if field not in run else f"{run[field]} {unit.removesuffix('s') if run[field] == 1 else unit}"
                 ms = f"{run['planning_ns'] / 1_000_000:.3f}" if "planning_ns" in run else "—"
-                costs = f"{work} | {ms} | {run.get('host_kib', '—')} | {run.get('child_kib') or '—'} |"
+                rss = run.get("worker_kib", run.get("host_kib", "—"))
+                costs = f"{work} | {ms} | {rss} | {run.get('child_kib') or '—'} |"
                 if "optimality" in run:
                     result = {"placement": run.get("placement"), "evidence": run["optimality"]}
                     replay = ap.verify_evidence(instance, result, work_budget=0)

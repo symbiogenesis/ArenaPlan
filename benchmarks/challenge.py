@@ -84,7 +84,7 @@ def _run(method: str, instance: ap.Instance, mm, problem) -> dict:
     if result["status"] not in ("checked", "unknown" if method == "ArenaPlan" else "no result"):
         raise RuntimeError(f"{instance.name} {method}: {result}")
     run = {"planning_ns": result["solve_ns"], "worker_ns": result["planning_ns"]}
-    run.update({key: result[key] for key in ("host_kib", "child_kib") if key in result})
+    run.update({key: result[key] for key in ("host_kib", "worker_kib", "child_kib") if key in result})
     if method == "ArenaPlan":
         run.update(search_work=result["search_work"], selected_candidate=result["selected"])
     else:

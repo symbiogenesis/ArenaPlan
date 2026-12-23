@@ -24,8 +24,9 @@ def _rerun(instance: ap.Instance, budget: int, run: dict) -> None:
 def _costs(method: str, runs: list[dict], clock: str) -> str:
     """Include every attempt, even if the planner returned no usable layout."""
     field, unit = compare.WORK[method]
+    rss = "worker_kib" if any("worker_kib" in r for r in runs) else "host_kib"
     for run in runs:
-        for key in (field, clock, "host_kib", "child_kib"):
+        for key in (field, clock, rss, "child_kib"):
             if type(run.get(key)) is not int or run[key] < 0:
                 raise ValueError(f"{method}: missing or invalid {key}")
     work = [r[field] for r in runs]
@@ -35,7 +36,7 @@ def _costs(method: str, runs: list[dict], clock: str) -> str:
         count = f"{median(work):,} ({max(work):,}) {unit}"
     times = [r[clock] / 1_000_000 for r in runs]
     wall = f"{median(times):,.2f} ({max(times):,.2f})"
-    worker = max(r["host_kib"] for r in runs) / 1024
+    worker = max(r[rss] for r in runs) / 1024
     child = max(r["child_kib"] for r in runs) / 1024
     return f"{count} | {wall} | {worker:.1f} | {format(child, '.1f') if child else '—'}"
 
@@ -48,6 +49,12 @@ def render(*, rerun: bool = False) -> str:
     compare.render(traces)
     challenge.render(hard)
     other_planners.render(others, corpus)
+    # Keep legacy reports replayable, but do not mix pre-exec-inclusive
+    # and executable-only peaks across different methods or input suites.
+    metrics = {"worker_kib" in run for report in (traces, hard, others) for case in report["cases"]
+               for group in case["runs"].values() for run in (group if isinstance(group, list) else [group])}
+    if len(metrics) > 1:
+        raise ValueError("inconsistent worker RSS measurements")
     if rerun:
         for (_, raw, _), case in zip(compare.corpus(), traces["cases"], strict=True):
             run, = case["runs"]["ArenaPlan"]

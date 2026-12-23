@@ -49,7 +49,7 @@ def _trial(instance: ap.Instance, method: str, options: dict) -> dict:
     if result["heights"] != {"arena": height}:
         raise ValueError("worker height mismatch")
     info = {k: result[k] for k in ("python", "planning_ns", "torch", "executorch", "greedy_placements", "iterations",
-                                  "host_kib", "child_kib") if k in result}
+                                  "host_kib", "worker_kib", "child_kib") if k in result}
     return dict(info, status=status, height=height, offsets=challenge._offsets(instance, rows))
 
 

@@ -2,12 +2,25 @@
 """Guard the published scorecard and distinguish a fit from a proven minimum."""
 
 import unittest
+from unittest.mock import mock_open, patch
 
 import arenaplan as ap
 from benchmarks import compare, scorecard
 
 
 class TestScorecard(unittest.TestCase):
+    def test_worker_peak_excludes_launcher_and_retains_legacy_fallback(self):
+        with patch("builtins.open", mock_open(read_data="VmRSS: 42 kB\nVmHWM:\t 2048 kB\n")):
+            self.assertEqual(compare._worker_peak(), 2048)
+        with patch("builtins.open", side_effect=FileNotFoundError):
+            self.assertIsNone(compare._worker_peak())
+        run = dict(search_work=1, planning_ns=2000, child_kib=0, host_kib=65536)
+        self.assertIn("64.0 | —", scorecard._costs("ArenaPlan", [run], "planning_ns"))
+        worker = dict(run, worker_kib=2048)
+        self.assertIn("2.0 | —", scorecard._costs("ArenaPlan", [worker], "planning_ns"))
+        with self.assertRaisesRegex(ValueError, "worker_kib"):
+            scorecard._costs("ArenaPlan", [worker, run], "planning_ns")
+
     def test_readme_matches_replayed_and_recomputed_scorecard(self):
         table = scorecard.render(rerun=True)
         self.assertIn("| ArenaPlan | 7/7 | 11/11 | 11/11 |", table)
