@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/symbiogenesis/ArenaPlan/schemas/v1/placement.schema.json",
+  "title": "ArenaPlan placement v1",
+  "description": "Use check_placement with the instance to check coverage, identities and feasibility.",
+  "$ref": "#/$defs/placement",
+  "$defs": {
+    "name": {"type": "string", "pattern": "\\S"},
+    "quantity": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+    "placement": {
+      "type": "array", "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "pool", "offset"],
+        "properties": {
+          "id": {"$ref": "#/$defs/name"},
+          "pool": {"$ref": "#/$defs/name"},
+          "offset": {"$ref": "#/$defs/quantity"}
+        }
+      }
+    }
+  }
+}

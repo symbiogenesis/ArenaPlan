@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/symbiogenesis/ArenaPlan/schemas/v2/evidence.schema.json",
+  "title": "ArenaPlan core planning result v2",
+  "description": "The result envelope consumed by verify_evidence. Only replay can validate the stated claims.",
+  "type": "object",
+  "required": ["placement", "evidence"],
+  "properties": {
+    "placement": {"anyOf": [{"$ref": "#/$defs/placement"}, {"type": "null"}]},
+    "evidence": {
+      "$ref": "#/$defs/receipt",
+      "properties": {
+        "baseline_placement": {"$ref": "#/$defs/placement"},
+        "baseline_pool_heights": {"$ref": "#/$defs/extents"},
+        "non_regression": {"const": "selected pool heights <= checked retained baseline in every pool"},
+        "certification": {
+          "$ref": "#/$defs/receipt",
+          "allOf": [{"$ref": "#/$defs/noBaseline"}],
+          "properties": {
+            "status": {"enum": ["unknown", "checked optimal"]},
+            "objective": {"properties": {"mode": {"enum": ["global", "limited"]}}},
+            "pool_heights": {"$ref": "#/$defs/extents"}
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"objective": {"properties": {"mode": {"const": "baseline"}}}}},
+          "then": {
+            "properties": {"status": {"enum": ["checked feasible", "checked optimal", "unknown"]}},
+            "if": {"properties": {"status": {"const": "unknown"}}},
+            "then": {"$ref": "#/$defs/noBaseline"},
+            "else": {"required": ["baseline_placement", "baseline_pool_heights", "non_regression"]}
+          },
+          "else": {"$ref": "#/$defs/noBaseline"}
+        },
+        {
+          "if": {"properties": {"status": {"const": "checked optimal"}}},
+          "then": {"properties": {"certification": {"properties": {"status": {"const": "checked optimal"}}}}},
+          "else": {"properties": {"certification": {"properties": {"status": {"const": "unknown"}}}}}
+        }
+      ]
+    }
+  },
+  "if": {"properties": {"placement": {"type": "null"}}},
+  "then": {
+    "properties": {
+      "evidence": {
+        "properties": {
+          "status": {"enum": ["unknown", "checked infeasible"]},
+          "pool_heights": {"type": "null"},
+          "certification": false
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "evidence": {
+        "properties": {
+          "status": {"enum": ["checked feasible", "checked optimal", "unknown"]},
+          "pool_heights": {"$ref": "#/$defs/extents"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "\\S"},
+    "quantity": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+    "placement": {
+      "type": "array", "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "pool", "offset"],
+        "properties": {
+          "id": {"$ref": "#/$defs/name"},
+          "pool": {"$ref": "#/$defs/name"},
+          "offset": {"$ref": "#/$defs/quantity"}
+        }
+      }
+    },
+    "extents": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"$ref": "#/$defs/quantity"}
+    },
+    "noBaseline": {
+      "properties": {"baseline_placement": false, "baseline_pool_heights": false, "non_regression": false}
+    },
+    "objective": {
+      "type": "object", "additionalProperties": false,
+      "required": ["mode", "pool_limits", "metric", "scope", "includes", "excludes"],
+      "properties": {
+        "mode": {"enum": ["baseline", "global", "limited"]},
+        "pool_limits": {"$ref": "#/$defs/extents"},
+        "metric": {"const": "sum-pool-extents-in-bytes"},
+        "scope": {"const": "legal layouts satisfying the stated componentwise pool limits"},
+        "includes": {"const": "buffer extents, alignment holes, reserved regions"},
+        "excludes": {"const": "host search memory, runtime metadata not supplied as buffers or reservations"}
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "required": ["status", "claim_version", "checker_version", "model", "instance_digest",
+                   "objective", "assumptions", "proof_endpoint", "pool_heights"],
+      "properties": {
+        "status": {"enum": ["checked feasible", "checked optimal", "checked infeasible", "unknown"]},
+        "claim_version": {"const": "arenaplan-claim-v2"},
+        "checker_version": {"const": "portable-memory-checker-v2"},
+        "model": {"const": "fixed-byte-extents-half-open-unions-direct-aliases-v1"},
+        "instance_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64},
+        "objective": {"$ref": "#/$defs/objective"},
+        "assumptions": {"type": "array", "minItems": 3, "items": {"$ref": "#/$defs/name"}}
+      },
+      "if": {"properties": {"status": {"enum": ["checked optimal", "checked infeasible"]}}},
+      "then": {
+        "required": ["certificate"],
+        "properties": {
+          "proof_endpoint": {"const": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement"}
+        },
+        "if": {"properties": {"status": {"const": "checked infeasible"}}},
+        "then": {
+          "properties": {
+            "certificate": {"$ref": "#/$defs/cartesian", "properties": {"strict_objective_bound": {"type": "null"}}}
+          }
+        },
+        "else": {
+          "properties": {
+            "certificate": {
+              "oneOf": [
+                {"$ref": "#/$defs/cartesian", "properties": {"strict_objective_bound": {"type": "integer", "minimum": 0}}},
+                {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["method", "pool_lower_bounds"],
+                  "properties": {
+                    "method": {"const": "independent-forced-extent-lower-bound"},
+                    "pool_lower_bounds": {"$ref": "#/$defs/extents"}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "proof_endpoint": {"const": "independent Python feasibility checker; no source or target refinement"},
+          "certificate": false
+        }
+      }
+    },
+    "cartesian": {
+      "type": "object", "additionalProperties": false,
+      "required": ["method", "strict_objective_bound"],
+      "properties": {
+        "method": {"const": "complete-cartesian-replay"},
+        "strict_objective_bound": true
+      }
+    }
+  }
+}
