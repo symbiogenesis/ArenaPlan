@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 from dataclasses import asdict
+from math import gcd, lcm
 from pathlib import Path
 from typing import Any
 
@@ -25,20 +26,31 @@ def _digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def supported(instance: planner.Instance) -> planner.Instance:
-    """Refuse richer models; never erase their constraints to fit an upstream API."""
+def _protocol(instance: planner.Instance) -> tuple[planner.Instance, int]:
+    """Validate the original byte quantities before converting to job units."""
     instance = planner.parse_instance(asdict(instance))
     if len(instance.pools) != 1 or instance.pools[0].reserved or instance.conflicts:
         raise planner.UnsupportedError("idealloc requires one unreserved pool and interval-only conflicts")
     if not 1 <= len(instance.buffers) <= MAX_OBJECTS:
         raise planner.UnsupportedError(f"idealloc requires 1..{MAX_OBJECTS} buffers")
     for buffer in instance.buffers:
-        if (buffer.size == 0 or buffer.alignment != 1 or len(buffer.intervals) != 1
+        if (buffer.size == 0 or len(buffer.intervals) != 1
                 or buffer.fixed_offset is not None or buffer.alias_of is not None):
-            raise planner.UnsupportedError("idealloc requires positive unit-aligned single-interval buffers without fixed offsets or aliases")
+            raise planner.UnsupportedError("idealloc requires positive single-interval buffers without fixed offsets or aliases")
     if sum(b.size for b in instance.buffers) > MAX_TOTAL_SIZE:
         raise planner.UnsupportedError("idealloc adapter's reviewed numerical range exceeded")
-    return instance
+    # Test divisibility before computing the LCM so even adversarial
+    # alignments cannot produce an unbounded product. The smallest valid
+    # unit preserves byte-for-byte inputs for unit-aligned instances.
+    divisor = gcd(*(b.size for b in instance.buffers))
+    if any(divisor % b.alignment for b in instance.buffers):
+        raise planner.UnsupportedError("idealloc requires every size to be a multiple of every alignment")
+    return instance, lcm(*(b.alignment for b in instance.buffers))
+
+
+def supported(instance: planner.Instance) -> planner.Instance:
+    """Return the validated instance in bytes, retaining every alignment."""
+    return _protocol(instance)[0]
 
 
 def encode_jobs(instance: planner.Instance) -> str:
@@ -46,17 +58,21 @@ def encode_jobs(instance: planner.Instance) -> str:
 
 Every nonempty interval has an interior point. Strict endpoint ordering and
 equality are preserved, hence so is pairwise coexistence, including adjacency.
-Only logical time is compressed; byte sizes are unchanged.
+Sizes use the least common multiple of the alignments as one job unit.
 """
-    instance = supported(instance)
+    return _encode(*_protocol(instance))
+
+
+def _encode(instance: planner.Instance, unit: int) -> str:
     points = sorted({point for b in instance.buffers for point in b.intervals[0]})
     rank = {point: index * 2 for index, point in enumerate(points)}
-    return "".join(f"{b.size}\t{rank[b.intervals[0][0]]}\t{rank[b.intervals[0][1]]}\n"
+    return "".join(f"{b.size // unit}\t{rank[b.intervals[0][0]]}\t{rank[b.intervals[0][1]]}\n"
                    for b in instance.buffers)
 
 
 def decode_jobs(instance: planner.Instance, text: str) -> planner.Placement:
-    instance = supported(instance)
+    """Restore identities and exact byte offsets before placement checking."""
+    instance, unit = _protocol(instance)
     rows: dict[int, int] = {}
     for line in text.splitlines():
         values = line.split("\t")
@@ -65,7 +81,9 @@ def decode_jobs(instance: planner.Instance, text: str) -> planner.Placement:
         index, offset = map(int, values)
         if index in rows or not 0 <= index < len(instance.buffers):
             raise ValueError("duplicate or unknown idealloc identity")
-        rows[index] = offset
+        if offset > planner.MAX_INTEGER // unit:
+            raise ValueError("idealloc byte offset exceeds the planner's integer range")
+        rows[index] = offset * unit
     if set(rows) != set(range(len(instance.buffers))):
         raise ValueError("missing idealloc identity")
     return [{"id": b.id, "pool": instance.pools[0].id, "offset": rows[index]}
@@ -119,7 +137,9 @@ class IdeallocCandidate:
             raise
 
     def _invoke(self, instance: planner.Instance) -> planner.Placement:
-        encoded = encode_jobs(instance)
+        instance, unit = _protocol(instance)
+        self.last_evidence["unit_bytes"] = unit
+        encoded = _encode(instance, unit)
         if _digest(self.executable) != self.executable_sha256:
             raise ValueError("idealloc executable identity changed")
         self.output.mkdir(parents=True, exist_ok=True)

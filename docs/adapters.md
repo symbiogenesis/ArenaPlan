@@ -125,11 +125,25 @@ and timeouts from 1 to 300 seconds. The defaults are one iteration and
 entry of `evidence.candidates`. See the [retained measurements](../benchmarks/results.md)
 for three independent runs on each eligible case.
 
-Each job needs a positive size, unit alignment and a single nonempty
-half-open interval in one unreserved pool. Extra conflicts, aliases and
-fixed offsets are unsupported. Doubled endpoint ranks preserve overlap
-and adjacency in the solver's open discrete intervals. The adapter caps
-input at 4,096 jobs and 2,147,483,647 total bytes.
+Each job needs a positive size and one nonempty half-open interval in a
+single unreserved pool. Extra conflicts, aliases and fixed offsets are
+unsupported. Doubled endpoint ranks preserve overlap and adjacency in the
+solver's open discrete intervals. The adapter caps input at 4,096 jobs
+and 2,147,483,647 total bytes before conversion.
+
+The [adapter](../arenaplan/idealloc.py) uses the least common multiple
+of all alignments as one job unit. Every size must be a multiple of that
+unit. For example, alignments of 2 and 3 bytes require every size to be
+a multiple of 6. A 12-byte buffer then occupies two units. The adapter
+multiplies returned offsets by 6 and checks the original byte capacities
+and alignments. No size is rounded. Unit-aligned inputs keep their byte
+sizes. The diagnostic field `unit_bytes` records the conversion.
+
+This restriction preserves the existence of a fit. In any legal layout,
+moving every start down to the preceding unit boundary preserves the
+order and separation of each pair of simultaneous jobs, since every
+length is a whole number of units. The resulting layout fits within
+the original capacity even when the capacity ends between boundaries.
 
 Search is stochastic. The candidate checks the executable digest, bounds
 execution time, restores buffer identities and checks returned offsets

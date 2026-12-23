@@ -20,6 +20,15 @@ def model() -> planner.Instance:
     return candidates.comparison_corpus()[1]
 
 
+def aligned_model() -> planner.Instance:
+    raw = asdict(model())
+    raw["pools"][0]["capacity"] *= 6
+    for buffer, alignment in zip(raw["buffers"], (2, 3, 6), strict=True):
+        buffer["size"] *= 6
+        buffer["alignment"] = alignment
+    return planner.parse_instance(raw)
+
+
 class TestIdealloc(unittest.TestCase):
     def test_endpoint_conversion_preserves_conflicts(self) -> None:
         raw: dict[str, Any] = {"name": "all-endpoints", "pools": [{"id": "p", "capacity": 100}],
@@ -39,14 +48,14 @@ class TestIdealloc(unittest.TestCase):
     def test_richer_models_are_refused(self) -> None:
         mutations = [
             lambda raw: raw["buffers"][0].update(size=0),
-            lambda raw: raw["buffers"][0].update(alignment=2),
+            lambda raw: raw["buffers"][0].update(alignment=3),
             lambda raw: raw["buffers"][0].update(intervals=[[0, 1], [3, 4]]),
             lambda raw: raw["buffers"][0].update(fixed_offset=0),
             lambda raw: raw["buffers"][1].update(alias_of=raw["buffers"][0]["id"]),
             lambda raw: raw.update(conflicts=[[raw["buffers"][0]["id"], raw["buffers"][1]["id"]]]),
             lambda raw: raw["pools"][0].update(reserved=[[0, 1]]),
             lambda raw: raw["pools"].append({"id": "other", "capacity": 100}),
-            lambda raw: raw["buffers"][0].update(size=1 << 31),
+            lambda raw: raw["buffers"][0].update(size=1 << 31, alignment=2),
         ]
         for mutate in mutations:
             raw = asdict(model())
@@ -59,6 +68,33 @@ class TestIdealloc(unittest.TestCase):
             except planner.UnsupportedError:
                 continue
             raise AssertionError("a richer instance was silently narrowed")
+
+    def test_exact_size_units_and_byte_helpers(self) -> None:
+        # Sizes alone have a larger common divisor than the alignment unit.
+        # The unit-aligned instance must still be passed upstream in bytes.
+        jobs = "2\t0\t4\n2\t2\t6\n2\t4\t8\n"
+        for instance, unit in ((model(), 1), (aligned_model(), 6)):
+            self.assertEqual(candidates.supported(instance), instance)
+            self.assertEqual(candidates.encode_jobs(instance), jobs)
+            placement = candidates.decode_jobs(instance, "2\t0\n0\t0\n1\t2\n")
+            self.assertEqual([row["offset"] for row in placement], [0, 2 * unit, 0])
+            self.assertEqual(planner.check_placement(instance, placement), [])
+            self.assertEqual(candidates.greedy_candidate(instance), placement)
+            separate = candidates.separate_baseline(instance)
+            self.assertEqual([row["offset"] for row in separate], [0, 2 * unit, 4 * unit])
+            self.assertEqual(planner.check_placement(instance, separate), [])
+
+    def test_incompatible_units_and_offset_overflow(self) -> None:
+        raw = asdict(aligned_model())
+        # The first size satisfies its own alignment but cannot be expressed
+        # exactly in the unit needed by the second and third jobs.
+        raw["buffers"][0]["size"] = 10
+        instance = planner.parse_instance(raw)
+        for operation in (candidates.encode_jobs, candidates.greedy_candidate, candidates.separate_baseline):
+            with self.assertRaisesRegex(planner.UnsupportedError, "multiple of every alignment"):
+                operation(instance)
+        with self.assertRaisesRegex(ValueError, "byte offset"):
+            candidates.decode_jobs(aligned_model(), f"0\t0\n1\t{planner.MAX_INTEGER // 6 + 1}\n2\t0\n")
 
     def test_protocol_identity_is_strict(self) -> None:
         instance = model()
@@ -115,7 +151,6 @@ class TestIdealloc(unittest.TestCase):
 
     def test_accept_checked_proposal(self) -> None:
         self.assertTrue(candidates.BRIDGE.is_file())
-        instance = model()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "bridge"
             path.write_bytes(b"fixture")
@@ -127,10 +162,23 @@ class TestIdealloc(unittest.TestCase):
                 Path(command[2]).write_text("2\t0\n0\t0\n1\t2\n", encoding="utf-8")
                 return subprocess.CompletedProcess(command, 0)
 
-            with patch.object(candidates.subprocess, "run", side_effect=valid):
-                result = planner.plan(instance, candidates.separate_baseline(instance), candidates=(candidate,))
-            self.assertEqual(candidate.last_evidence["status"], "checked candidate")
-            self.assertEqual(planner.pool_heights(instance, result["placement"]), {"arena": 4})
+            for instance, unit in ((model(), 1), (aligned_model(), 6)):
+                with patch.object(candidates.subprocess, "run", side_effect=valid):
+                    result = planner.plan(instance, candidates.separate_baseline(instance), candidates=(candidate,))
+                self.assertEqual(candidate.last_evidence["status"], "checked candidate")
+                self.assertEqual(candidate.last_evidence["unit_bytes"], unit)
+                self.assertEqual(planner.pool_heights(instance, result["placement"]), {"arena": 4 * unit})
+
+            def out_of_bounds(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+                Path(command[2]).write_text("0\t0\n1\t6\n2\t0\n", encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0)
+
+            instance = aligned_model()
+            baseline = candidates.separate_baseline(instance)
+            with patch.object(candidates.subprocess, "run", side_effect=out_of_bounds):
+                result = planner.plan(instance, baseline, candidates=(candidate,))
+            self.assertEqual(result["placement"], baseline)
+            self.assertIn("capacity: buffer-1", candidate.last_evidence["findings"])
 
     def test_reject_invalid_limits_before_execution(self) -> None:
         for timeout, iterations in [(0, 1), (float("nan"), 1), (10, True), (1, 101), (30, 1.5)]:
