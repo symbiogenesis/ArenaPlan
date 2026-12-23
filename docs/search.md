@@ -173,9 +173,12 @@ tuples, including separate choices for each view, without search reductions.
 
 For 16 or more buffers the checker can establish disjointness by sweeping
 each pool's time events and checking explicit edges separately. Release
-precedes acquire at a shared tick. A segment tree indexed by byte starts
-tests whether any earlier live range ends above the new start while
-starting below its end. For `m` lifetime intervals the sweep takes
+precedes acquire at a shared tick. Up to 128 live spans, a sorted list
+suffices. The predecessor and successor of the new start are the only
+neighbors that need checking. For a wider live set the sweep restarts
+with a segment tree indexed by byte starts. It tests whether any earlier
+live range ends above the new start while starting below its end.
+For `m` lifetime intervals the sweep takes
 `O(m log m)` time and `O(m)` storage, independent of the number of bytes.
 An overlap, including one that may be legal between aliases, falls back
 to pairwise checks for complete diagnostics in input order.

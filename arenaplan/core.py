@@ -14,6 +14,7 @@ An unfinished enumeration leaves the requested claim unknown.
 import hashlib
 import itertools
 import json
+from bisect import bisect_left
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -267,13 +268,28 @@ def _disjoint_during_use(events: list[tuple[int, bool, int, int]]) -> bool:
     strictly below right for an end strictly above left. Active starts
     remain unique until the first overlap, so release can clear its leaf.
     """
-    if not events:
+    events.sort()
+    # For small active sets, maintain disjoint spans in address order.
+    # Only the two neighbors can overlap the next acquisition. Bound the
+    # cost of list shifts and restart with the tree for wide live sets.
+    active: list[tuple[int, int]] = []
+    for _, acquire, left, right in events:
+        i = bisect_left(active, (left,))
+        if not acquire:
+            active.pop(i)
+        elif (i and active[i - 1][1] > left) or (i < len(active) and active[i][0] < right):
+            return False
+        elif len(active) >= 128:
+            break
+        else:
+            active.insert(i, (left, right))
+    else:
         return True
     points = sorted({address for _, _, left, right in events for address in (left, right)})
     width = 1 << (len(points) - 1).bit_length()
     leaf = {address: width + i for i, address in enumerate(points)}
     ends = [0] * (2 * width)
-    for _, acquire, left, right in sorted(events):
+    for _, acquire, left, right in events:
         if acquire:
             # Each left sibling along this path covers part of [0, right).
             node = leaf[right]
@@ -299,7 +315,8 @@ def _disjoint(instance: Instance, by_id: dict[str, dict[str, Any]]) -> bool:
         row = by_id[buffer.id]
         pool, start = row["pool"], row["offset"]
         end = start + buffer.size
-        spans[buffer.id] = pool, start, end
+        if instance.conflicts:
+            spans[buffer.id] = pool, start, end
         queue = events.setdefault(pool, [])
         for begin, finish in buffer.intervals:
             queue.append((begin, True, start, end))

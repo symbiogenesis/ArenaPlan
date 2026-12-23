@@ -10,6 +10,15 @@ from arenaplan import core
 
 
 class TestOverlapSweep(unittest.TestCase):
+    def test_wide_sweep_restarts_before_releasing_active_ranges(self):
+        # Cross the small-list threshold, then release and reuse a middle
+        # span. A one-byte extension collides with the next surviving span.
+        events = [(t, acquire, i, i + 1) for i in range(200)
+                  for t, acquire in ((0, True), (2 if i == 100 else 4, False))]
+        for end in (101, 102):
+            extra = [(2, True, 100, end), (3, False, 100, end)]
+            self.assertEqual(core._disjoint_during_use(events + extra), end == 101)
+
     def test_all_two_rectangle_shapes(self):
         intervals = list(itertools.combinations((0, 1, 3, core.MAX_INTEGER), 2))
         for (t, u), (v, w), (a, b), (c, d) in itertools.product(intervals, repeat=4):
