@@ -47,22 +47,73 @@ An empty list means the layout passed.
 | `verify --instance I --evidence R` | Recheck a complete JSON result against the supplied instance |
 
 Each pool's height is the furthest occupied or reserved byte endpoint.
-A candidate must respect every baseline height. The planner minimizes
-the sum of heights and breaks ties by pool ID and offset in input buffer
-order. This objective can choose a different layout with equal heights.
+The planner minimizes the sum of heights and breaks ties by pool ID and
+offset in input buffer order. The outer `evidence.objective` gives the
+mode and numerical `pool_limits`. Text output includes both.
 
-`--work-budget` counts candidate tuples. Its default is 100000 for
-`solve` and zero for `plan` and `demo`. File candidates and the optional
-two-stack producer run separately. Python callbacks execute synchronously
-and must supply their own resource limits. Treat callbacks as code you
-are willing to run.
+| Mode | Python | CLI | Ceiling in each pool |
+| --- | --- | --- | --- |
+| Baseline | `plan(instance, baseline)` | `plan --instance I --baseline P` | Checked height of that baseline |
+| Global | `solve(instance, mode="global")` | `solve --instance I --mode global` | Physical capacity |
+| Limited | `solve(instance, mode="limited", pool_limits=limits)` | `solve --instance I --mode limited --pool-limits L` | Explicit JSON object with every pool ID and an integer limit at most its capacity |
 
-`--certify` requests a lower-bound check or independent exhaustive
-replay. `--replay-budget` defaults to 100000 tuples. A feasible layout
-can survive a failed optimality attempt. Inspect `evidence.certification`
-for that attempt. Exact claims always apply to the **recorded pool limits**.
-In particular, `solve` can establish limits using its first feasible layout.
-An alternative that trades space between pools may lie outside those limits.
+Global is the default for `solve`. A first placement does not change the
+limits. For instance, reserve byte 0 in a 9-byte pool A and allow a
+1-byte buffer aligned to 8 in A or a 1-byte pool B. Keeping a baseline
+at A offset 8 forces B's ceiling to zero and costs 9 bytes. Global
+search can use B offset zero and pay only 2 bytes including A's
+reservation. Both [claims replay](../tests/test_core.py) with the same
+constraints and their own ceilings.
+
+## Selecting candidates and budgeting work
+
+`plan` checks the supplied baseline before it calls any producer. Without
+optional work it keeps that layout. File candidates and callbacks run
+in order. Positive search budgets start with one deterministic greedy
+attempt. [Gap selection and branch-and-bound](search.md) work on roots
+and their direct views together. Every proposal must pass the ordinary
+placement check and the current limits before it can replace a layout.
+
+`--auto` or `auto=True` also tries [two-stack placement](#two-stack-placement)
+with a 512-object recognition limit. Configure an optional
+[idealloc bridge](adapters.md#idealloc) with `idealloc=candidate` or
+`--idealloc PATH --idealloc-sha256 HEX`. A missing executable, unsupported
+input, invalid proposal or timeout leaves the best checked layout intact.
+No native executable is selected automatically. The last stage uses the
+remaining search budget for exact optimization. Read `evidence.candidates`
+for eligibility, work, status, rejection details and proposed heights,
+`selected_candidate` for the winner and `placement` for the selected rows.
+
+* `--work-budget` defaults to 100000 for `solve` or `--auto` and zero
+  otherwise. A greedy attempt costs one unit even on failure. Each
+  surviving partial root assignment in exact search costs one more.
+  `search_work` counts both. Zero skips greedy, automatic two-stack and
+  exact search. A zero-budget `solve` with no other producer is unknown.
+* For other producers, `work` counts calls. Files, the separately bounded
+  two-stack recognizer, explicitly configured idealloc and Python callbacks
+  are outside `search_work`. Explicit producers still run with zero search
+  budget. Python callbacks run synchronously and must bound their own
+  resource consumption. Only run code you trust.
+* Search completion is diagnostic. A failed heuristic or interrupted
+  search never establishes infeasibility. If exact search finishes without
+  a placement, `solve` asks independent Cartesian replay to rule out a fit.
+
+## Certification and replay
+
+`--certify` requests a forced-extent lower-bound check or independent
+exhaustive replay. `--replay-budget` defaults to 100000 complete tuples.
+Replay does not reuse search pruning. A certification cutoff keeps
+`checked feasible` and records the inconclusive attempt in
+`evidence.certification`. When replaying a saved optimality claim, a
+cutoff returns `unknown` for the requested optimum and preserves the
+independently checked witness under `feasible_placement` and in the
+CLI's `placement`. The Python replay API accepts a budget of zero to
+try only work that requires no enumeration.
+
+See [formats and migration](formats.md) for the v2 claim and the
+supported legacy cases. Baseline claims require the original checked
+layout, its recomputed integer heights, the non-regression statement and
+matching limits. Global and limited claims cannot carry baseline fields.
 
 | Status | Interpretation |
 | --- | --- |

@@ -8,6 +8,7 @@ import unittest
 from copy import deepcopy
 from dataclasses import asdict
 from typing import Any
+from unittest.mock import patch
 
 from arenaplan import core as memory
 from tests import ensure
@@ -249,6 +250,24 @@ class TestCore(unittest.TestCase):
         ensure(memory.certify_placement(instance, None, work_budget=0)["status"] == "checked infeasible",
                "structurally empty domains need no tuple-search budget")
 
+    def test_first_fit_cost_and_failed_heuristic(self) -> None:
+        for size in (4, 4 << 20):
+            instance = memory.parse_instance(_raw([_buffer(str(i), size, intervals=[[0, 1]]) for i in range(3)],
+                                                  max(1 << 20, 3 * size)))
+            solved = memory.solve(instance)
+            self.assertEqual(solved["placement"], _placement(0, size, 2 * size))
+            self.assertEqual(solved["evidence"]["pool_heights"], {"a": 3 * size})
+            self.assertEqual(memory.verify_evidence(instance, solved)["status"], "checked feasible")
+            self.assertEqual(memory.solve(instance, work_budget=1)["evidence"]["search_work"], 1)
+            self.assertEqual(memory.solve(instance, work_budget=0)["evidence"]["status"], "unknown")
+        instance = memory.parse_instance(_raw([_buffer("0", 3), _buffer("1", 2, alignment=4)], 5))
+        self.assertEqual(memory.solve(instance, work_budget=1)["evidence"]["status"], "unknown")
+        self.assertEqual(memory.solve(instance, work_budget=10)["placement"], _placement(2, 0))
+        with patch("arenaplan._search.greedy", return_value=_placement(0, 0)):
+            result = memory.solve(instance, work_budget=10)
+        self.assertEqual(result["placement"], _placement(2, 0))
+        self.assertIn("overlap", result["evidence"]["rejected"][0]["findings"][0])
+
     def test_strict_baseline_claim_and_standalone_replay(self) -> None:
         instance = memory.parse_instance(_raw([_buffer("0", 1)], 1))
         plan = memory.plan(instance, _placement(0), certify=True)
@@ -283,3 +302,51 @@ class TestCore(unittest.TestCase):
                 item = item[key]
             item[path[-1]] = "bogus"
             refused(edited)
+        for certified in (False, True):
+            result = memory.solve(instance, certify=certified)
+            self.assertEqual(memory.verify_evidence(instance, result)["status"],
+                             "checked optimal" if certified else "checked feasible")
+            result["evidence"]["baseline_pool_heights"] = {"a": 1}
+            refused(result)
+        impossible = memory.parse_instance(_raw([_buffer("0", 2)], 1))
+        result = memory.solve(impossible)
+        self.assertEqual(memory.verify_evidence(impossible, result)["status"], "checked infeasible")
+        result["evidence"]["pool_heights"] = {"a": 0}
+        self.assertEqual(memory.verify_evidence(impossible, result)["status"], "unknown")
+
+    def test_optimizer_and_replay_share_the_requested_scope(self) -> None:
+        instance = memory.parse_instance(_raw([_buffer("0", 1, alignment=8, allowed_pools=["a", "b"])],
+                                              pools=[{"id": "a", "capacity": 9, "reserved": [[0, 1]]},
+                                                     {"id": "b", "capacity": 1}]))
+        baseline = _placement(8)
+        with patch("arenaplan._search.greedy", return_value=baseline):
+            global_result = memory.solve(instance, mode="global", certify=True)
+        preserved = memory.plan(instance, baseline, work_budget=20, certify=True)
+        limited = memory.solve(instance, mode="limited", pool_limits={"a": 9, "b": 0}, certify=True)
+        for result, mode, limit, cost in ((preserved, "baseline", 0, 9), (global_result, "global", 1, 2),
+                                          (limited, "limited", 0, 9)):
+            verified = memory.verify_evidence(instance, result)
+            self.assertEqual(verified["status"], "checked optimal")
+            self.assertEqual(verified["objective"]["mode"], mode)
+            self.assertEqual(verified["objective"]["pool_limits"], {"a": 9, "b": limit})
+            self.assertEqual(sum(verified["pool_heights"].values()), cost)
+        self.assertEqual(global_result["placement"], _placement(0, pool="b"))
+        cutoff = memory.solve(instance, certify=True, replay_budget=0)
+        self.assertEqual(cutoff["evidence"]["status"], "checked feasible")
+        self.assertEqual(cutoff["placement"], global_result["placement"])
+        replay = memory.verify_evidence(instance, global_result, work_budget=0)
+        self.assertEqual(replay["status"], "unknown")
+        self.assertEqual(replay["feasible_placement"], global_result["placement"])
+        global_result["evidence"]["objective"]["pool_limits"]["b"] = 0
+        self.assertEqual(memory.verify_evidence(instance, global_result)["status"], "unknown")
+
+    def test_automatic_candidates_keep_a_checked_incumbent(self) -> None:
+        instance = memory.parse_instance(_raw([_buffer("0", 2, alignment=2)], 6))
+        result = memory.plan(instance, _placement(4), auto=True, idealloc=lambda _: _placement(5))
+        details = {row["candidate"]: row for row in result["evidence"]["candidates"]}
+        self.assertEqual(details["two-stack"]["status"], "unsupported")
+        self.assertFalse(details["two-stack"]["eligible"])
+        self.assertEqual(details["idealloc"]["status"], "rejected")
+        self.assertEqual(result["evidence"]["selected_candidate"], "greedy")
+        self.assertEqual(result["placement"], _placement(0))
+        self.assertEqual(memory.plan(instance, _placement(4), auto=True, work_budget=0)["placement"], _placement(4))

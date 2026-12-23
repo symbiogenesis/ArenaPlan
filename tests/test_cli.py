@@ -200,3 +200,46 @@ class TestCli(unittest.TestCase):
                               ["resources", "--contract", str(budget)], ["resources", "--certify"]):
                 code, _ = invoke(arguments)
                 ensure(code == 2, "resource input is never ignored by a different action")
+
+    def test_scope_and_cutoff_text_and_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = {"name": "trade", "pools": [{"id": "A", "capacity": 9, "reserved": [[0, 1]]},
+                                              {"id": "B", "capacity": 1}],
+                   "buffers": [{"id": "x", "size": 1, "alignment": 8, "allowed_pools": ["A", "B"]}]}
+            instance, baseline, limits, saved = (Path(tmp, name) for name in ("i", "b", "l", "s"))
+            instance.write_text(json.dumps(raw))
+            baseline.write_text(json.dumps([{"id": "x", "offset": 8, "pool": "A"}]))
+            limits.write_text(json.dumps({"A": 9, "B": 0}))
+            for command, mode, cap, total in (
+                (["solve", "--mode", "global"], "global", 1, 2),
+                (["solve", "--mode", "limited", "--pool-limits", str(limits)], "limited", 0, 9),
+                (["plan", "--baseline", str(baseline)], "baseline", 0, 9),
+            ):
+                args = [*command, "--instance", str(instance), "--auto", "--certify"]
+                code, report = invoke(args)
+                self.assertEqual(code, 0)
+                self.assertEqual(report["evidence"]["objective"]["mode"], mode)
+                self.assertEqual(report["evidence"]["objective"]["pool_limits"], {"A": 9, "B": cap})
+                self.assertEqual(sum(report["evidence"]["pool_heights"].values()), total)
+                saved.write_text(json.dumps(report))
+                verify = ["verify", "--instance", str(instance), "--evidence", str(saved)]
+                self.assertEqual(invoke(verify)[1]["evidence"]["status"], "checked optimal")
+                code, partial = invoke([*verify, "--replay-budget", "1"])
+                self.assertEqual(code, 1)
+                self.assertEqual(partial["placement"], report["placement"])
+                text = StringIO()
+                with redirect_stdout(text):
+                    self.assertEqual(cli.main(args), 0)
+                self.assertIn(f"{mode} search", text.getvalue())
+                self.assertIn(f"A=9, B={cap}", text.getvalue())
+            for name in ("baseline_placement", "baseline_pool_heights", "non_regression"):
+                del report["evidence"][name]
+            saved.write_text(json.dumps(report))
+            self.assertEqual(invoke(verify)[0], 1)
+            raw["pools"] = [{"id": "A", "capacity": 1 << 20}]
+            raw["buffers"] = [{"id": str(k), "size": 4, "intervals": [[0, 1]], "allowed_pools": ["A"]}
+                              for k in range(3)]
+            instance.write_text(json.dumps(raw))
+            args = ["solve", "--instance", str(instance)]
+            self.assertEqual(invoke(args)[1]["evidence"]["pool_heights"], {"A": 12})
+            self.assertEqual(invoke([*args, "--work-budget", "0"])[0], 1)

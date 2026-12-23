@@ -37,8 +37,11 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--resource-budget", type=Path,
                         help="resource contract JSON including placement, budgets and event costs")
     result.add_argument("--evidence", type=Path, help="complete result JSON for independent replay")
+    result.add_argument("--mode", choices=("global", "limited"), help="solve scope (default global)")
+    result.add_argument("--pool-limits", type=Path, help="JSON map of per-pool limits for limited solve")
+    result.add_argument("--auto", action="store_true", help="try greedy, bounded two-stack and exact search")
     result.add_argument("--work-budget", type=int,
-                        help="search steps (default 100000 for solve, otherwise 0)")
+                        help="search steps (default 100000 for solve or --auto, otherwise 0)")
     result.add_argument("--certify", action="store_true", help="request independent finite optimality replay")
     result.add_argument("--replay-budget", type=int, help="independent replay limit (default: 100000)")
     result.add_argument("--two-stack", action="store_true",
@@ -84,6 +87,9 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     # caller's standing plan, contract, evidence or requested work with defaults.
     option_actions: dict[str, set[str]] = {
         "instance": {"plan", "check", "solve", "verify"},
+        "mode": {"solve"},
+        "pool_limits": {"solve"},
+        "auto": {"plan", "solve"},
         "baseline": {"plan"},
         "candidate": {"plan", "check"},
         "contract": {"contracts"},
@@ -97,11 +103,15 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     }
     for option, actions in option_actions.items():
         value = getattr(args, option)
-        supplied = value is not None if option in {"work_budget", "replay_budget", "two_stack_max_objects"} else bool(value)
+        supplied = bool(value) if option in {"candidate", "certify", "auto", "two_stack"} else value is not None
         if supplied and args.action not in actions:
             flag = "--" + option.replace("_", "-")
             raise ValueError(f"{flag} is only supported by {', '.join(sorted(actions))}")
-    default_work = 100000 if args.action == "solve" else 0
+    if args.action == "solve" and (args.mode == "limited") != (args.pool_limits is not None):
+        raise ValueError("--pool-limits is required exactly when --mode limited is used")
+    if args.auto and args.two_stack:
+        raise ValueError("--auto already includes two-stack placement")
+    default_work = 100000 if args.action == "solve" or args.auto else 0
     work_budget = default_work if args.work_budget is None else args.work_budget
     replay_budget = 100000 if args.replay_budget is None else args.replay_budget
     if work_budget < 0 or replay_budget < 1:
@@ -147,14 +157,22 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     if args.instance is None:
         raise ValueError("--instance is required for this action")
     instance = planner.parse_instance(read_json(args.instance, inputs))
+    limits = read_json(args.pool_limits, inputs) if args.pool_limits is not None else None
+    if args.pool_limits is not None and not isinstance(limits, dict):
+        raise ValueError("--pool-limits requires a JSON object")
     if args.action == "solve":
-        return planner.solve(instance, work_budget=work_budget, certify=args.certify,
-                             replay_budget=replay_budget)
+        return planner.solve(instance, mode=args.mode or "global", pool_limits=limits, auto=args.auto,
+                             work_budget=work_budget,
+                             certify=args.certify, replay_budget=replay_budget)
     if args.action == "verify":
         if args.evidence is None:
             raise ValueError("verify requires --evidence")
-        return {"evidence": planner.verify_evidence(
-            instance, read_json(args.evidence, inputs), work_budget=replay_budget)}
+        report = read_json(args.evidence, inputs)
+        checked = planner.verify_evidence(instance, report, work_budget=replay_budget)
+        placement = checked.get("feasible_placement")
+        if checked["status"] in {"checked feasible", "checked optimal"}:
+            placement = report["placement"]
+        return {"placement": placement, "evidence": checked}
     if args.action == "check":
         if len(args.candidate) != 1:
             raise ValueError("check requires exactly one --candidate")
@@ -167,7 +185,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     two_stack = structure.TwoStackCandidate(max_objects=args.two_stack_max_objects) if args.two_stack else None
     if two_stack is not None:
         candidates.append(two_stack)
-    result = planner.plan(instance, baseline, candidates=candidates,
+    result = planner.plan(instance, baseline, candidates=candidates, auto=args.auto,
                           work_budget=work_budget, certify=args.certify,
                           replay_budget=replay_budget)
     if two_stack is not None:
@@ -203,6 +221,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{sum(row['eligible'] for row in rows)} of {len(rows)} traces support two-stack placement")
         else:
             print(evidence.get("status", result.get("status", "unknown")))
+        objective = evidence.get("objective", {})
+        if "pool_limits" in objective:
+            mode = objective["mode"]
+            limits = ", ".join(f"{pool}={limit:,}" for pool, limit in objective["pool_limits"].items())
+            print(f"  {mode} search, pool limits in bytes  {limits}")
+        if evidence.get("selected_candidate") is not None:
+            print(f"  selected {evidence['selected_candidate']} after {evidence['search_work']:,} search steps")
         for pool, height in (evidence.get("pool_heights") or {}).items():
             before = evidence.get("baseline_pool_heights", {}).get(pool)
             if before is None or before == height:

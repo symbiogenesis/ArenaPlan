@@ -357,52 +357,6 @@ def _domains(instance: Instance, limits: dict[str, int]) -> Iterator[Placement]:
                 break
 
 
-def _search_candidates(instance: Instance, limits: dict[str, int]) -> Iterator[Placement]:
-    """Untrusted size-first mixed-radix generator, separate from certificate replay.
-
-    A candidate's ordinal is decoded into each buffer's pool and aligned offset.
-    No arrays proportional to capacities are created. The replay above uses its
-    own original-order pool products and per-pool ranges, and trusts no search
-    pruning, ordering, progress counter, or claimed exhaustion.
-    """
-    order = sorted(instance.buffers, key=lambda b: (-b.size, b.id))
-    capacities = {p.id: p.capacity for p in instance.pools}
-    options: list[list[tuple[str, int, int, int]]] = []
-    counts = []
-    for buffer in order:
-        choices = []
-        for pool in sorted(buffer.allowed_pools):
-            if buffer.fixed_pool not in (None, pool):
-                continue
-            maximum = (limits[pool] if buffer.size else capacities[pool]) - buffer.size
-            if maximum < 0:
-                continue
-            if buffer.fixed_offset is not None:
-                if buffer.fixed_offset <= maximum:
-                    choices.append((pool, 1, buffer.fixed_offset, 1))
-            else:
-                choices.append((pool, maximum // buffer.alignment + 1, 0, buffer.alignment))
-        options.append(choices)
-        counts.append(sum(count for _, count, _, _ in choices))
-    total = 1
-    for count in counts:
-        total *= count
-    ordinal = 0
-    while ordinal < total:
-        remaining = ordinal
-        candidate = []
-        for buffer, choices, count in zip(order, options, counts, strict=True):
-            index = remaining % count
-            remaining //= count
-            for pool, pool_count, start, stride in choices:
-                if index < pool_count:
-                    candidate.append({"id": buffer.id, "pool": pool, "offset": start + index * stride})
-                    break
-                index -= pool_count
-        yield candidate
-        ordinal += 1
-
-
 def _receipt(instance: Instance, status: str, placement: Placement | None,
              limits: dict[str, int], *, mode: str | None = None, **extra: object) -> dict[str, Any]:
     if mode is None:
@@ -589,89 +543,141 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
 
 
 def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate] = (),
-         work_budget: int = 0, certify: bool = False, replay_budget: int = 100000) -> dict[str, Any]:
-    """Retain a checked baseline, then optionally consider isolated untrusted candidates.
+         work_budget: int | None = None, certify: bool = False, replay_budget: int = 100000,
+         auto: bool = False, idealloc: Candidate | None = None) -> dict[str, Any]:
+    """Keep the checked baseline's per-pool ceilings, including during exact replay.
 
-    The caller runs its normal planner first and supplies its ordinary result here.
-    Candidate callbacks are synchronous host code and must bound their own work;
-    work_budget bounds only this module's optional deterministic finite search.
+    Optional callbacks run only after baseline validation and bound their own
+    resources. Automatic selection enables the bounded two-stack candidate.
     """
     instance = _snapshot(instance)
+    if work_budget is None:
+        work_budget = 100000 if auto else 0
     _number(work_budget, "work_budget")
     _number(replay_budget, "replay_budget")
     findings = check_placement(instance, baseline)
-    capacities = {p.id: p.capacity for p in instance.pools}
     if findings:
         return {"placement": None, "evidence": _receipt(
-            instance, "unknown", None, capacities, reason="invalid baseline refused",
-            findings=findings, search_work=0)}
+            instance, "unknown", None, _limits(instance, None), mode="baseline",
+            reason="invalid baseline refused", findings=findings, search_work=0)}
     retained = _ordered(instance, baseline)
-    limits = pool_heights(instance, retained)
-    selected = _ordered(instance, retained)
-    rejected: list[dict[str, Any]] = []
-
-    def consider(candidate: object, label: str) -> None:
-        nonlocal selected
-        candidate_findings = check_placement(instance, candidate)
-        if candidate_findings:
-            rejected.append({"candidate": label, "findings": candidate_findings})
-            return
-        canonical = _ordered(instance, candidate)
-        if any(h > limits[p] for p, h in pool_heights(instance, canonical).items()):
-            rejected.append({"candidate": label, "findings": ["componentwise pool regression"]})
-            return
-        if _key(instance, canonical) < _key(instance, selected):
-            selected = canonical
-
-    try:
-        for i, generator in enumerate(candidates):
-            try:
-                candidate = generator(_snapshot(instance)) if callable(generator) else generator
-            except Exception as error:  # Optional callback failure must keep the checked fallback.
-                rejected.append({"candidate": str(i), "findings": [f"generator failed: {type(error).__name__}"]})
-                continue
-            consider(candidate, str(i))
-    except Exception as error:  # A candidate iterator can also fail before yielding.
-        rejected.append({"candidate": "iterator", "findings": [f"iterator failed: {type(error).__name__}"]})
-    work = 0
-    if work_budget:
-        for candidate in _search_candidates(instance, limits):
-            if work >= work_budget:
-                break
-            work += 1
-            if not check_placement(instance, candidate):
-                consider(candidate, f"search-{work}")
-    evidence = _receipt(instance, "checked feasible", selected, limits, mode="baseline",
-                        baseline_pool_heights=limits, baseline_placement=retained,
-                        search_work=work, search_budget=work_budget, rejected=rejected,
-                        non_regression="selected pool heights <= checked retained baseline in every pool")
-    if certify:
-        certification = certify_placement(instance, selected, pool_limits=limits, work_budget=replay_budget)
-        evidence["certification"] = certification
-        if certification["status"] == "checked optimal":
-            evidence["status"] = "checked optimal"
-            evidence["certificate"] = certification["certificate"]
-            evidence["proof_endpoint"] = certification["proof_endpoint"]
-    return {"placement": selected, "evidence": evidence}
+    return _optimize(instance, "baseline", pool_heights(instance, retained), retained,
+                     candidates, work_budget, certify, replay_budget, auto, idealloc)
 
 
-def solve(instance: Instance, *, work_budget: int = 100000,
-          certify: bool = False, replay_budget: int = 100000) -> dict[str, Any]:
-    """Find a first baseline when none exists; budget exhaustion never means infeasible."""
+def solve(instance: Instance, *, mode: str = "global", pool_limits: object = None,
+          work_budget: int = 100000, certify: bool = False, replay_budget: int = 100000,
+          auto: bool = False, idealloc: Candidate | None = None) -> dict[str, Any]:
+    """Search full capacities or explicitly limited extents without freezing a first fit."""
     instance = _snapshot(instance)
     _number(work_budget, "work_budget")
     _number(replay_budget, "replay_budget")
-    capacities = {p.id: p.capacity for p in instance.pools}
+    if mode not in ("global", "limited") or (mode == "limited") != (pool_limits is not None):
+        raise PlannerError("solve requires global mode or limited mode with explicit pool_limits")
+    return _optimize(instance, mode, _limits(instance, pool_limits), None, (),
+                     work_budget, certify, replay_budget, auto, idealloc)
+
+
+def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: Placement | None,
+              candidates: Iterable[Candidate], budget: int, certify: bool, replay_budget: int,
+              auto: bool, idealloc: Candidate | None) -> dict[str, Any]:
+    from . import _search
+    from .idealloc import IdeallocCandidate
+    from .structure import TwoStackCandidate
+
+    selected = retained
+    winner = "baseline" if retained is not None else None
+    rejected: list[dict[str, Any]] = []
+    attempts: list[dict[str, Any]] = []
+
+    def reject(record: dict[str, Any], findings: list[str]) -> None:
+        record.update(status="rejected", findings=findings)
+        rejected.append({"candidate": record["candidate"], "findings": findings})
+
+    def consider(label: str, generator: Candidate, work: int = 1) -> None:
+        nonlocal selected, winner
+        record: dict[str, Any] = {"candidate": label, "eligible": True, "work": work}
+        attempts.append(record)
+        try:
+            candidate = generator(_snapshot(instance)) if callable(generator) else generator
+            if candidate is None:
+                reject(record, ["no complete placement found"])
+                return
+            findings = check_placement(instance, candidate)
+            if findings:
+                reject(record, findings)
+                return
+            canonical = _ordered(instance, candidate)
+            heights = pool_heights(instance, canonical)
+            record["pool_heights"] = heights
+            if any(h > limits[p] for p, h in heights.items()):
+                reject(record, ["componentwise pool regression" if retained is not None else "pool limit exceeded"])
+                return
+            record["status"] = "checked feasible"
+            if selected is None or _key(instance, canonical) < _key(instance, selected):
+                selected, winner = canonical, label
+        except Exception as error:  # A failed optional producer cannot erase the incumbent.
+            reject(record, [f"generator failed: {type(error).__name__}: {error}"])
+            if isinstance(error, UnsupportedError):
+                record.update(eligible=False, status="unsupported")
+        finally:
+            if isinstance(generator, (TwoStackCandidate, IdeallocCandidate)):
+                record["details"] = generator.last_evidence
+
+    try:
+        for i, generator in enumerate(candidates):
+            consider(str(i), generator)
+    except Exception as error:
+        rejected.append({"candidate": "iterator", "findings": [f"iterator failed: {type(error).__name__}"]})
+
     work = 0
-    for next_work, candidate in enumerate(_search_candidates(instance, capacities), start=1):
-        if next_work > work_budget:
-            return {"placement": None, "evidence": _receipt(
-                instance, "unknown", None, capacities, search_work=work, reason="search budget exhausted")}
-        work = next_work
-        if not check_placement(instance, candidate):
-            result = plan(instance, candidate, work_budget=work_budget - work,
-                          certify=certify, replay_budget=replay_budget)
-            result["evidence"]["baseline_search_work"] = work
-            return result
-    certification = certify_placement(instance, None, work_budget=replay_budget)
-    return {"placement": None, "evidence": certification}
+    if budget:
+        consider("greedy", lambda copy: _search.greedy(copy, dict(limits)))
+        work += 1
+    elif auto:
+        attempts.append({"candidate": "greedy", "eligible": True, "work": 0, "status": "disabled by budget"})
+    if auto:
+        if budget:
+            consider("two-stack", TwoStackCandidate(max_objects=512))
+        else:
+            attempts.append({"candidate": "two-stack", "eligible": None, "work": 0, "status": "disabled by budget"})
+    if idealloc is not None:
+        consider("idealloc", idealloc)
+    elif auto:
+        attempts.append({"candidate": "idealloc", "eligible": False, "work": 0,
+                         "status": "not configured"})
+    complete = False
+    if budget:
+        search = _search.exact(instance, limits, selected, budget - work)
+        complete = search.complete
+        work += search.work
+        if search.placement is not None and search.placement is not selected:
+            consider("exact", search.placement, search.work)
+        else:
+            attempts.append({"candidate": "exact", "eligible": True, "work": search.work,
+                             "status": "no improvement" if complete else "budget exhausted"})
+        attempts[-1]["complete"] = complete
+    elif auto:
+        attempts.append({"candidate": "exact", "eligible": True, "work": 0, "status": "disabled by budget"})
+    diagnostics = {"search_work": work, "search_budget": budget, "search_complete": complete,
+                   "candidates": attempts, "selected_candidate": winner, "rejected": rejected}
+    if selected is None:
+        if complete:
+            # Only the independent Cartesian implementation can certify no fit.
+            evidence = certify_placement(instance, None, pool_limits=limits, work_budget=replay_budget)
+            evidence["objective"]["mode"] = mode
+            evidence.update(diagnostics)
+        else:
+            evidence = _receipt(instance, "unknown", None, limits, mode=mode,
+                                reason="search budget exhausted", **diagnostics)
+        return {"placement": None, "evidence": evidence}
+
+    scope = _baseline(retained, limits) if retained is not None else {}
+    evidence = _receipt(instance, "checked feasible", selected, limits, mode=mode, **scope, **diagnostics)
+    if certify:
+        attempt = certify_placement(instance, selected, pool_limits=limits, work_budget=replay_budget)
+        evidence["certification"] = attempt
+        if attempt["status"] == "checked optimal":
+            for key in ("status", "certificate", "proof_endpoint"):
+                evidence[key] = attempt[key]
+    return {"placement": selected, "evidence": evidence}
