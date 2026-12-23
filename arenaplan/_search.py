@@ -232,7 +232,7 @@ def _fill(order: Iterable[str], placed: dict[str, _Location], families: dict[str
     return heights
 
 
-def _load(roots: list[Buffer] | tuple[Buffer, ...], edges: _Edges) -> int:
+def _load(roots: list[Buffer] | tuple[Buffer, ...], edges: _Edges, pool: Pool | None = None) -> int:
     """Both a simultaneous peak and any pairwise conflict clique require disjoint bytes."""
     events: dict[int, int] = {}
     for root in roots:
@@ -243,19 +243,27 @@ def _load(roots: list[Buffer] | tuple[Buffer, ...], edges: _Edges) -> int:
     for tick in sorted(events):
         live += events[tick]
         peak = max(peak, live)
-    if peak == sum(b.size for b in roots) or (not edges and all(len(b.intervals) == 1 for b in roots)):
-        return peak
     clique: list[Buffer] = []
-    for root in sorted(roots, key=lambda b: -b.size):
-        if all(_conflict(root, other, edges) for other in clique):
-            clique.append(root)
-    from ._clique import improve
+    lower = peak
+    if peak < sum(b.size for b in roots) and (edges or any(len(b.intervals) != 1 for b in roots)):
+        from ._clique import improve
 
-    lower = max(peak, sum(b.size for b in clique))
-    ids = set(improve(roots, edges, lower))
-    stronger = [b for b in roots if b.id in ids]
-    if stronger and all(_conflict(a, b, edges) for a, b in combinations(stronger, 2)):
-        lower = max(lower, sum(b.size for b in stronger))
+        for root in sorted(roots, key=lambda b: -b.size):
+            if all(_conflict(root, other, edges) for other in clique):
+                clique.append(root)
+        lower = max(peak, sum(b.size for b in clique))
+        ids = set(improve(roots, edges, lower))
+        stronger = [b for b in roots if b.id in ids]
+        if stronger and all(_conflict(a, b, edges) for a, b in combinations(stronger, 2)):
+            lower = max(lower, sum(b.size for b in stronger))
+            clique = stronger
+    if pool is not None:
+        from ._packing import discover
+
+        lower += sum(b - a for a, b in pool.reserved)
+        witness = discover(roots, pool, lower, clique=clique)
+        if witness is not None:
+            lower = witness[0]
     return lower
 
 
@@ -271,7 +279,7 @@ def _bounds(families: dict[str, _Family], pools: dict[str, Pool],
     reserved = 0
     for pool, roots in forced.items():
         size = sum(b - a for a, b in pools[pool].reserved)
-        heights[pool] = max(heights[pool], size + _load(roots, edges))
+        heights[pool] = max(heights[pool], _load(roots, edges, pools[pool]))
         reserved += size
     total = sum(heights.values())
     if len(pools) > 1:
@@ -335,7 +343,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
         # Every root can start at zero. The live peak dominates each size,
         # so only a search past the contour needs actual aligned domains.
         pool = instance.pools[0].id
-        minimum = _load(instance.buffers, edges)
+        minimum = _load(instance.buffers, edges, instance.pools[0])
         if minimum > limits[pool]:
             return SearchResult(incumbent, 0, True)
         heights = {pool: minimum}

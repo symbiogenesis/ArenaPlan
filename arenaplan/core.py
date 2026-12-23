@@ -17,6 +17,7 @@ import json
 from bisect import bisect_left
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass
+from math import gcd
 from typing import Any
 
 MAX_INTEGER = (1 << 63) - 1
@@ -591,6 +592,43 @@ def _disjoint_roots(roots: list[Buffer], conflicts: set[tuple[str, str]],
     return tick, active
 
 
+def _aligned_extent(selected: list[Buffer], pool: Pool, packing: str) -> int:
+    """Recompute a packing bound on already checked, mutually disjoint roots."""
+    if packing == "grid-v1" and selected:
+        grid = gcd(*(b.alignment for b in selected))
+        rounded = [((b.size + grid - 1) // grid) * grid for b in selected]
+        # Only the last root in address order can omit its trailing padding.
+        return sum(rounded) - max(r - b.size for r, b in zip(rounded, selected, strict=True))
+    if packing != "subset-v1" or not 1 <= len(selected) <= 14 or len(pool.reserved) > 16:
+        raise PlannerError("unsupported packing witness")
+    # Enumerate all address orders by extending reachable prefixes. A smaller
+    # prefix end dominates a larger one even with fixed spans and reservations.
+    blocks = list(pool.reserved)
+    free = []
+    for b in selected:
+        if b.fixed_offset is None:
+            free.append(b)
+        else:
+            blocks.append((b.fixed_offset, b.fixed_offset + b.size))
+    blocks.sort()
+    ends = [None] * (1 << len(free))
+    ends[0] = 0
+    for mask, end in enumerate(ends):
+        for index, b in enumerate(free):
+            new = mask | (1 << index)
+            if new == mask:
+                continue
+            start = end
+            for left, right in blocks:
+                start += -start % b.alignment
+                if start < right and start + b.size > left:
+                    start = right
+            after = start + (-start % b.alignment) + b.size
+            if ends[new] is None or after < ends[new]:
+                ends[new] = after
+    return max(ends[-1], max((e for _, e in blocks), default=0))
+
+
 def _lower_bound_certificate(instance: Instance, heights: dict[str, int],
                              replay: dict[str, Any] | None = None, *,
                              overflow: bool = False) -> dict[str, Any] | None:
@@ -614,6 +652,7 @@ def _lower_bound_certificate(instance: Instance, heights: dict[str, int],
         return {"method": "independent-forced-extent-lower-bound", "pool_lower_bounds": lower}
 
     conflicts = set(instance.conflicts)
+    pools = {p.id: p for p in instance.pools}
     reserved = {p.id: sum(end - start for start, end in p.reserved) for p in instance.pools}
     # Replay the saved witnesses directly. A future change to discovery
     # order or budget must not invalidate a valid proof.
@@ -626,15 +665,40 @@ def _lower_bound_certificate(instance: Instance, heights: dict[str, int],
     def witness(pool: str | None, members: list[Buffer], reserved_bytes: int, floor: int,
                 target: int) -> dict[str, Any]:
         required = target + 1 if overflow else target
+        packing = None
         if replay is not None:
             tick = saved[pool]["tick"]
             selected = _check_demand(members, conflicts, tick, saved[pool]["buffers"])
+            packing = saved[pool].get("packing")
         elif floor >= required:
             tick, selected = None, []
         else:
             tick, selected = _disjoint_roots(members, conflicts, required - reserved_bytes)
-        return {"pool": pool, "tick": tick, "buffers": [b.id for b in selected],
-                "reserved_bytes": reserved_bytes, "lower_bound": max(floor, reserved_bytes + sum(b.size for b in selected))}
+        bound = max(floor, reserved_bytes + sum(b.size for b in selected))
+        if pool is not None and replay is None and bound < required:
+            from ._packing import discover
+
+            proposal = discover(members, pools[pool], bound, target=required,
+                                clique=selected if tick is None else None)
+            if proposal is not None:
+                _, tick, group, packing = proposal
+                selected = _check_demand(members, conflicts, tick, [b.id for b in group])
+        row = {"pool": pool, "tick": tick, "buffers": [b.id for b in selected],
+               "reserved_bytes": reserved_bytes}
+        if packing is not None:
+            if pool is None:
+                raise PlannerError("a packing witness needs a forced pool")
+            # Reserved bytes can occupy padding, so do not add them to a grid bound.
+            bound = max(floor, reserved_bytes + sum(b.size for b in selected),
+                        _aligned_extent(selected, pools[pool], packing))
+            row["packing"] = packing
+        return {**row, "lower_bound": bound}
+
+    def certificate(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        method = "independent-demand-overflow" if overflow else "independent-demand-lower-bound"
+        if any("packing" in row for row in rows):
+            method += "-aligned-v1"
+        return {"method": method, "witnesses": rows}
 
     # One overloaded pool, or more unavoidable demand than all ceilings
     # together, rules out a fit. Equality alone can never prove overflow.
@@ -643,12 +707,12 @@ def _lower_bound_certificate(instance: Instance, heights: dict[str, int],
             if replay is None or pool in saved:
                 row = witness(pool, members, reserved[pool], lower[pool], heights[pool])
                 if row["lower_bound"] > heights[pool]:
-                    return {"method": "independent-demand-overflow", "witnesses": [row]}
+                    return certificate([row])
         if len(instance.pools) > 1 and (replay is None or None in saved):
             total = sum(heights.values())
             row = witness(None, roots, sum(reserved.values()), 0, total)
             if row["lower_bound"] > total:
-                return {"method": "independent-demand-overflow", "witnesses": [row]}
+                return certificate([row])
         return None
 
     # Each pool may peak at a different tick. Never infer a forced pool
@@ -662,14 +726,14 @@ def _lower_bound_certificate(instance: Instance, heights: dict[str, int],
                 break
             witnesses.append(row)
         else:
-            return {"method": "independent-demand-lower-bound", "witnesses": witnesses}
+            return certificate(witnesses)
     if len(instance.pools) > 1 and (replay is None or None in saved):
         # A single clique can span pools. Its bytes plus the reserved bytes
         # bound the sum, even when every root may move between pools.
         total = sum(heights.values())
         row = witness(None, roots, sum(reserved.values()), 0, total)
         if row["lower_bound"] == total:
-            return {"method": "independent-demand-lower-bound", "witnesses": [row]}
+            return certificate([row])
     return None
 
 
@@ -841,8 +905,8 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
 
     certificate = _mapping(evidence.get("certificate"), "certificate")
     method = _text(certificate.get("method"), "certificate.method")
-    if method in ("independent-demand-lower-bound", "independent-demand-overflow"):
-        overflow = method == "independent-demand-overflow"
+    if method.removesuffix("-aligned-v1") in ("independent-demand-lower-bound", "independent-demand-overflow"):
+        overflow = method.removesuffix("-aligned-v1") == "independent-demand-overflow"
         if overflow != (heights is None):
             raise PlannerError("demand certificate and placement disagree")
         verified = _lower_bound_certificate(instance, limits if overflow else heights,

@@ -150,6 +150,21 @@ pool. Different pools may peak at different ticks, but their witnesses
 can include only buffers forced into those pools. A single global witness
 may include movable buffers and bounds the sum over all pools.
 
+For a forced pool, [alignment witnesses](../arenaplan/_packing.py) can
+prove more than the live byte sum. If all starts are multiples of `g`,
+round each size up to that grid and subtract the largest padding. Only
+the final buffer can avoid its trailing padding. Take the maximum with
+the original bound because reservations can occupy padding. For example,
+ten concurrent 3-byte buffers aligned to 4 require at least 39 bytes.
+
+For up to 14 mutually conflicting roots and 16 reserved ranges, the
+planner can also try every address order with a subset dynamic program.
+For each subset only its smallest reachable end matters. All later
+buffers can still start where they did with a larger end. Fixed offsets
+and reservations act as obstacles. Evidence names the packing rule and
+the roots. Replay checks that they must coexist and recomputes their
+bound independently of discovery. Older proofs keep their original rule.
+
 An infeasibility proof needs one witness whose demand **strictly exceeds**
 the relevant pool limit or the sum of all limits. Equality can prove
 optimality for a feasible layout and cannot rule out a fit.

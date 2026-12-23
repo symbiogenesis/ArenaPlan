@@ -158,7 +158,8 @@ class TestCli(unittest.TestCase):
                            f"{action} must refuse the unused control {option}={value}")
                     ensure(not report["input_sha256"], "unused controls are refused before opening inputs")
 
-        # Alignment leaves a hole that the live demand alone cannot prove.
+        # A saved Cartesian certificate still needs its original replay budget,
+        # even though new claims for this instance now use an alignment proof.
         raw = {"name": "bounded-replay", "pools": [{"id": "a", "capacity": 5}],
                "buffers": [{"id": name, "size": 2, "alignment": 3, "allowed_pools": ["a"], "intervals": [[0, 1]]}
                            for name in ("first", "second")]}
@@ -170,6 +171,10 @@ class TestCli(unittest.TestCase):
                                    "--certify", "--replay-budget", "20"])
             ensure(code == 0 and report["evidence"]["status"] == "checked optimal",
                    "solve consumes supported search and certification controls")
+            self.assertEqual(report["evidence"]["certificate"]["witnesses"][0]["packing"], "grid-v1")
+            for receipt in (report["evidence"], report["evidence"]["certification"]):
+                receipt["certificate"] = {"method": "complete-cartesian-replay", "strict_objective_bound": 5}
+            report["evidence"]["certification"]["replay_work"] = 4
             evidence.write_text(json.dumps(report), encoding="utf-8")
             arguments = ["verify", "--instance", str(instance), "--evidence", str(evidence)]
             code, limited = invoke([*arguments, "--replay-budget", "1"])
