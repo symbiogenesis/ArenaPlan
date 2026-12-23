@@ -380,39 +380,30 @@ def _domains(instance: Instance, limits: dict[str, int]) -> Iterator[Placement]:
     # and therefore without consuming the caller's deterministic replay budget.
     pool_options = []
     for buffer in buffers:
+        minimum = buffer.fixed_offset or 0
         choices = []
         for pool in buffer.allowed_pools:
             maximum = (limits[pool] if buffer.size else capacities[pool]) - buffer.size
-            if (buffer.fixed_pool in (None, pool) and maximum >= 0
-                    and (buffer.fixed_offset is None or buffer.fixed_offset <= maximum)):
+            if buffer.fixed_pool in (None, pool) and minimum <= maximum:
                 choices.append(pool)
         pool_options.append(tuple(choices))
+    # Count directly in byte offsets. The last buffer advances fastest and
+    # fixed offsets have a single value, even when the checker rejects it.
+    digits = range(len(buffers) - 1, -1, -1)
     for pool_choices in itertools.product(*pool_options):
-        domains: list[range | tuple[int, ...]] = []
-        for buffer, pool in zip(buffers, pool_choices, strict=True):
-            maximum = (limits[pool] if buffer.size else capacities[pool]) - buffer.size
-            if buffer.fixed_offset is not None:
-                domains.append((buffer.fixed_offset,) if buffer.fixed_offset <= maximum else ())
-            else:
-                domains.append(range(0, maximum + 1, buffer.alignment))
-        # itertools.product eagerly caches ranges: a mixed-radix counter is bounded
-        # by buffer count even for a 63-bit capacity.
-        counts = [(max(0, domain.stop - domain.start) + domain.step - 1) // domain.step
-                  if isinstance(domain, range) else len(domain) for domain in domains]
-        if any(count == 0 for count in counts):
-            continue
-        indices = [0] * len(domains)
+        offsets = [b.fixed_offset or 0 for b in buffers]
+        maxima = [b.fixed_offset if b.fixed_offset is not None else
+                  (limits[p] if b.size else capacities[p]) - b.size
+                  for b, p in zip(buffers, pool_choices, strict=True)]
         while True:
-            yield [{"id": b.id, "pool": p, "offset": domain[index]}
-                   for b, p, domain, index in zip(buffers, pool_choices, domains, indices, strict=True)]
-            digit = len(indices) - 1
-            while digit >= 0:
-                indices[digit] += 1
-                if indices[digit] < counts[digit]:
+            yield [{"id": b.id, "pool": p, "offset": offset}
+                   for b, p, offset in zip(buffers, pool_choices, offsets, strict=True)]
+            for i in digits:
+                offsets[i] += buffers[i].alignment
+                if offsets[i] <= maxima[i]:
                     break
-                indices[digit] = 0
-                digit -= 1
-            if digit < 0:
+                offsets[i] = buffers[i].fixed_offset or 0
+            else:
                 break
 
 

@@ -251,6 +251,22 @@ class TestCore(unittest.TestCase):
         ensure(memory.certify_placement(instance, None, work_budget=0)["status"] == "checked infeasible",
                "structurally empty domains need no tuple-search budget")
 
+    def test_cartesian_replay_order_and_fixed_offsets(self) -> None:
+        instance = memory.parse_instance(_raw([
+            _buffer("0", 1, alignment=2, allowed_pools=["a", "b"]),
+            _buffer("1", 1, alignment=2, fixed_offset=1),
+            _buffer("2", 0, alignment=3),
+        ], pools=[{"id": "a", "capacity": 4}, {"id": "b", "capacity": 1}]))
+        limits = {"a": 3, "b": 1}
+        # The misaligned fixed offset still costs a replay step for each tuple.
+        rows = list(memory._domains(instance, limits))
+        self.assertEqual([[(r["pool"], r["offset"]) for r in placement] for placement in rows],
+                         [[first, ("a", 1), ("a", last)]
+                          for first in (("a", 0), ("a", 2), ("b", 0)) for last in (0, 3)])
+        huge = memory.parse_instance(_raw([_buffer("0", 0)], memory.MAX_INTEGER))
+        self.assertEqual(list(itertools.islice(memory._domains(huge, {"a": 0}), 2)),
+                         [_placement(0), _placement(1)])
+
     def test_first_fit_cost_and_failed_heuristic(self) -> None:
         for size in (4, 4 << 20):
             instance = memory.parse_instance(_raw([_buffer(str(i), size, intervals=[[0, 1]]) for i in range(3)],
