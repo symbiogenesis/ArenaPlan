@@ -1,0 +1,165 @@
+{
+  "instance": {
+    "name": "micro_speech_quantized",
+    "pools": [
+      {
+        "id": "arena",
+        "capacity": 5968
+      }
+    ],
+    "buffers": [
+      {
+        "id": "buffer-0",
+        "size": 4000,
+        "allowed_pools": [
+          "arena"
+        ],
+        "alignment": 16,
+        "intervals": [
+          [
+            2,
+            4
+          ]
+        ]
+      },
+      {
+        "id": "buffer-1",
+        "size": 1968,
+        "allowed_pools": [
+          "arena"
+        ],
+        "alignment": 16,
+        "intervals": [
+          [
+            0,
+            2
+          ]
+        ]
+      },
+      {
+        "id": "buffer-2",
+        "size": 1968,
+        "allowed_pools": [
+          "arena"
+        ],
+        "alignment": 16,
+        "intervals": [
+          [
+            1,
+            3
+          ]
+        ]
+      },
+      {
+        "id": "buffer-3",
+        "size": 16,
+        "allowed_pools": [
+          "arena"
+        ],
+        "alignment": 16,
+        "intervals": [
+          [
+            3,
+            5
+          ]
+        ]
+      },
+      {
+        "id": "buffer-4",
+        "size": 16,
+        "allowed_pools": [
+          "arena"
+        ],
+        "alignment": 16,
+        "intervals": [
+          [
+            4,
+            5
+          ]
+        ]
+      }
+    ],
+    "assumptions": [
+      "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+      "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+    ]
+  },
+  "baseline": [
+    {
+      "id": "buffer-0",
+      "pool": "arena",
+      "offset": 0
+    },
+    {
+      "id": "buffer-1",
+      "pool": "arena",
+      "offset": 0
+    },
+    {
+      "id": "buffer-2",
+      "pool": "arena",
+      "offset": 4000
+    },
+    {
+      "id": "buffer-3",
+      "pool": "arena",
+      "offset": 4000
+    },
+    {
+      "id": "buffer-4",
+      "pool": "arena",
+      "offset": 0
+    }
+  ],
+  "provenance": {
+    "source": "https://github.com/tensorflow/tflite-micro/blob/4eaa491c1c8dedd9a3baf421968afd0d5b82f6aa/tensorflow/lite/micro/examples/micro_speech/models/micro_speech_quantized.tflite",
+    "license": "Apache-2.0",
+    "license_url": "https://github.com/tensorflow/tflite-micro/blob/4eaa491c1c8dedd9a3baf421968afd0d5b82f6aa/LICENSE",
+    "input_sha256": "09e5e2a9dfb2d8ed78802bf18ce297bff54281a66ca18e0c23d69ca14f822a83",
+    "upstream_commit": "4eaa491c1c8dedd9a3baf421968afd0d5b82f6aa",
+    "run": "python -m benchmarks.models (see docs/models.md)",
+    "extraction": "TFLM AddBuffer order, inclusive last use plus one, GreedyMemoryPlanner offsets",
+    "stimulus": "int8 element i on trial t=0..3 takes ((17*i + 64*t) mod 256) - 128",
+    "baseline_outputs_hex": [
+      "808da44f",
+      "80929a54",
+      "808a8c69",
+      "80868971"
+    ],
+    "replayed_outputs_hex": [
+      "808da44f",
+      "80929a54",
+      "808a8c69",
+      "80868971"
+    ],
+    "output_bytes_compared": 16,
+    "work_budget": 1000,
+    "replayed_placement": [
+      {
+        "id": "buffer-0",
+        "pool": "arena",
+        "offset": 0
+      },
+      {
+        "id": "buffer-1",
+        "pool": "arena",
+        "offset": 0
+      },
+      {
+        "id": "buffer-2",
+        "pool": "arena",
+        "offset": 4000
+      },
+      {
+        "id": "buffer-3",
+        "pool": "arena",
+        "offset": 4000
+      },
+      {
+        "id": "buffer-4",
+        "pool": "arena",
+        "offset": 0
+      }
+    ]
+  }
+}

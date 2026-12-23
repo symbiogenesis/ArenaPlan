@@ -1,0 +1,141 @@
+{
+  "instance": {
+    "name": "hello_world_float",
+    "pools": [
+      {
+        "id": "arena",
+        "capacity": 128
+      }
+    ],
+    "buffers": [
+      {
+        "id": "buffer-0",
+        "size": 16,
+        "allowed_pools": [
+          "arena"
+        ],
+        "alignment": 16,
+        "intervals": [
+          [
+            0,
+            2
+          ]
+        ]
+      },
+      {
+        "id": "buffer-1",
+        "size": 64,
+        "allowed_pools": [
+          "arena"
+        ],
+        "alignment": 16,
+        "intervals": [
+          [
+            1,
+            3
+          ]
+        ]
+      },
+      {
+        "id": "buffer-2",
+        "size": 64,
+        "allowed_pools": [
+          "arena"
+        ],
+        "alignment": 16,
+        "intervals": [
+          [
+            2,
+            4
+          ]
+        ]
+      },
+      {
+        "id": "buffer-3",
+        "size": 16,
+        "allowed_pools": [
+          "arena"
+        ],
+        "alignment": 16,
+        "intervals": [
+          [
+            3,
+            4
+          ]
+        ]
+      }
+    ],
+    "assumptions": [
+      "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+      "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+    ]
+  },
+  "baseline": [
+    {
+      "id": "buffer-0",
+      "pool": "arena",
+      "offset": 0
+    },
+    {
+      "id": "buffer-1",
+      "pool": "arena",
+      "offset": 64
+    },
+    {
+      "id": "buffer-2",
+      "pool": "arena",
+      "offset": 0
+    },
+    {
+      "id": "buffer-3",
+      "pool": "arena",
+      "offset": 64
+    }
+  ],
+  "provenance": {
+    "source": "https://github.com/tensorflow/tflite-micro/blob/4eaa491c1c8dedd9a3baf421968afd0d5b82f6aa/tensorflow/lite/micro/examples/hello_world/models/hello_world_float.tflite",
+    "license": "Apache-2.0",
+    "license_url": "https://github.com/tensorflow/tflite-micro/blob/4eaa491c1c8dedd9a3baf421968afd0d5b82f6aa/LICENSE",
+    "input_sha256": "ee939863195ca37ce063b18e14fb82aa0d98db6596ba41095757f6b560da1070",
+    "upstream_commit": "4eaa491c1c8dedd9a3baf421968afd0d5b82f6aa",
+    "run": "python -m benchmarks.models (see docs/models.md)",
+    "extraction": "TFLM AddBuffer order, inclusive last use plus one, GreedyMemoryPlanner offsets",
+    "stimulus": "float32 radians 0, 1, 3, 5",
+    "baseline_outputs_hex": [
+      "4850d83c",
+      "6ff05c3f",
+      "a4b5023e",
+      "68de74bf"
+    ],
+    "replayed_outputs_hex": [
+      "4850d83c",
+      "6ff05c3f",
+      "a4b5023e",
+      "68de74bf"
+    ],
+    "output_bytes_compared": 16,
+    "work_budget": 1000,
+    "replayed_placement": [
+      {
+        "id": "buffer-0",
+        "pool": "arena",
+        "offset": 0
+      },
+      {
+        "id": "buffer-1",
+        "pool": "arena",
+        "offset": 64
+      },
+      {
+        "id": "buffer-2",
+        "pool": "arena",
+        "offset": 0
+      },
+      {
+        "id": "buffer-3",
+        "pool": "arena",
+        "offset": 64
+      }
+    ]
+  }
+}
