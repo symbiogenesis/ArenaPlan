@@ -66,7 +66,7 @@ def source_identity() -> dict[str, str]:
              "_search.py", "resources.py", "adapters.py", "structure.py", "_stacks.py",
              "_intervals.py", "_corpus.py", "proofs/MemoryPlannerContracts.v",
              "proofs/MemoryPlannerResources.v", "proofs/MemoryPlannerCertificates.v",
-             "native/interfaces.json",
+             "proofs/MemoryPlannerPlacement.v", "native/interfaces.json",
              "idealloc.py", "native/idealloc/bridge.rs",
              "certificates.py", "native/certificates/checker_main.cpp",
              "native/tflm_demo.cpp", "native/tflm_checked_plan.h")
