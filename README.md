@@ -77,7 +77,25 @@ print(result["placement"])
 You can also supply candidate arrays or callables that take an instance
 and return an array. A rejected candidate or a failed callback leaves
 the checked incumbent available. An invalid baseline stops planning.
-Use `ap.solve(instance)` for small problems without a baseline.
+Use `ap.solve(instance, mode="global")` without a baseline to let the
+search trade bytes between pools up to their capacities. Try
+`ap.plan(instance, baseline, auto=True)` for automatic candidate selection.
+
+## Explore the examples
+
+```sh
+python -m arenaplan solve --instance examples/instance.json --mode global --auto --certify
+python -m viewer --output pipeline.html
+```
+
+Open `pipeline.html` locally. Select **encode** to see the reused bytes,
+then extend decode by one tick to see the overlap. The
+[viewer](docs/viewer.md) runs from a checkout or source archive.
+
+The [workload comparison](docs/benchmarks.md) includes four model traces,
+an ExecuTorch export and a PCM audio processor. The model checks compare
+actual output bytes after changing the planner. The records describe
+the inputs and exactly which arena bytes were counted.
 
 ## Choose a starting point
 
@@ -90,6 +108,8 @@ Use `ap.solve(instance)` for small problems without a baseline.
 | Use MiniMalloc, ExecuTorch or TFLite Micro | [Optional adapters](docs/adapters.md) |
 | Compare a native idealloc candidate | [Rust bridge and checked fallback](docs/adapters.md#idealloc) |
 | Produce or replay a native LRAT certificate | [Optional certificate backend](docs/certificates.md) |
+| Migrate saved evidence or validate file shapes | [JSON schemas and scope](docs/formats.md) |
+| Replay a placement or a small SAT query in Rocq | [Placement model](docs/placement-proof.md) and [query model](docs/query-proof.md) |
 | Inspect the conditional Rocq results | [Models and proof scope](docs/contracts.md#rocq-models) |
 
 **Scope matters.** A plan is valid for the lifetimes, conflicts, pool
@@ -100,7 +120,8 @@ the stronger claim unknown.
 
 ## Development and origin
 
-See the [development plan](PLAN.md) for priorities and acceptance criteria.
+See the [development plan](PLAN.md) for priorities and acceptance criteria
+and the [contributor guide](CONTRIBUTING.md) for release and proof checks.
 
 Run `python -m unittest discover -v` from a checkout. To build the source
 archive and wheel, run `uv build`. No framework installation or network
