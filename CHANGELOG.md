@@ -1,6 +1,6 @@
 # ArenaPlan changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-22)
 
 * The standalone library and CLI check pool-relative layouts, preserve
   a supplied baseline and replay placement and optimization claims.
@@ -16,6 +16,10 @@
   resource input. The default CLI example uses full MiB counts.
 * Rocq can replay [individual placement decisions](docs/placement-proof.md)
   and [small concrete SAT queries](docs/query-proof.md).
+* The [cross-check driver](docs/cross-check.md) compares placement decisions
+  with HoldFast and TFLite Micro. It detects HoldFast support for multiple
+  pools, reserved spans and multiple lifetimes per buffer.
 * The source archive includes an optional interactive layout viewer.
 * [Release checks](CONTRIBUTING.md#check-a-release) inspect the source
-  archive and wheel and replay examples from clean installations.
+  archive and wheel, replay examples from clean installations and compare
+  the published files with the validated artifacts.
