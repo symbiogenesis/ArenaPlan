@@ -63,7 +63,9 @@ domains. They reject changed bytes, an altered objective and a deleted
 clause even after serializing the altered formula again.
 
 This proof validates each compiled query. It gives no blanket theorem
-about all outputs of the Python encoder. The generator limits the product
+about all outputs of the Python encoder. The generator accepts the
+one-hot representation and declines [binary queries](certificates.md#how-large-queries-fit)
+before translating any address choices. It limits the product
 of assignment count and unfiltered layout count to 16,384 and permits
 up to 16 buffers. Larger queries remain outside this exhaustive replay.
 The trusted boundary includes the [placement translation](placement-proof.md),

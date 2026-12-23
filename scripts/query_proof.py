@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 
 from arenaplan import Instance, parse_instance
-from arenaplan.certificates import encode
+from arenaplan.certificates import ENCODING_VERSION, encode
 from arenaplan.cli import read_json
 from scripts.placement_proof import PREAMBLE, Translate, pairs, sequence
 
@@ -21,6 +21,8 @@ def emit_case(data: Instance, *, objective_bound: int | None = None,
     encoding = encode(data, objective_bound=objective_bound, pool_limits=pool_limits)
     # The independent proof considers all bit vectors and all addresses,
     # including invalid ones. Refuse an oversized product before generating it.
+    if encoding.version != ENCODING_VERSION or encoding.variable_count > 14:
+        raise ValueError("query exceeds the small Rocq replay budget")
     count = 1 << encoding.variable_count
     choices = sum(p.capacity + 1 for p in data.pools)
     for _ in data.buffers:

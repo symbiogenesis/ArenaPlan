@@ -99,9 +99,12 @@ class TestEncoding(unittest.TestCase):
                "explicit coexistence conflict disappeared")
 
     def test_limits_never_truncate_into_false_infeasibility(self) -> None:
-        instance = _instance([_buffer("x", 1)], planner.MAX_INTEGER)
+        # Huge physical ranges use binary addresses. Restrict the actual
+        # (materialized) pool domain to exercise a refusal in that path.
+        instance = _instance([_buffer("x", 1, allowed_pools=["a", "b"])],
+                             pools=[{"id": p, "capacity": planner.MAX_INTEGER} for p in "ab"])
         placement = [{"id": "x", "pool": "a", "offset": 0}]
-        result = cert.certify(instance, placement, self.backend)
+        result = cert.certify(instance, placement, self.backend, limits=cert.Limits(max_domain_values=1))
         ensure(result["placement"] == placement and result["evidence"]["status"] == "checked feasible"
                and result["evidence"]["certificate_status"] == "unknown",
                "finite-domain budget erased a valid fallback or became optimality")
@@ -275,6 +278,21 @@ class TestBackend(unittest.TestCase):
         Path(artifacts["lrat"]).write_bytes(b"modified")
         with self.assertRaisesRegex(cert.CertificateError, "certificate bytes changed"):
             cert.replay(self.instance, saved, self.backend)
+        self.assertEqual(self.native.call_count, 3)
+
+    def test_compact_query_binding(self) -> None:
+        instance = _instance([_buffer("x", 1)], planner.MAX_INTEGER)
+        report = cert.certify(instance, self.placement, self.backend)
+        encoded = cert.encode(instance, objective_bound=0)
+        evidence = report["evidence"]
+        self.assertNotEqual(evidence["encoding_version"], cert.ENCODING_VERSION)
+        self.assertEqual(evidence["encoding_version"], encoded.version)
+        self.assertIn("arenaplan/_bitcnf.py", evidence["source_sha256"])
+        self.assertEqual(cert.replay(instance, report, self.backend)["evidence"]["cnf_sha256"],
+                         encoded.identity()["cnf_sha256"])
+        evidence["encoding_version"] = cert.ENCODING_VERSION
+        with self.assertRaisesRegex(cert.CertificateError, "unsupported encoding version"):
+            cert.replay(instance, report, self.backend)
         self.assertEqual(self.native.call_count, 3)
 
     def test_provenance_and_scope(self) -> None:

@@ -1,0 +1,15 @@
+{
+  "name": "aligned-two-pool-query",
+  "pools": [
+    {"id": "A", "capacity": 10000, "reserved": [[0, 1]]},
+    {"id": "B", "capacity": 10000, "reserved": [[1, 3]]}
+  ],
+  "buffers": [
+    {"id": "a", "size": 5, "alignment": 3, "allowed_pools": ["A", "B"], "intervals": [[0, 1]]},
+    {"id": "b", "size": 6, "alignment": 2, "allowed_pools": ["A"], "intervals": [[0, 1]]},
+    {"id": "c", "size": 4, "alignment": 3, "allowed_pools": ["B"], "intervals": [[0, 1]]},
+    {"id": "view", "size": 2, "alias_of": "a", "alias_offset": 3,
+     "allowed_pools": ["A", "B"], "intervals": [[0, 1]]},
+    {"id": "zero", "size": 0, "fixed_offset": 7000, "allowed_pools": ["A"]}
+  ]
+}

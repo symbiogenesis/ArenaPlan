@@ -2,10 +2,9 @@
 # Adapted from FreeHold for ArenaPlan. See NOTICE for provenance.
 """Bounded finite placement encoding for the existing LRAT certificate ecosystem.
 
-Each buffer selects one legal pool/offset. Binary clauses exclude conflicting
-placements and inconsistent alias views. A final finite group selects a vector
-of pool heights satisfying the requested total objective; binary clauses require
-every chosen extent to fit it. Both encoding directions matter for UNSAT transfer.
+Small queries enumerate placement choices and height vectors. Larger queries
+use a bit circuit for aligned positions, endpoint comparisons and the height
+sum. Both encoding directions matter for UNSAT transfer.
 
 The caller supplies a native LRAT checker and optionally a CaDiCaL producer.
 Only a successful independent check can establish a refutation. A SAT model
@@ -21,7 +20,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
-from typing import Any, Protocol, Self
+from typing import Any, ClassVar, Protocol, Self
 
 from arenaplan import core as planner
 
@@ -64,6 +63,7 @@ EncodingLimit = EncodingLimitError
 
 @dataclass(frozen=True)
 class Encoding:
+    version: ClassVar[str] = ENCODING_VERSION
     instance_digest: str
     objective_bound: int | None
     pool_limits: tuple[tuple[str, int], ...]
@@ -86,11 +86,27 @@ class Encoding:
         """Bind the exact DIMACS bytes to a fresh record sharing the immutable tuples."""
         dimacs = self.dimacs().encode()
         binding = {field.name: getattr(self, field.name) for field in fields(self)}
-        binding["version"] = ENCODING_VERSION
+        binding["version"] = self.version
         binding["scope"] = evidence_scope()
         binding["cnf_sha256"] = _sha(dimacs)
         binding["encoding_sha256"] = _sha(_json(binding))
         return binding, dimacs
+
+    def _selection(self, instance: planner.Instance, rows: dict[str, dict[str, Any]],
+                   heights: dict[str, int]) -> set[int]:
+        selected = set()
+        for i, buffer in enumerate(instance.buffers):
+            value = (rows[buffer.id]["pool"], rows[buffer.id]["offset"])
+            index = self.buffer_choices[i].index(value)
+            selected.add(self.groups[i][index])
+        if self.objective_bound is not None:
+            vector = tuple(heights[pool.id] for pool in instance.pools)
+            selected.add(self.groups[-1][self.height_vectors.index(vector)])
+        return selected
+
+    def _position(self, buffer: planner.Buffer, i: int, index: int,
+                  values: dict[int, bool]) -> tuple[str, int]:
+        return self.buffer_choices[i][index]
 
 
 def _sha(data: bytes) -> str:
@@ -101,9 +117,9 @@ def _json(data: object) -> bytes:
     return json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
-def _number(value: object, name: str, minimum: int = 0) -> int:
-    if type(value) is not int or value < minimum or value > planner.MAX_INTEGER:
-        raise CertificateError(f"{name}: expected integer in [{minimum}, {planner.MAX_INTEGER}]")
+def _number(value: object, name: str, minimum: int = 0, maximum: int = planner.MAX_INTEGER) -> int:
+    if type(value) is not int or value < minimum or value > maximum:
+        raise CertificateError(f"{name}: expected integer in [{minimum}, {maximum}]")
     return value
 
 
@@ -123,6 +139,33 @@ def _pool_limits(instance: planner.Instance, limits: dict[str, int] | None) -> d
     return result
 
 
+def _small_query(instance: planner.Instance, caps: dict[str, int], objective: bool) -> bool:
+    """Bound one-hot variables before materializing addresses or vector products."""
+    capacity = {p.id: p.capacity for p in instance.pools}
+    heights = dict.fromkeys(caps, 1)  # Include each pool's reservation endpoint.
+    count = 0
+    for buffer in instance.buffers:
+        for pool in buffer.allowed_pools:
+            if buffer.fixed_pool not in (None, pool):
+                continue
+            maximum = (caps[pool] if buffer.size else capacity[pool]) - buffer.size
+            if maximum < (buffer.fixed_offset or 0):
+                continue
+            n = 1 if buffer.fixed_offset is not None else maximum // buffer.alignment + 1
+            count += n
+            if count > 64:
+                return False
+            if buffer.size:
+                heights[pool] += n
+    if objective:
+        product = 1
+        for n in heights.values():
+            product *= n
+            if count + product > 64:
+                return False
+    return True
+
+
 def encode(instance: planner.Instance, *, objective_bound: int | None = None,
            pool_limits: dict[str, int] | None = None, limits: Limits = DEFAULT_LIMITS) -> Encoding:
     """Encode ALL legal layouts at the explicit bound; never truncate a domain.
@@ -135,8 +178,11 @@ def encode(instance: planner.Instance, *, objective_bound: int | None = None,
     for name, value in asdict(limits).items():
         _number(value, name, 1)
     if objective_bound is not None:
-        _number(objective_bound, "objective_bound", -1)
+        _number(objective_bound, "objective_bound", -1, planner.MAX_INTEGER * len(instance.pools))
     caps = _pool_limits(instance, pool_limits)
+    if not _small_query(instance, caps, objective_bound is not None):
+        from . import _bitcnf
+        return _bitcnf.encode(instance, caps, objective_bound, limits)
     pools = {pool.id: pool for pool in instance.pools}
     conflicts = set(instance.conflicts)
     work = 0
@@ -267,25 +313,12 @@ def assignment_for_placement(instance: planner.Instance, encoding: Encoding,
         raise CertificateError("invalid placement: " + "; ".join(findings))
     if not isinstance(placement, list):
         raise CertificateError("placement must be a list")
-    rows = {row["id"]: row for row in placement}
-    selected = set()
-    for i, buffer in enumerate(instance.buffers):
-        value = (rows[buffer.id]["pool"], rows[buffer.id]["offset"])
-        try:
-            index = encoding.buffer_choices[i].index(value)
-        except ValueError as error:
-            raise CertificateError("placement exceeds encoded pool limits") from error
-        selected.add(encoding.groups[i][index])
     heights = planner.pool_heights(instance, placement)
     if any(heights[pool] > cap for pool, cap in encoding.pool_limits):
         raise CertificateError("placement exceeds encoded pool limits")
-    if encoding.objective_bound is not None:
-        vector = tuple(heights[pool.id] for pool in instance.pools)
-        try:
-            index = encoding.height_vectors.index(vector)
-        except ValueError as error:
-            raise CertificateError("placement exceeds encoded objective") from error
-        selected.add(encoding.groups[-1][index])
+    if encoding.objective_bound is not None and sum(heights.values()) > encoding.objective_bound:
+        raise CertificateError("placement exceeds encoded objective")
+    selected = encoding._selection(instance, {row["id"]: row for row in placement}, heights)
     return tuple(variable if variable in selected else -variable
                  for variable in range(1, encoding.variable_count + 1))
 
@@ -314,7 +347,7 @@ def decode_assignment(instance: planner.Instance, encoding: Encoding,
         selected = [j for j, variable in enumerate(encoding.groups[i]) if values[variable]]
         if len(selected) != 1:
             raise CertificateError("SAT assignment does not choose exactly one position")
-        pool_id, offset = encoding.buffer_choices[i][selected[0]]
+        pool_id, offset = encoding._position(buffer, i, selected[0], values)
         placement.append({"id": buffer.id, "pool": pool_id, "offset": offset})
     findings = planner.check_placement(instance, placement)
     heights = planner.pool_heights(instance, placement) if not findings else {}
@@ -387,7 +420,8 @@ class Backend:
 
         def source_identity() -> dict[str, str]:
             return {f"arenaplan/{path.name}": _digest(path)
-                    for path in (Path(__file__), Path(planner.__file__))}
+                    for path in (Path(__file__), Path(__file__).with_name("_bitcnf.py"),
+                                 Path(planner.__file__))}
 
         return cls(workspace=lambda: output, tools=tools, source_identity=source_identity)
 
@@ -446,7 +480,7 @@ def certify(instance: planner.Instance, candidate: object, backend: Backend, *,
     try:
         encoding = encode(instance, objective_bound=bound, pool_limits=caps, limits=limits)
         identity, dimacs = encoding.identity_and_dimacs()
-        base_evidence.update(encoding_sha256=identity["encoding_sha256"],
+        base_evidence.update(encoding_version=encoding.version, encoding_sha256=identity["encoding_sha256"],
                              cnf_sha256=identity["cnf_sha256"],
                              variables=encoding.variable_count, clauses=len(encoding.clauses),
                              encoding_work=encoding.work, source_sha256=backend.source_identity())
@@ -557,8 +591,6 @@ def _replay(instance: planner.Instance, report: object, backend: Backend, *,
     instance = _snapshot(instance)
     if evidence.get("instance_digest") != planner.instance_digest(instance):
         raise CertificateError("instance digest mismatch")
-    if evidence.get("encoding_version") != ENCODING_VERSION:
-        raise CertificateError("unsupported encoding version")
     if evidence.get("source_sha256") != backend.source_identity():
         raise CertificateError("encoding or checker source changed")
     # A receipt cannot enlarge the caller's replay budget.
@@ -591,6 +623,8 @@ def _replay(instance: planner.Instance, report: object, backend: Backend, *,
         if any(heights[pool] > cap for pool, cap in caps.items()):
             raise CertificateError("candidate exceeds specified pool limits")
     encoding = encode(instance, objective_bound=bound, pool_limits=caps, limits=limits)
+    if evidence.get("encoding_version") != encoding.version:
+        raise CertificateError("unsupported encoding version")
     identity = encoding.identity()
     if any(evidence.get(key) != identity[key] for key in ("encoding_sha256", "cnf_sha256")):
         raise CertificateError("encoded formula or binding mismatch")
