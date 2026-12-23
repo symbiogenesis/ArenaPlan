@@ -58,7 +58,7 @@ class TestScorecard(unittest.TestCase):
             scorecard._costs("MiniMalloc", runs, "worker_ns")
 
     def test_rerun_checks_extents_and_only_requires_claimed_optima(self):
-        # Concurrent one-byte objects aligned to four leave an unavoidable hole.
+        # A grid witness now proves the previously unresolved alignment hole.
         buffers = [{"id": key, "size": 1, "alignment": 4, "intervals": [[0, 1]],
                     "allowed_pools": ["arena"]} for key in ("a", "b")]
         instance = ap.parse_instance({"name": "hole", "buffers": buffers,
@@ -66,7 +66,15 @@ class TestScorecard(unittest.TestCase):
         scorecard._rerun(instance, 1000, {"height": 5})
         with self.assertRaisesRegex(ValueError, "extents"):
             scorecard._rerun(instance, 1000, {"height": 4})
-        with self.assertRaisesRegex(ValueError, "optimality"):
-            scorecard._rerun(instance, 1000, {"height": 5, "optimality": {}})
+        scorecard._rerun(instance, 1000, {"height": 5, "optimality": {}})
         with self.assertRaisesRegex(ValueError, "search work"):
             scorecard._rerun(instance, 1000, {"height": 5, "search_work": 0})
+        # The odd cycle needs three bytes, but its largest clique has size two.
+        cycle = ap.parse_instance({
+            "name": "odd cycle", "pools": [{"id": "arena", "capacity": 3}],
+            "buffers": [{"id": k, "size": 1, "allowed_pools": ["arena"]} for k in "abcde"],
+            "conflicts": [list(pair) for pair in ("ab", "bc", "cd", "de", "ea")],
+        })
+        scorecard._rerun(cycle, 1000, {"height": 3})
+        with self.assertRaisesRegex(ValueError, "optimality"):
+            scorecard._rerun(cycle, 1000, {"height": 3, "optimality": {}})
