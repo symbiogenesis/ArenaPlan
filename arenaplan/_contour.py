@@ -10,6 +10,7 @@ and check every proposed layout against the original byte-level instance.
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from itertools import pairwise
 from math import gcd
 from random import Random
 
@@ -46,7 +47,8 @@ def _maximal(blocks: list[_Block]) -> list[_Block]:
     """
     starts = sorted({b.start for b in blocks})
     ends = sorted({b.end for b in blocks})
-    ticks = [t for t, following in zip(starts, starts[1:] + [ends[-1]], strict=True)
+    starts.append(ends[-1])
+    ticks = [t for t, following in pairwise(starts)
              if ends[bisect_right(ends, t)] <= following]
     return [_Block(bisect_left(ticks, b.start), bisect_left(ticks, b.end), b.size, b.members)
             for b in blocks]
@@ -376,16 +378,13 @@ def _repair(blocks: list[_Block], target: int, budget: int) -> tuple[dict[str, i
         floor[b.start:b.end] = [base + b.size] * (b.end - b.start)
         order.append(i)
     work = n
-    best = sweep(order)
+    best = below = sweep(order)
+    height = max(below)
     # Bound the first phase independently of the caller's budget. A larger
     # budget can then extend the same search with group moves.
     single_budget = min(budget, max(_PASS_BUDGET, n * n))
     last_move = [-8] * n
     for step in range(32):
-        below = sweep(order) if step else best
-        height = max(below)
-        if height < max(best):
-            best = below
         if height <= target or work >= single_budget:
             break
         above = sweep(reversed(order))
@@ -420,9 +419,10 @@ def _repair(blocks: list[_Block], target: int, budget: int) -> tuple[dict[str, i
         _, _, _, _, i, p, pos = move
         last_move[i] = step
         order.insert(p, order.pop(pos))
-    final = sweep(order)
-    if max(final) < max(best):
-        best = final
+        below = sweep(order)
+        height = max(below)
+        if height < max(best):
+            best = below
     # The new order needs at most one initial rank per block and per
     # conflicting pair. Leave any unused work to exact search.
     if max(best) > target and budget - work >= n * (n + 1) // 2:
