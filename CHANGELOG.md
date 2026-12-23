@@ -16,6 +16,8 @@
   CLI options now require full names to prevent accidental opt-ins.
 * [Benchmarks](docs/benchmarks.md) now include the full MiniMalloc
   challenging suite and offline replay of the README comparison.
+  The challenging suite rejects missing proofs at peak demand and work
+  counts outside the search budget.
 * Exact search in total-only mode now breaks equal-cost ties among layouts
   that respect the original pool heights.
 

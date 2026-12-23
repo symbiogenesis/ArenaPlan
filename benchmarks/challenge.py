@@ -129,6 +129,9 @@ def measure(source: Path) -> dict:
 
 
 def _cell(method: str, instance: ap.Instance, run: dict, peak: int) -> str:
+    if method == "ArenaPlan" and (type(run.get("search_work")) is not int
+                                  or not 0 <= run["search_work"] <= SETTINGS["search_budget"]):
+        raise ValueError("invalid ArenaPlan search work")
     if run["offsets"] is None:
         expected = "unknown" if method == "ArenaPlan" else "no result"
         if run["status"] != expected or run["height"] is not None or "optimality" in run:
@@ -140,6 +143,8 @@ def _cell(method: str, instance: ap.Instance, run: dict, peak: int) -> str:
     if (run["status"] != "checked feasible" or type(run["height"]) is not int
             or height != run["height"] or height < peak):
         raise ValueError("inconsistent status, height or live bound")
+    if height == peak and "optimality" not in run:
+        raise ValueError("missing optimality proof for a layout at peak demand")
     if "optimality" in run:
         result = {"placement": rows, "evidence": run["optimality"]}
         replay = ap.verify_evidence(instance, result, work_budget=0)

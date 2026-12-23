@@ -95,3 +95,16 @@ class TestChallenge(unittest.TestCase):
         report["cases"].clear()
         with self.assertRaises(ValueError):
             challenge.render(report)
+
+    def test_at_peak_layout_requires_its_saved_proof(self):
+        report = self._measure()
+        del report["cases"][0]["runs"]["ArenaPlan"]["optimality"]
+        with self.assertRaisesRegex(ValueError, "missing optimality proof"):
+            challenge.render(report)
+
+    def test_search_work_must_fit_the_recorded_budget(self):
+        report = self._measure()
+        run = report["cases"][0]["runs"]["ArenaPlan"]
+        for work in (True, -1, challenge.SETTINGS["search_budget"] + 1):
+            with patch.dict(run, search_work=work), self.assertRaisesRegex(ValueError, "search work"):
+                challenge.render(report)
