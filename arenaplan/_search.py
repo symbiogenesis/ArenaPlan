@@ -240,11 +240,13 @@ class SearchResult:
 
 
 def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | None,
-          budget: int, *, stop_at_bound: bool = False) -> SearchResult:
+          budget: int, *, stop_at_bound: bool = False,
+          tie_limits: dict[str, int] | None = None) -> SearchResult:
     """Depth-first branch and bound. Exhaustion is diagnostic, never a certificate.
 
     Automatic mode also tries interval packing at the lower bound. It may
-    stop at that cost without resolving lexicographic ties.
+    stop at that cost without resolving lexicographic ties. In total-only
+    mode tie_limits protects the baseline when the total is unchanged.
     """
     pools = {p.id: p for p in instance.pools}
     families = _families(instance, pools, limits)
@@ -295,6 +297,8 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             return SearchResult(incumbent, contour_work, False, contour_work=contour_work,
                                 from_contour=from_contour)
 
+    tie_total = sum(tie_limits.values()) if tie_limits is not None else None
+
     def choices(family: _Family) -> Iterator[_Location]:
         total = sum(heights.values())
         size = family.root.size
@@ -307,6 +311,13 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
                     if lower > best[0]:
                         break
                     if lower == best[0]:
+                        # A pool can grow only if the total strictly drops.
+                        # An inadmissible tie could displace a valid one
+                        # before the caller gets to check the winner.
+                        if (tie_limits is not None and lower == tie_total
+                                and (heights[pool] + growth > tie_limits[pool]
+                                     or any(h > tie_limits[p] for p, h in heights.items()))):
+                            break
                         key = tuple((pool, offset) if name == family.root.id else placed.get(name, first[name])
                                     for name in families)
                         if key >= best[1]:

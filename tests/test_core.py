@@ -353,6 +353,35 @@ class TestCore(unittest.TestCase):
         self.assertEqual(result["placement"], _placement(0))
         self.assertEqual(memory.plan(instance, _placement(4), auto=True, work_budget=0)["placement"], _placement(4))
 
+    def test_search_breaks_ties_among_admissible_layouts_for_every_baseline(self) -> None:
+        instance = memory.parse_instance(_raw([
+            _buffer("0", 1, allowed_pools=["a", "b"]),
+            _buffer("1", 1, allowed_pools=["b"]),
+        ], pools=[{"id": p, "capacity": 3} for p in ("a", "b")]))
+
+        def rows(locations):
+            return [{"id": str(i), "pool": p, "offset": a} for i, (p, a) in enumerate(locations)]
+
+        # The two concurrent bytes must occupy distinct cells. In particular,
+        # at B1,B0 the legal tie winner is B0,B1. A0,B0 grows A without savings.
+        layouts = {}
+        for x, y in itertools.permutations(itertools.product("ab", range(3)), 2):
+            if y[0] == "b":
+                layouts[x, y] = tuple(max((a + 1 for p, a in (x, y) if p == pool), default=0)
+                                      for pool in "ab")
+        for baseline, limits in layouts.items():
+            for allow in (False, True):
+                with self.subTest(baseline=baseline, allow=allow):
+                    _, expected = min((sum(h), loc) for loc, h in layouts.items()
+                                      if (h[0] <= limits[0] and h[1] <= limits[1])
+                                      or (allow and sum(h) < sum(limits)))
+                    result = memory.plan(instance, rows(baseline), work_budget=100,
+                                         allow_pool_regression=allow, certify=True, replay_budget=0)
+                    self.assertTrue(result["evidence"]["search_complete"])
+                    self.assertEqual(result["placement"], rows(expected))
+                    replay = memory.verify_evidence(instance, result, work_budget=0)
+                    self.assertEqual(replay["status"], "checked optimal")
+
     def test_pool_regression_requires_explicit_consent_and_real_savings(self) -> None:
         instance = memory.parse_instance(_raw([_buffer("0", 1, allowed_pools=["a", "b"])],
                                                pools=[{"id": "a", "capacity": 3}, {"id": "b", "capacity": 3}]))

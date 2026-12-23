@@ -83,7 +83,9 @@ the final sum of heights.
 - Take the maximum of applicable bounds. A larger offset in the same
   pool cannot decrease this bound. At equal cost, substitute the earliest
   possible pool and offset for each unassigned family to bound the tie
-  break. When the incumbent meets the cost bound, try families in input
+  break. In total-only mode, once the lower bound reaches the original
+  total, discard branches that already exceed any original pool height.
+  When the incumbent meets the cost bound, try families in input
   order to resolve ties sooner.
 
 The independent checker recomputes [lower bounds](planning.md#certification-and-replay)

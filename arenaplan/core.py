@@ -824,7 +824,8 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
                          "status": "not configured"})
     complete = False
     if budget:
-        search = _search.exact(instance, limits, selected, budget - work, stop_at_bound=auto)
+        search = _search.exact(instance, limits, selected, budget - work, stop_at_bound=auto,
+                               tie_limits=original if mode == "total-only" else None)
         complete = search.complete
         work += search.work
         if search.placement is not None and search.placement is not selected:
