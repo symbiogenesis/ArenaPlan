@@ -124,8 +124,8 @@ An unfinished search still leaves any checked incumbent intact.
 ## Additional orders and blocker repair
 
 If the cost bound remains open, [automatic search](../arenaplan/_portfolio.py)
-can try three more first-fit orders. All prioritize fixed addresses and
-then fewer eligible pools. They use the same aligned gaps as ordinary
+can try up to six more first-fit orders. The first three prioritize fixed
+addresses and then fewer eligible pools. All use the same aligned gaps as ordinary
 first fit, including reservations, fixed locations and displaced views.
 
 * **Pressure** prioritizes the largest live demand encountered during
@@ -136,6 +136,20 @@ first fit, including reservations, fixed locations and displaced views.
   size. One conflicting pair of members makes two families neighbors.
 * **Last use** puts the latest final release first. Simultaneous releases
   keep their input order.
+* **Weighted pressure** uses the same pool priorities, then decreasing
+  `size² × (degree + 1) × peak⁴`. Here degree counts conflicting families
+  and peak is the heaviest live demand during use.
+* **Weighted alignment** uses decreasing
+  `size⁴ × alignment × (degree + 1)² × peak⁴` across all eligible families.
+  These two integer scores came from an offline grid search on the first
+  60 mixed cases. They run alongside the original orders.
+* **Pool assignment** retries the alignment order with the preferred
+  pools from the [relaxed packing](pool-bounds.md). Each root can still
+  use a different eligible pool if the suggested one has no gap.
+
+The last three orders start at six families. Only a completed dynamic
+program supplies pool suggestions. Small instances can reuse cached
+conflict ranges translated to each proposed base, including view offsets.
 
 When all seeds fail, move the first unplaced family ahead of its blockers
 and retry up to 12 times. With complete layouts, start with the cheapest
@@ -146,12 +160,26 @@ per family, including indirect ones, up to eight families in total.
 Retry subsets and permutations of this group while the other families
 stay fixed. Recompute blockers after each improvement.
 
+For 6–128 positive movable roots in up to eight unreserved pools, without
+views, [rank repair](../arenaplan/_reorder.py) can then change address
+order. Repack each pool from low to high, placing each root at the first
+aligned start after its conflicting predecessors. Follow the blockers
+from the highest end. Try reinserting each root along this path at each
+distinct rank among its neighbors in every eligible pool. A change can
+free the entire chain above it. The search can leave a local minimum,
+avoids immediately reversing a move, and keeps its best complete fit
+over at most 64 moves.
+
 With at least two families and four remaining steps after contour packing,
-these orders and repairs get at most half the remaining budget, capped at
-three orders plus `min(512, floor(16384 / buffer_count))` repairs. Each
-order or repair costs one step, even if incomplete. A step may involve
-many gap scans. Any unused steps remain available for branch and bound.
-Every proposed replacement goes through the placement and limit checks.
+the default allowance is half the remaining steps, capped at six orders
+plus `min(512, floor(16384 / buffer_count))` repairs. With a fit already
+in hand, 6–128 buffers and at least four remaining steps per buffer, the
+allowance can increase to cover up to `floor(131072 / buffer_count)`
+steps. This leaves at least one step per buffer and one eighth of the
+remaining budget for exact search. Each tried order, blocker repair,
+initial rank packing or insertion rank costs one step. Any unused steps
+remain available for branch and bound. Every proposed replacement goes
+through the placement and limit checks.
 
 The ideas draw on [TVM's conflict ordering](https://apache.googlesource.com/tvm/%2B/fb43fc85774b4d1e65a8ce7451fb09d00e648c45/src/tir/usmp/algo/greedy.cc)
 and [Vela's blocker search](https://github.com/nxp-imx/ethos-u-vela/blob/lf-6.18.20_2.0.0/ethosu/vela/hillclimb_allocation.py).

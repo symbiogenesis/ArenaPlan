@@ -15,7 +15,7 @@ class PortfolioBenchmarkTests(unittest.TestCase):
         original = _portfolio.propose
         rows = portfolio.measure(2)
         self.assertIs(_portfolio.propose, original)
-        self.assertEqual(rows, [(544, 530, 494), (451, 447, 411)])
+        self.assertEqual(rows, [(544, 487, 476), (451, 447, 407)])
         self.assertEqual(portfolio.measure(1), rows[:1])
         with self.assertRaises(ValueError):
             portfolio.measure(0)

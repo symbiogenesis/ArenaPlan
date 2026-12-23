@@ -23,6 +23,7 @@ from .core import (
 
 type _Location = tuple[str, int]
 type _Edges = set[tuple[str, str]]
+type _Obstacles = dict[str, list[tuple[str, int, int]]]
 
 
 @dataclass
@@ -140,11 +141,16 @@ def _blocked(family: _Family, other: _Family, base: int, edges: _Edges) -> Itera
 
 
 def _offsets(family: _Family, pool: Pool, placed: dict[str, _Location],
-             families: dict[str, _Family], edges: _Edges) -> Iterator[int]:
+             families: dict[str, _Family], edges: _Edges, obstacles: _Obstacles | None = None) -> Iterator[int]:
     blocked = _reserved(pool, family.root.size)
-    for name, (other_pool, base) in placed.items():
-        if other_pool == pool.id:
-            blocked.extend(_blocked(family, families[name], base, edges))
+    if obstacles is not None:
+        for name, left, right in obstacles[family.root.id]:
+            if (location := placed.get(name)) and location[0] == pool.id:
+                blocked.append((left + location[1], right + location[1]))
+    else:
+        for name, (other_pool, base) in placed.items():
+            if other_pool == pool.id:
+                blocked.extend(_blocked(family, families[name], base, edges))
     return _gaps(family.domains[pool.id], blocked)
 
 
@@ -212,7 +218,8 @@ def greedy(instance: Instance, limits: dict[str, int]) -> Placement | None:
 
 
 def _fill(order: Iterable[str], placed: dict[str, _Location], families: dict[str, _Family],
-          pools: dict[str, Pool], edges: _Edges) -> dict[str, int]:
+          pools: dict[str, Pool], edges: _Edges, *, preferred: dict[str, str] | None = None,
+          obstacles: _Obstacles | None = None) -> dict[str, int]:
     """Fill aligned gaps around retained families. Stop at the first failure."""
     heights = {p.id: p.reserved[-1][1] if p.reserved else 0 for p in pools.values()}
     for name, (pool, base) in placed.items():
@@ -224,13 +231,13 @@ def _fill(order: Iterable[str], placed: dict[str, _Location], families: dict[str
         choices = []
         size = family.root.size
         for pool in family.domains:
-            offset = next(_offsets(family, pools[pool], placed, families, edges), None)
+            offset = next(_offsets(family, pools[pool], placed, families, edges, obstacles), None)
             if offset is not None:
                 growth = max(0, offset + size - heights[pool]) if size else 0
-                choices.append((growth, pool, offset))
+                choices.append((preferred is not None and preferred.get(name, pool) != pool, growth, pool, offset))
         if not choices:
             break
-        growth, pool, offset = min(choices)
+        _, growth, pool, offset = min(choices)
         placed[family.root.id] = pool, offset
         heights[pool] += growth
     return heights
@@ -379,10 +386,11 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
     if not budget:
         return SearchResult(incumbent, 0, False)
 
+    assignment: dict[str, str] = {}
     if stop_at_bound and len(pools) > 1:
         from ._pool_bounds import DEFAULT_BUDGET, lower_bound
 
-        bound = lower_bound(instance, limits=limits, minimum=minimum,
+        bound = lower_bound(instance, limits=limits, minimum=minimum, assignment=assignment,
                             target=best[0] if best else sum(limits.values()) + 1,
                             work_budget=min(DEFAULT_BUDGET, budget * 1024))
         if bound is not None:
@@ -448,9 +456,13 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
     if stop_at_bound and available >= 4 and len(families) > 1:
         from . import _portfolio
 
-        allowance = min(available // 2, _portfolio.ORDER_COUNT + min(512, 16384 // len(instance.buffers)))
+        n = len(instance.buffers)
+        allowance = min(available // 2, _portfolio.ORDER_COUNT + min(512, 16384 // n))
+        if 6 <= n <= 128 and available >= 4 * n and result.placement is not None:
+            allowance = min(available - max(n, available // 8), 131072 // n)
         for strategy, proposal, used in _portfolio.propose(
-                instance, families, pools, edges, degree, result.placement, minimum, allowance, tie_limits):
+                instance, families, pools, edges, degree, result.placement, minimum, allowance, tie_limits,
+                assignment=assignment, limits=limits):
             consider(strategy, proposal, used)
             if result.at_bound:
                 return result

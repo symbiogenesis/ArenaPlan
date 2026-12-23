@@ -176,11 +176,15 @@ on the same exact search.
 | Enabled strategies | Smaller than control | Equal | Larger | Sum of bytes | Aggregate saving |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Control | — | — | — | 102,556 | — |
-| Three extra orders | 131 | 69 | 0 | 99,495 | 2.985% |
-| Extra orders and blocker repair | 195 | 5 | 0 | 96,044 | 6.350% |
+| Extra orders | 173 | 27 | 0 | 97,306 | 5.119% |
+| Extra orders and repair | 199 | 1 | 0 | 94,102 | 8.243% |
 
 The figures sum the two heights across all cases. The mean of individual
-percentage savings with repair was 6.268%. A repack can cost more CPU
+percentage savings with repair was 8.166%. The first 60 cases informed
+two of the new ordering rules. On seed 2 from the same generator, the
+new portfolio improved 170 layouts and tied 30 compared with the old
+three-order and blocker search, reducing 93,510 bytes to 91,476 at the
+same 1,000-step budget. A repack can cost more CPU
 time than a single exact extension. The experiment measures layouts at
 fixed decision budgets. Other inputs can favor spending more steps on
 exact search.

@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 
 import arenaplan as ap
-from arenaplan import _portfolio, _search
+from arenaplan import _portfolio, _reorder, _search
+from benchmarks.portfolio import mixed_case
 
 
 def _case(specs, cap=16):
@@ -19,6 +20,53 @@ def _case(specs, cap=16):
 
 
 class TestPortfolio(unittest.TestCase):
+    def test_alignment_and_pool_orders_leave_room_for_rank_repair(self):
+        instance = mixed_case(random.Random(1), 0)  # noqa: S311 - deterministic comparison
+        result = ap.solve(instance, auto=True, work_budget=1000)
+        record = result["evidence"]["candidates"][-1]
+        costs = {row["candidate"]: sum(row["pool_heights"].values()) for row in record["strategies"]
+                 if row["status"] == "checked feasible"}
+        self.assertTrue({"weighted-pressure", "weighted-alignment", "pool-assignment"} <= costs.keys())
+        self.assertEqual(costs["rank-repair"], 476)
+        self.assertLess(costs["rank-repair"], min(v for k, v in costs.items() if k != "rank-repair"))
+        self.assertLessEqual(record["lower_bound"], costs["rank-repair"])
+        self.assertLessEqual(sum(row["work"] for row in record["strategies"]), record["work"])
+        self.assertEqual(ap.verify_evidence(instance, result)["status"], "checked feasible")
+
+    def test_rank_repair_keeps_checked_seed_cost_and_domain_limits(self):
+        rng = random.Random(97)  # noqa: S311 - deterministic differential inputs
+        for i in range(24):
+            instance = mixed_case(rng, i)
+            pools = {p.id: p for p in instance.pools}
+            rows = _search.greedy(instance, {p.id: p.capacity for p in instance.pools})
+            limits = ap.pool_heights(instance, rows)
+            families = _search._families(instance, pools, limits)
+            seed = {r["id"]: (r["pool"], r["offset"]) for r in rows}
+            for budget in (1, 11, 163):
+                layout, work = _reorder.improve(families, set(), limits, seed, 0, budget, None)
+                self.assertTrue(1 <= work <= budget)
+                heights = ap.pool_heights(instance, _search._placement(instance, layout))
+                self.assertTrue(all(h <= limits[p] for p, h in heights.items()))
+
+    def test_cached_offsets_match_displaced_and_pinned_families(self):
+        from benchmarks.stress import generate
+
+        for kind in ("relay", "tiles"):
+            instance = generate(kind, 128, 0).instance
+            pools = {p.id: p for p in instance.pools}
+            families = _search._families(instance, pools, {k: p.capacity for k, p in pools.items()})
+            edges = set(instance.conflicts)
+            degree = _search._degrees(families, edges)
+            args = (instance, families, pools, edges, degree, None, 0, 64, None)
+            actual = list(_portfolio.propose(*args))
+
+            def uncached(*args, **kwargs):
+                kwargs.pop("obstacles", None)
+                return _search._fill(*args, **kwargs)
+
+            with patch.object(_portfolio, "_fill", uncached):
+                self.assertEqual(actual, list(_portfolio.propose(*args)))
+
     def test_winning_orders_and_blocker_repair(self):
         for winner, cap, expected, specs in [
             ("greedy-pressure", 16, 7, [(2, 4, 2, 5, "b"), (2, 1, 2, 5, "ab"), (3, 2, 3, 6, "b")]),

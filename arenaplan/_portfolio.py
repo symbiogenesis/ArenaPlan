@@ -8,10 +8,10 @@ from .core import Instance, Placement, Pool
 
 type _Layout = dict[str, _Location]
 type _Score = tuple[int, tuple[_Location, ...]]
-ORDER_COUNT = 3
+ORDER_COUNT = 6
 
 
-def _pressure_order(families: dict[str, _Family]) -> list[str]:
+def _pressure_order(families: dict[str, _Family]) -> tuple[list[str], dict[str, int]]:
     """Rank by the heaviest live set during any use of a family.
 
     Count a live family's full size once, even with overlapping views.
@@ -46,8 +46,9 @@ def _pressure_order(families: dict[str, _Family]) -> list[str]:
                 active.add(name)
                 load += families[name].root.size
         previous = tick
-    return sorted(families, key=lambda k: (_priority(families[k]), -peak[k], -duration[k],
-                                           first.get(k, 0), -families[k].root.size))
+    order = sorted(families, key=lambda k: (_priority(families[k]), -peak[k], -duration[k],
+                                            first.get(k, 0), -families[k].root.size))
+    return order, peak
 
 
 def _chain(start: str, placed: _Layout, families: dict[str, _Family], edges: _Edges) -> list[str]:
@@ -107,10 +108,17 @@ def _moves(placed: _Layout, families: dict[str, _Family], edges: _Edges) -> Iter
 def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, Pool],
             edges: _Edges, degree: dict[str, int], incumbent: Placement | None,
             target: int, budget: int, tie_limits: dict[str, int] | None,
+            *, assignment: dict[str, str] | None = None, limits: dict[str, int] | None = None,
             ) -> Iterator[tuple[str, Placement | None, int]]:
     """Spend one unit per tried order, including failed or partial repairs."""
     seeds: dict[_Score, _Layout] = {}
     original = sum(tie_limits.values()) if tie_limits is not None else 0
+    # Translation to a new base is the only part of a blocking interval
+    # that changes on reinsertion. Cache the relative spans for small jobs.
+    obstacles = None
+    if len(instance.buffers) <= 128 and budget >= 24:
+        obstacles = {k: [(other, lo, hi) for other, g in families.items() if other != k
+                         for lo, hi in _blocked(f, g, 0, edges)] for k, f in families.items()}
 
     def score(placed: _Layout, heights: dict[str, int]) -> _Score | None:
         total = sum(heights.values())
@@ -129,20 +137,41 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
         keep(seed, _fill((), seed, families, pools, edges))
 
     failed: list[tuple[int, list[str]]] = []
-    pressure = _pressure_order(families)
+    pressure, peak = _pressure_order(families)
     by_degree = sorted(families, key=lambda k: (_priority(families[k]), -degree[k], -families[k].root.size))
     # Sweep backward from each family's last use. Preserve input order
     # for simultaneous releases, independent of demand and object size.
     last = {k: max((b.intervals[-1][1] for b in f.members if b.intervals and b.size), default=0)
             for k, f in families.items()}
     by_release = sorted(families, key=lambda k: (_priority(families[k]), -last[k]))
-    for strategy, order in (("greedy-pressure", pressure), ("greedy-conflicts", by_degree),
-                            ("greedy-last-use", by_release)):
+    orders = [("greedy-pressure", pressure), ("greedy-conflicts", by_degree),
+              ("greedy-last-use", by_release)]
+    if len(families) >= 6:
+        # Integer scores avoid floating point ties, even at the 63-bit limit.
+        # Keep both policies. A flexible root can be more constrained by
+        # alignment than another root that has only one eligible pool.
+        weighted = {k: f.root.size**2 * (1 + degree[k]) * peak[k]**4 for k, f in families.items()}
+        by_pressure = sorted(families, key=lambda k: (_priority(families[k]), -weighted[k],
+                                                       -families[k].root.size))
+
+        def priority(k: str) -> int:
+            root = families[k].root
+            return root.size**4 * root.alignment * (1 + degree[k])**2 * peak[k]**4
+
+        by_alignment = sorted(families, key=priority, reverse=True)
+        orders.extend([("weighted-pressure", by_pressure), ("weighted-alignment", by_alignment)])
+        if assignment:
+            orders.append(("pool-assignment", by_alignment))
+    classic = set()
+    for strategy, order in orders:
         if not budget:
             return
+        if strategy == "weighted-pressure":
+            classic = set(seeds)
         budget -= 1
         placed: _Layout = {}
-        heights = _fill(order, placed, families, pools, edges)
+        preferred = assignment if strategy == "pool-assignment" else None
+        heights = _fill(order, placed, families, pools, edges, preferred=preferred, obstacles=obstacles)
         if len(placed) < len(order):
             failed.append((len(placed), order))
             yield strategy, None, 1
@@ -163,7 +192,7 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
             continue
         seen.add(tuple(trial))
         placed = {}
-        heights = _fill(trial, placed, families, pools, edges)
+        heights = _fill(trial, placed, families, pools, edges, obstacles=obstacles)
         trials += 1
         if len(placed) < len(order):
             failed.append((len(placed), trial))
@@ -179,7 +208,15 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
     ranked = sorted(seeds)
     winner = ranked[0]
     improved = seeds[winner] if trials else None
-    for key in ranked:
+    # Protect the original seeds' repair allowance. A better first fit
+    # need not have a better local minimum.
+    can_reorder = (limits is not None and 6 <= len(families) <= 128 and len(pools) <= 8
+                   and not any(p.reserved for p in pools.values())
+                   and all(b.size and b.alias_of is None and b.fixed_offset is None
+                           for b in instance.buffers))
+    spare = max(0, budget - min(512, 16384 // len(instance.buffers))) if can_reorder else 0
+    budget -= spare
+    for key in sorted(ranked, key=lambda k: k not in classic):
         current = seeds[key]
         while winner[0] > target and trials < budget:
             seen.clear()
@@ -192,7 +229,7 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
                 placed = current.copy()
                 for name in group:
                     del placed[name]
-                heights = _fill(group, placed, families, pools, edges)
+                heights = _fill(group, placed, families, pools, edges, obstacles=obstacles)
                 trials += 1
                 rank = score(placed, heights) if len(placed) == len(families) else None
                 if rank is not None and rank < key:
@@ -204,3 +241,9 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
                 break
     if trials:
         yield "blocker-repair", _placement(instance, improved) if improved else None, trials
+    remaining = spare + budget - trials
+    if can_reorder and remaining > 0 and winner[0] > target:
+        from ._reorder import improve
+
+        refined, used = improve(families, edges, limits, improved or seeds[winner], target, remaining, tie_limits)
+        yield "rank-repair", _placement(instance, refined) if refined else None, used

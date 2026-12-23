@@ -53,8 +53,9 @@ def measure(count: int = 200) -> list[tuple[int, int, int]]:
     propose = _portfolio.propose
 
     def orders_only(*args, **kwargs):
-        # Stop before the generator does any repair work.
-        return islice(propose(*args, **kwargs), _portfolio.ORDER_COUNT)
+        # Only the sixth order needs a successful pool assignment hint.
+        count = _portfolio.ORDER_COUNT if kwargs.get("assignment") else _portfolio.ORDER_COUNT - 1
+        return islice(propose(*args, **kwargs), count)
 
     rows = []
     for index in range(count):
