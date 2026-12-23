@@ -10,7 +10,8 @@ target performance or savings on a composed FreeHold workload.
 From a checkout with Python 3.12 or newer, replay all three sets of
 measurements offline. The first command also reruns all 18 ArenaPlan
 solves, checks the resulting extents and step counts, and replays the optimality claims.
-Omit `--rerun` to verify only the saved results.
+Omit `--rerun` to verify only the saved results. Add `--summary` to the
+scorecard command to print the compact README table.
 
 ```sh
 python -m benchmarks.scorecard --rerun
@@ -28,6 +29,50 @@ has a separate scope. Wall times, memory peaks, external work counters
 and missing layouts describe the recorded runs. Remeasuring requires
 the [original tools](#reproduce-the-measurements).
 
+## Scorecard
+
+### Memory needed on the target
+
+A layout is at the minimum when its size matches the peak number of
+bytes needed at once. The arena range includes every returned layout,
+even those over the 1 MiB limit on A–K.
+
+| Planner | 7 traces at minimum | A–K fit in 1 MiB | A–K at minimum | A–K arena (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| ArenaPlan | 7/7 | 11/11 | 11/11 | 963–1,024 |
+| MiniMalloc minimize | 7/7 | 8/11 | 8/11 | 1,015–1,024 |
+| MiniMalloc fit | 7/7 | 11/11 | 8/11 | 1,023–1,024 |
+| TFLite Micro | 7/7 | 0/11 | 0/11 | 1,268–1,444 |
+| ExecuTorch | 6/7 | 0/11 | 0/11 | 1,305–1,855 |
+| idealloc | 21/21 | 0/33 | 0/33 | 1,261–1,444 |
+
+### Planning cost
+
+Work shows the median count, with the maximum in parentheses when
+counts vary. [Work units](#reading-the-scorecard) differ by planner.
+
+#### MiniMalloc challenging suite A–K (154–454 buffers)
+
+| Planner | Median (ms) | Max (ms) | Worker (MiB) | Child (MiB) | Work |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ArenaPlan | 5.67 | 637.56 | 22.5 | — | 144 (93,725) steps |
+| MiniMalloc minimize | 2,313.53 | 5,001.43 | 33.0 | — | 15,434 (317,972) backtracks |
+| MiniMalloc fit | 1,724.65 | 2,837.42 | 34.9 | — | 13,006 (153,368) backtracks |
+| TFLite Micro | 11.44 | 15.03 | 23.2 | 22.8 | 296 (454) placements |
+| ExecuTorch | 14.66 | 32.38 | 480.3 | 175.0 | 296 (454) placements |
+| idealloc | 13.29 | 20.26 | 25.6 | 25.0 | 1 iteration |
+
+#### Seven smaller traces (3–32 buffers)
+
+| Planner | Median (ms) | Max (ms) | Worker (MiB) | Child (MiB) | Work |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ArenaPlan | 0.30 | 0.81 | 21.7 | — | 1 step |
+| MiniMalloc minimize | 3.22 | 4.04 | 30.2 | — | 8 (15) backtracks |
+| MiniMalloc fit | 2.84 | 6.36 | 29.8 | — | 0 backtracks |
+| TFLite Micro | 8.71 | 10.08 | 22.5 | 22.3 | 5 (32) placements |
+| ExecuTorch | 0.73 | 1.95 | 476.2 | 174.5 | 5 (32) placements |
+| idealloc | 7.76 | 20.69 | 24.8 | 24.2 | 1 iteration |
+
 ## Reading the scorecard
 
 The arena table shows how much memory the target needs for the supplied
@@ -36,11 +81,12 @@ used to produce the offsets for each suite. The target can use the
 offsets without running the planner.
 
 Each configuration ran once per input, except for three independent
-idealloc trials. The README takes the median and maximum over individual
+idealloc trials. The scorecard takes the median and maximum over individual
 attempts in each suite, including rejected, oversized and missing layouts.
 Only returned layouts contribute to the arena range. Worker and child
-RSS are separate maxima over the same attempts. A dash means the worker
-recorded no child peak.
+RSS are separate maxima over the same attempts. They can occur at different
+times, so don't add them together. A dash means the worker recorded no
+child peak.
 
 The worker column uses Linux `VmHWM` from `/proc/self/status` after
 planning. This measures the worker executable, including the interpreter
@@ -346,7 +392,7 @@ build/minimalloc/env/bin/python -m benchmarks.other_planners measure build/other
 ```
 
 Each trial starts a fresh worker with a 60-second wall timeout. The
-README clock starts after parsing the common input and importing the
+planning timer starts after parsing the common input and importing the
 framework. It covers planner-specific translation, planning and the
 worker's placement check, including external binary launches, hashing the
 idealloc executable and lazy imports. It excludes worker startup, parent

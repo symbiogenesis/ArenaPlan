@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Recheck retained layouts and print the README comparison without native tools."""
+"""Recheck retained layouts and print the benchmark comparison without native tools."""
 
 import argparse
 import json
@@ -21,7 +21,7 @@ def _rerun(instance: ap.Instance, budget: int, run: dict) -> None:
         raise ValueError(f"{instance.name}: ArenaPlan did not reproduce the search work")
 
 
-def _costs(method: str, runs: list[dict], clock: str) -> str:
+def _costs(method: str, runs: list[dict], clock: str, *, summary: bool = False) -> str:
     """Include every attempt, even if the planner returned no usable layout."""
     field, unit = compare.WORK[method]
     rss = "worker_kib" if any("worker_kib" in r for r in runs) else "host_kib"
@@ -29,19 +29,22 @@ def _costs(method: str, runs: list[dict], clock: str) -> str:
         for key in (field, clock, rss, "child_kib"):
             if type(run.get(key)) is not int or run[key] < 0:
                 raise ValueError(f"{method}: missing or invalid {key}")
+    times = [r[clock] / 1_000_000 for r in runs]
+    typical = f"{median(times):,.2f}"
+    if summary:
+        return f"{typical} ms"
     work = [r[field] for r in runs]
     if min(work) == max(work):
         count = f"{work[0]:,} {unit.removesuffix('s') if work[0] == 1 else unit}"
     else:
         count = f"{median(work):,} ({max(work):,}) {unit}"
-    times = [r[clock] / 1_000_000 for r in runs]
-    wall = f"{median(times):,.2f} | {max(times):,.2f}"
+    wall = f"{typical} | {max(times):,.2f}"
     worker = max(r[rss] for r in runs) / 1024
     child = max(r["child_kib"] for r in runs) / 1024
     return f"{wall} | {worker:.1f} | {format(child, '.1f') if child else '—'} | {count}"
 
 
-def render(*, rerun: bool = False) -> str:
+def render(*, rerun: bool = False, summary: bool = False) -> str:
     traces, hard, others = (json.loads((compare.HERE / name).read_bytes())
                             for name in ("results.json", "challenge.json", "other_planners.json"))
     corpus = other_planners.inputs(None)
@@ -62,8 +65,12 @@ def render(*, rerun: bool = False) -> str:
         for (instance, _), case in zip(corpus.values(), hard["cases"], strict=True):
             _rerun(instance, challenge.SETTINGS["search_budget"], case["runs"]["ArenaPlan"])
 
-    lines = ["| Planner | 7 traces at minimum | A–K fit in 1 MiB | A–K at minimum | A–K arena (KiB) |",
-             "| --- | ---: | ---: | ---: | ---: |"]
+    if summary:
+        lines = ["| Planner | Fits 1 MiB (A–K) | Optimal (A–K) | Median (A–K) | Optimal (small) | Median (small) |",
+                 "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    else:
+        lines = ["| Planner | 7 traces at minimum | A–K fit in 1 MiB | A–K at minimum | A–K arena (KiB) |",
+                 "| --- | ---: | ---: | ---: | ---: |"]
     large_costs, small_costs = [], []
     for method in ("ArenaPlan", "MiniMalloc", "MiniMalloc fit", *other_planners.TRIALS):
         trials = other_planners.TRIALS.get(method, 1)
@@ -84,21 +91,25 @@ def render(*, rerun: bool = False) -> str:
                 if run.get("height") is not None and run["height"] <= challenge.CAPACITY:
                     fits += 1
                     at_peak += int(run["height"] == case["peak_bytes"])
+        clock = "worker_ns" if key in challenge.METHODS else "planning_ns"
+        large_cost = _costs(method, large, clock, summary=summary)
+        small_cost = _costs(method, small, "planning_ns", summary=summary)
+        if summary:
+            lines.append(f"| {label} | {fits}/{len(large)} | {at_peak}/{len(large)} | {large_cost} | "
+                         f"{optimal}/{len(small)} | {small_cost} |")
+            continue
         heights = [r["height"] / 1024 for r in large if r.get("height") is not None]
         arena = f"{min(heights):,g}–{max(heights):,g}" if heights else "—"
         lines.append(f"| {label} | {optimal}/{len(small)} | {fits}/{len(large)} | "
                      f"{at_peak}/{len(large)} | {arena} |")
-        clock = "worker_ns" if key in challenge.METHODS else "planning_ns"
-        large_costs.append(f"| {label} | {_costs(method, large, clock)} |")
-        small_costs.append(f"| {label} | {_costs(method, small, 'planning_ns')} |")
+        large_costs.append(f"| {label} | {large_cost} |")
+        small_costs.append(f"| {label} | {small_cost} |")
 
+    if summary:
+        return "\n".join(lines) + "\n"
     lines.extend(["", "### Planning cost", "",
-                  "Wall time includes every attempt, even when a planner returned no",
-                  "usable layout. Worker and child columns show peak resident memory.",
-                  "These peaks can occur at different times, so don't add them together.", "",
-                  "Each planner [counts work differently](docs/benchmarks.md#reading-the-scorecard).",
                   "Work shows the median count, with the maximum in parentheses when",
-                  "counts vary."])
+                  "counts vary. [Work units](#reading-the-scorecard) differ by planner."])
     for title, rows in (("MiniMalloc challenging suite A–K (154–454 buffers)", large_costs),
                         ("Seven smaller traces (3–32 buffers)", small_costs)):
         lines.extend(["", f"#### {title}", "",
@@ -110,4 +121,6 @@ def render(*, rerun: bool = False) -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rerun", action="store_true", help="also solve all 18 ArenaPlan inputs and verify saved claims")
-    print(render(rerun=parser.parse_args().rerun), end="")
+    parser.add_argument("--summary", action="store_true", help="print the compact README table")
+    args = parser.parse_args()
+    print(render(rerun=args.rerun, summary=args.summary), end="")

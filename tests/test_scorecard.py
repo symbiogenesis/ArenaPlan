@@ -22,7 +22,14 @@ class TestScorecard(unittest.TestCase):
             scorecard._costs("ArenaPlan", [worker, run], "planning_ns")
 
     def test_readme_matches_replayed_and_recomputed_scorecard(self):
-        table = scorecard.render(rerun=True)
+        table = scorecard.render(rerun=True, summary=True)
+        self.assertIn("| ArenaPlan | 11/11 | 11/11 | 5.67 ms | 7/7 | 0.30 ms |", table)
+        self.assertIn("| MiniMalloc fit | 11/11 | 8/11 |", table)
+        self.assertIn("| idealloc | 0/33 | 0/33 | 13.29 ms | 21/21 | 7.76 ms |", table)
+        self.assertIn(table, (compare.ROOT / "README.md").read_text(encoding="utf-8"))
+
+    def test_benchmark_guide_matches_detailed_scorecard(self):
+        table = scorecard.render()
         self.assertIn("| ArenaPlan | 7/7 | 11/11 | 11/11 |", table)
         self.assertIn("| MiniMalloc fit | 7/7 | 11/11 | 8/11 |", table)
         _, large, small = table.split("#### ")
@@ -32,7 +39,7 @@ class TestScorecard(unittest.TestCase):
         self.assertTrue(small.startswith("Seven smaller traces"))
         self.assertRegex(small, r"\| MiniMalloc fit \| .* \| 0 backtracks \|")
         self.assertRegex(small, r"\| ExecuTorch \| .* \| 5 \(32\) placements \|")
-        self.assertIn(table, (compare.ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn(table, (compare.ROOT / "docs/benchmarks.md").read_text(encoding="utf-8"))
 
     def test_costs_include_unsuccessful_attempts_and_keep_process_peaks_separate(self):
         runs = [

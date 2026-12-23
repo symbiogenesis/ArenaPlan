@@ -10,8 +10,9 @@
 * Linux worker measurements now distinguish the peak of the worker
   executable from memory inherited from its launcher. The reports retain
   both counters alongside the separate child peak.
-* The [README benchmarks](README.md#benchmarks) compare arena sizes,
-  work counts, wall times and peak memory in fresh worker processes.
+* The [README benchmarks](README.md#benchmarks) compare capacity fits,
+  optimal layouts and median planning times. The [full scorecard](docs/benchmarks.md#scorecard)
+  also shows arena sizes, work counts, maximum times and peak memory.
   Both MiniMalloc modes now run on all 18 inputs. Offline replay with
   `--rerun` also checks ArenaPlan's search steps.
 * Automatic search now packs small groups with constant demand and
