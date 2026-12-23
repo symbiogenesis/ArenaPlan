@@ -11,7 +11,7 @@ without running Python or a solver.
 
 ## Benchmarks
 
-**18 layouts checked. 17 proven to use the fewest possible bytes.**
+**ArenaPlan reached the proven minimum on all 18 benchmark inputs.**
 ArenaPlan fit all 11 cases in
 [Google MiniMalloc's challenging suite](https://github.com/google/minimalloc/tree/9f5cf810fec4494df473c23cffd0567989e81b69/benchmarks/challenging)
 in 1 MiB each, using Python alone. The other seven traces cover a
@@ -19,7 +19,7 @@ pipeline, audio processing, an ExecuTorch graph and four inference models.
 
 | Planner | 7 traces at minimum | A–K fit in 1 MiB | A–K at minimum |
 | --- | ---: | ---: | ---: |
-| ArenaPlan | 7/7 | 11/11 | 10/11 |
+| ArenaPlan | 7/7 | 11/11 | 11/11 |
 | MiniMalloc minimize | 7/7 | 8/11 | 8/11 |
 | MiniMalloc fit | — | 11/11 | 8/11 |
 | TFLite Micro | 7/7 | 0/11 | 0/11 |
@@ -28,9 +28,11 @@ pipeline, audio processing, an ExecuTorch graph and four inference models.
 
 **Minimum** means a legal layout matches the bytes required simultaneously.
 The checker replays that argument for every planner. Taking the better of
-MiniMalloc's two runs per case gives 9 minima on A–K. On D, ArenaPlan
-used 963 KiB versus MiniMalloc's 1,024 KiB. On J, ArenaPlan used
-1,000 KiB against a 966 KiB lower bound. That 34 KiB gap remains open.
+MiniMalloc's two runs per case gives 9 minima on A–K. On D and J,
+ArenaPlan used 963 and 966 KiB respectively. MiniMalloc used 1,024 KiB
+on each. On J, 20 buffers need all 966 KiB at the same tick. The
+[checked layout](docs/benchmarks.md#minimalloc-challenging-suite) fits
+all 409 buffers in that space.
 
 These results cover fixed, single-pool traces used during development.
 ArenaPlan had 100,000 search steps on A–K. Each MiniMalloc mode had

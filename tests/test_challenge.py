@@ -25,6 +25,7 @@ class TestRetainedChallenge(unittest.TestCase):
         table = challenge.render(report)
         self.assertEqual(len(report["cases"]), 11)
         for case in report["cases"]:
+            self.assertEqual(case["runs"]["ArenaPlan"]["height"], case["peak_bytes"], case["csv"])
             for run in case["runs"].values():
                 self.assertEqual("optimality" in run, run["height"] == case["peak_bytes"])
         self.assertEqual(len(table.splitlines()), 13)

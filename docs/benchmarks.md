@@ -22,7 +22,7 @@ python -m benchmarks.compare table benchmarks/results.json
 The [scorecard](../benchmarks/scorecard.py) rechecks the original inputs,
 placements, heights and lower bounds. The Python checker proves optimality
 when legal offsets attain an independently computed lower bound. The same
-test applies to all planners. It needs no Cartesian enumeration on the 17
+test applies to all planners. It needs no Cartesian enumeration on the 18
 proven ArenaPlan cases. The [Rocq placement model](placement-proof.md)
 has a separate scope. Timings, tool identities and missing layouts are
 observations of one run. A fresh measurement can vary.
@@ -53,19 +53,27 @@ refusal from timeout. Work counts deterministic ArenaPlan search steps.
 | G | 308 | 1,024 | 1,024 | 1,024 | 1,024 | 190 |
 | H | 316 | 1,024 | 1,024 | 1,024 | 1,024 | 709 |
 | I | 374 | 1,024 | 1,024 | 1,024 | 1,024 | 170 |
-| J | 409 | 966 | 1,000 | 1,024 | — | 100,000 |
+| J | 409 | 966 | 966 | 1,024 | — | 93,725 |
 | K | 454 | 1,024 | 1,024 | 1,024 | 1,024 | 84 |
 
-On **J**, the only unresolved ArenaPlan case, the true minimum is
-between 966 and 1,000 KiB inclusive. The remaining 34 KiB may include
-avoidable gaps. Taking MiniMalloc's smaller result from either mode
-gives nine proven minima and two larger layouts (D and J).
+On **J**, [moving groups of blocks](search.md#automatic-interval-packing)
+reduced ArenaPlan's previous 1,000 KiB layout by 34 KiB. The proof
+identifies 20 buffers live at tick 1,010,688. Their sizes sum to 989,184
+bytes, exactly the highest occupied endpoint in the new layout. The
+checker verifies both the live set and the offsets against the original
+409 buffers. Taking MiniMalloc's smaller result from either mode gives
+nine proven minima and two larger layouts (D and J).
+
+J took 1,394.1 ms. Its 93,725 steps comprised one greedy attempt, two
+512-step packing passes, 27,225 steps moving individual blocks and
+65,475 steps building and repairing a second order. The other ten cases
+reached their minima within 709 steps each.
 
 ArenaPlan ran `solve(auto=True)` with a 100,000-step budget and no
 native candidates. MiniMalloc ran once for feasibility and once for
 capacity minimization, each with its own five-second limit. Median
-wall time over the eleven public solve calls was 35.7 ms for ArenaPlan,
-1,633.3 ms for MiniMalloc fit and 2,331.5 ms for MiniMalloc minimize,
+wall time over the eleven public solve calls was 41.5 ms for ArenaPlan,
+1,725.3 ms for MiniMalloc fit and 2,527.8 ms for MiniMalloc minimize,
 including its three non-results. These calls ran sequentially in the
 same Python 3.15.3 process on the ARM64 host described below. The clock
 excludes input translation, separate validation and certification.

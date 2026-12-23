@@ -9,7 +9,9 @@ from benchmarks import compare, scorecard
 
 class TestScorecard(unittest.TestCase):
     def test_readme_matches_replayed_and_recomputed_scorecard(self):
-        self.assertIn(scorecard.render(rerun=True), (compare.ROOT / "README.md").read_text(encoding="utf-8"))
+        table = scorecard.render(rerun=True)
+        self.assertIn("| ArenaPlan | 7/7 | 11/11 | 11/11 |", table)
+        self.assertIn(table, (compare.ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_rerun_checks_extents_and_only_requires_claimed_optima(self):
         # Concurrent one-byte objects aligned to four leave an unavoidable hole.

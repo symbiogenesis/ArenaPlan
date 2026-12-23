@@ -8,9 +8,10 @@ and check every proposed layout against the original byte-level instance.
 """
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from math import gcd
+from random import Random
 
 from .core import Instance, Placement
 
@@ -173,6 +174,89 @@ def _pack(blocks: list[_Block], capacity: int, budget: int,
     return offsets, work
 
 
+def _ranks(blocks: list[_Block], order: list[int], i: int, below: list[int],
+           above: list[int], limit: int | None = None) -> Iterator[tuple[int, int, int]]:
+    """Yield insertion position, lowest base and path length through i.
+
+    Only a change in the set of overlapping predecessors matters. At each
+    cut, the longest paths below and above bound the available gap.
+    """
+    b = blocks[i]
+    neighbors = [(p, j) for p, j in enumerate(order)
+                 if b.start < blocks[j].end and blocks[j].start < b.end]
+    suffix = [0]
+    for _, j in reversed(neighbors):
+        suffix.append(max(suffix[-1], above[j]))
+    base = 0
+    for p, j in [*neighbors, (len(order), i)]:
+        top = suffix.pop()
+        if limit is None or base + b.size <= limit - top:
+            yield p, base, base + b.size + top
+        base = max(base, below[j])
+
+
+def _rebuild(blocks: list[_Block], target: int, budget: int,
+             sweep: Callable[[Iterable[int]], list[int]]) -> tuple[list[int] | None, int]:
+    """Move groups of critical blocks when no single move suffices."""
+    # A local stream makes the walk repeatable and independent of callers.
+    draw = Random(0).random  # noqa: S311 - deterministic search tie breaks
+    work = 0
+
+    def insert(order: list[int], i: int, limit: int | None) -> bool:
+        nonlocal work
+        if work >= budget:
+            return False
+        below, above = sweep(order), sweep(reversed(order))
+        # Both keys preserve every overlapping pair. Centering the paths
+        # during repair exposes different gaps between unrelated blocks.
+        if limit is None:
+            order.sort(key=lambda j: -above[j])
+        else:
+            order.sort(key=lambda j: below[j] - above[j])
+        choice = None
+        for pos, base, path in _ranks(blocks, order, i, below, above, limit):
+            if work >= budget:
+                return False
+            work += 1
+            key = path, base if limit is None else draw(), pos
+            if choice is None or key < choice:
+                choice = key
+        if choice is None:
+            work += 1  # No gap survived the height limit.
+            return False
+        order.insert(choice[2], i)
+        return True
+
+    # Weight size more strongly than duration. Using the fourth power
+    # avoids taking a fractional power of the duration to rank blocks.
+    order: list[int] = []
+    weights = [b.size ** 4 * (b.end - b.start) for b in blocks]
+    for i in sorted(range(len(blocks)), key=weights.__getitem__, reverse=True):
+        if not insert(order, i, None):
+            return None, work
+    best = below = sweep(order)
+    while work < budget and max(best) > target:
+        height = max(below)
+        above = sweep(reversed(order))
+        critical = [i for i in order if below[i] + above[i] - blocks[i].size == height]
+        critical.sort(key=lambda _: draw())
+        moved = critical[:2 + int(7 * draw())]  # Request a group of 2 to 8.
+        removed = set(moved)
+        trial = [i for i in order if i not in removed]
+        # Allow a small temporary increase to escape a local minimum.
+        # Only the best complete layout can leave this search.
+        limit = max(best) + target // 128
+        for i in sorted(moved, key=lambda i: -blocks[i].size):
+            if not insert(trial, i, limit):
+                break
+        else:
+            order = trial
+            below = sweep(order)
+            if max(below) < max(best):
+                best = below
+    return best, work
+
+
 def _repair(blocks: list[_Block], target: int, budget: int) -> tuple[dict[str, int] | None, int]:
     """Reinsert bottleneck blocks in a bottom-to-top placement order.
 
@@ -206,13 +290,16 @@ def _repair(blocks: list[_Block], target: int, budget: int) -> tuple[dict[str, i
         order.append(i)
     work = n
     best = sweep(order)
+    # Bound the first phase independently of the caller's budget. A larger
+    # budget can then extend the same search with group moves.
+    single_budget = min(budget, max(_PASS_BUDGET, n * n))
     last_move = [-8] * n
     for step in range(32):
         below = sweep(order) if step else best
         height = max(below)
         if height < max(best):
             best = below
-        if height <= target or work >= budget:
+        if height <= target or work >= single_budget:
             break
         above = sweep(reversed(order))
         # This preserves the order of every conflicting pair. Put the
@@ -225,32 +312,21 @@ def _repair(blocks: list[_Block], target: int, budget: int) -> tuple[dict[str, i
             if below[i] + above[i] - b.size != height or step - last_move[i] < 7:
                 continue
             rest = order[:pos] + order[pos + 1:]
-            neighbors = [(p, j) for p, j in enumerate(rest)
-                         if b.start < blocks[j].end and blocks[j].start < b.end]
-            if not neighbors:
-                continue
-            # Removing i changes both path lengths. For each reinsertion
-            # rank only the maximum below and above over neighbors matter.
+            # Removing i changes both path lengths.
             left = sweep(rest)
             right = sweep(reversed(rest))
             unchanged = max(left)
-            suffix = [0]
-            for _, j in reversed(neighbors):
-                suffix.append(max(suffix[-1], right[j]))
-            prefix = 0
             previous = -1
-            for p, j in [*neighbors, (n - 1, i)]:
-                path = prefix + b.size + suffix.pop()
+            for p, _, path in _ranks(blocks, rest, i, left, right):
                 if not previous < pos <= p:
                     work += 1
                     key = (max(unchanged, path), path, last_move[i], -abs(p - pos), i, p, pos)
                     if move is None or key < move:
                         move = key
-                    if work >= budget:
+                    if work >= single_budget:
                         break
-                prefix = max(prefix, left[j])
                 previous = p
-            if work >= budget:
+            if work >= single_budget:
                 break
         if move is None:
             break
@@ -260,6 +336,13 @@ def _repair(blocks: list[_Block], target: int, budget: int) -> tuple[dict[str, i
     final = sweep(order)
     if max(final) < max(best):
         best = final
+    # The new order needs at most one initial rank per block and per
+    # conflicting pair. Leave any unused work to exact search.
+    if max(best) > target and budget - work >= n * (n + 1) // 2:
+        rebuilt, used = _rebuild(blocks, target, min(budget - work, 4 * n * n), sweep)
+        work += used
+        if rebuilt is not None and max(rebuilt) < max(best):
+            best = rebuilt
     return {name: best[i] - b.size + displacement for i, b in enumerate(blocks)
             for name, displacement in b.members}, work
 

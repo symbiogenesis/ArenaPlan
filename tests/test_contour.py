@@ -107,6 +107,25 @@ class ContourTests(unittest.TestCase):
         self.assertIsNone(tight.placement)
         self.assertFalse(tight.complete)
 
+    def test_group_moves_escape_a_single_move_plateau(self):
+        intervals = [(0, 1, 5), (0, 3, 8), (1, 2, 15), (1, 3, 6), (1, 5, 8),
+                     (2, 3, 2), (2, 4, 9), (2, 6, 3), (3, 6, 16), (4, 5, 6),
+                     (4, 6, 5), (5, 6, 5), (5, 6, 9)]
+        for unit in (1, 3, 1 << 35):
+            instance = _trace(intervals, unit)
+            target = instance.pools[0].capacity
+            roomy = replace(instance, pools=(replace(instance.pools[0], capacity=39 * unit),))
+            blocks = [_contour._Block(start, end, size * unit, ((str(i), 0),))
+                      for i, (start, end, size) in enumerate(intervals)]
+            # A cutoff during a group move must retain a complete order.
+            for budget, expected in ((512, 39), (650, 39), (1000, 38)):
+                with self.subTest(unit=unit, budget=budget):
+                    offsets, work = _contour._repair(blocks, target, budget)
+                    self.assertLessEqual(work, budget)
+                    self.assertEqual((offsets, work), _contour._repair(blocks, target, budget))
+                    rows = [{"id": b.id, "pool": "p", "offset": offsets[b.id]} for b in instance.buffers]
+                    self.assertEqual(pool_heights(roomy, rows), {"p": expected * unit})
+
     def test_cost_stop_is_optional_and_does_not_claim_exhaustion(self):
         instance = _trace([(0, 2, 2), (1, 3, 3)])
         limits = {"p": 5}

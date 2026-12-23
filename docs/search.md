@@ -53,17 +53,30 @@ alignments. It works in bytes.
    forces the later block above the earlier one. Sweep in both directions
    to find blocks on a longest path of these constraints. Try moving
    those blocks to different ranks. Keep the best complete order across
-   up to 32 moves, avoiding immediate reversals.
-4. Expand to the original buffer IDs and check the placement and limits.
+   up to 32 moves, avoiding immediate reversals. For `n` blocks, spend
+   at most `max(512, n²)` steps on this order.
+4. If there is room in the budget to build another order, insert blocks
+   by decreasing `size⁴ × duration`, favoring large, long-lived buffers.
+   At each insertion, the longest paths below and above the block give
+   the height needed at each rank. Choose the shortest such path. Then
+   remove up to eight blocks on longest paths at a time and reinsert
+   them largest first. A local generator with a fixed seed varies the
+   groups and breaks ties reproducibly. A trial can exceed the best
+   height by at most `floor(target / 128)` bytes to escape a local
+   minimum. Discard partial trials and retain the best complete layout.
+   This phase uses at most `4n²` steps.
+5. Expand to the original buffer IDs and check the placement and limits.
    A failed or incomplete attempt proves nothing. Branch and bound can
    continue with any remaining budget.
 
-Both searches on compressed blocks are limited to 256 blocks. Each
-tried placement, initial repair placement and alternative insertion rank
-costs one search step. `contour_work` counts those steps within the final
-search attempt. When the search bound is attained, automatic mode can
-skip resolving further ties. Exact search without `--auto` retains full
-tie resolution subject to its budget.
+All passes share the caller's budget and accept up to 256 compressed
+blocks. Each attempted contour placement, initial greedy repair placement
+and candidate insertion rank costs one step. During group repair the
+gap scan excludes ranks that cannot fit under the trial height limit.
+An insertion with no surviving rank costs one step. `contour_work` counts
+these steps within the final search attempt. Automatic mode can stop
+at the lower bound without resolving further ties. Exact search without
+`--auto` retains full tie resolution subject to its budget.
 
 ## Branch and bound
 
