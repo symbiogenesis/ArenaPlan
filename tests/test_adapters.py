@@ -323,7 +323,7 @@ class TestAdapters(unittest.TestCase):
 
     def test_exec_configured_device_lists_preserve_greedy_order(self) -> None:
         first, second = Spec(16, [0, 1]), Spec(16, [0, 2])
-        graph = Module(Graph([first, second]))
+        graph = Module(Graph([first, second, first]))
         callback = adapter.ExecuTorchAlgorithm(Upstream())
         with patch.object(callback.upstream, "greedy", wraps=callback.upstream.greedy) as greedy:
             result = callback(16, [second, first], graph, None)
@@ -331,7 +331,22 @@ class TestAdapters(unittest.TestCase):
             self.assertEqual([s.lifetime for s in greedy.call_args.args[1]], [[0, 2], [0, 1]])
             with self.assertRaisesRegex(adapter.UnsupportedAdapterError, "duplicate spec"):
                 callback(16, [first, first], graph, None)
+            with self.assertRaisesRegex(adapter.UnsupportedAdapterError, "absent from the graph"):
+                callback(16, [first, Spec(16, [0, 1])], graph, None)
             greedy.assert_called_once()
+
+    def test_exec_rechecks_padded_sizes_on_fallback(self) -> None:
+        spec = Spec(16, [0, 1])
+        graph = Module(Graph([spec]))
+        callback = adapter.ExecuTorchAlgorithm(Upstream(), work_budget=1)
+        with patch.object(adapter, "_ordinary_heights", side_effect=[{"1": 20}, {"1": 16}]):
+            result = callback(16, [spec], graph, None, 4)
+        self.assertEqual(result.bufsizes, [0, 20])
+        objective = cast(dict[str, object], callback.last_evidence["ordinary_objective"])
+        self.assertEqual(objective["rejected_candidate_pool_sizes"], [0, 24])
+        with patch.object(adapter, "_ordinary_heights", return_value={"1": 20}):
+            with self.assertRaisesRegex(adapter.UnsupportedAdapterError, "padding worsened"):
+                callback(16, [spec], graph, None, 4)
 
     def test_aliases_and_unsupported_views(self) -> None:
         root = Spec(32, [0, 2], mem_id=2)

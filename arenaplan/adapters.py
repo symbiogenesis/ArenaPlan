@@ -405,15 +405,16 @@ explicitly. The unmodified greedy generator operates on a private graph copy.
         _integer(extra_padding, "extra_padding")
         # The pinned suite passes ordered per-device lists at runtime, despite
         # its set annotation. Preserve input order for greedy's equal-size ties.
-        members = set(specs)
-        if len(members) != len(specs):
+        remaining = set(specs)
+        if len(remaining) != len(specs):
             raise UnsupportedAdapterError("duplicate spec identity in device partition")
         ordered: list[TensorSpec] = []
         for node in graph_module.graph.nodes:
             for spec in self.upstream.get_node_tensor_specs(node):
-                if spec in members and spec not in ordered:
+                if spec in remaining:
+                    remaining.remove(spec)
                     ordered.append(spec)
-        if set(ordered) != members:
+        if remaining:
             raise UnsupportedAdapterError("spec identity is absent from the graph's stable node order")
         # Copy these together: shared references between graph, specs, and aliases
         # must remain shared in the generator's isolated snapshot.
@@ -441,7 +442,7 @@ explicitly. The unmodified greedy generator operates on a private graph copy.
         cloned = dict(zip(ordered, baseline_order, strict=True))
         partition = [cloned[s] for s in specs] if isinstance(specs, list) else baseline_order
         baseline = self.upstream.greedy(alignment, partition, clone_graph, clone_signature, extra_padding)
-        if set(baseline.spec_dict) != set(baseline_order):
+        if baseline.spec_dict.keys() != set(baseline_order):
             raise UnsupportedAdapterError("baseline changed the policy-filtered spec set")
         allocations = {model_spec: baseline.spec_dict[baseline_spec]
                        for model_spec, baseline_spec in
@@ -503,28 +504,24 @@ explicitly. The unmodified greedy generator operates on a private graph copy.
                                    "assumptions": ["Caller tensor bounds and lifetimes are sound.",
                                                    "The suite already applied input/output policy.",
                                                    f"ExecuTorch interface {EXECUTORCH_COMMIT}."]})
-        result = plan(instance, layout, work_budget=self.work_budget)
-        placement = result["placement"]
-        if placement is None:
-            raise UnsupportedAdapterError("baseline failed independent placement validation")
-        heights = _ordinary_heights(instance, placement)
-        output_sizes = [0] + [heights[str(index)] +
-                              (extra_padding if index in active_pools else 0)
-                              for index in range(1, len(pool_sizes))]
+        # Retry only the retained baseline if padded endpoints grew in any pool.
         rejected_sizes = None
-        if any(new > old for new, old in zip(output_sizes, pool_sizes, strict=True)):
-            rejected_sizes = output_sizes
-            result = plan(instance, layout)
+        for budget in (self.work_budget, 0):
+            result = plan(instance, layout, work_budget=budget)
             placement = result["placement"]
             if placement is None:
+                if rejected_sizes is None:
+                    raise UnsupportedAdapterError("baseline failed independent placement validation")
                 raise UnsupportedAdapterError("retained baseline failed revalidation")
             heights = _ordinary_heights(instance, placement)
-        offsets = {entry["id"]: entry["offset"] for entry in placement}
-        output_sizes = [0] + [heights[str(index)] +
-                              (extra_padding if index in active_pools else 0)
-                              for index in range(1, len(pool_sizes))]
-        if any(new > old for new, old in zip(output_sizes, pool_sizes, strict=True)):
+            output_sizes = [0] + [heights[str(index)] + (extra_padding if index in active_pools else 0)
+                                  for index in range(1, len(pool_sizes))]
+            if all(new <= old for new, old in zip(output_sizes, pool_sizes, strict=True)):
+                break
+            rejected_sizes = output_sizes
+        else:
             raise UnsupportedAdapterError("adapter padding worsened an input pool")
+        offsets = {entry["id"]: entry["offset"] for entry in placement}
         self.last_evidence = dict(result["evidence"])
         self.last_evidence["adapter"] = f"executorch@{EXECUTORCH_COMMIT}"
         self.last_evidence["ordinary_objective"] = {
