@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+  <title>ArenaPlan · Layout comparison</title>
+  <style>/* VIEWER_CSS */</style>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <strong class="brand"><svg viewBox="0 0 30 30" aria-hidden="true">
+      <path d="M1 2h16v7H1zM1 11h28v7H1zM13 20h16v7H13z" fill="currentColor"/>
+    </svg>ArenaPlan</strong>
+    <span>Layout comparison</span>
+    <label id="demo" hidden><input id="delay" type="checkbox"> Keep decode live one more tick</label>
+  </div>
+</header>
+<main class="wrap">
+  <noscript>This viewer needs JavaScript to draw the embedded layouts.</noscript>
+  <div id="summary">
+    <div>
+      <h1 id="name"></h1>
+      <p id="counts"></p>
+    </div>
+    <div class="totals">
+      <div><h3>Baseline</h3><strong id="baseline"></strong></div>
+      <span aria-hidden="true">→</span>
+      <div><h3>Selected</h3><strong id="selected"></strong></div>
+      <span id="change"></span>
+    </div>
+  </div>
+  <section id="checks" role="status"></section>
+  <div class="workspace">
+    <div>
+      <section class="controls">
+        <div id="time">
+          <label for="scrub" id="tick"></label>
+          <input id="scrub" type="range" min="0" step="1" aria-label="Inspect lifetime boundaries">
+          <span id="live"></span>
+        </div>
+        <label><input type="checkbox" id="capacity"> Show full capacity</label>
+      </section>
+      <div id="pools"></div>
+      <div id="legend">
+        <span><i></i> Unused</span><span><i class="reserved"></i> Reserved</span>
+        <span><i class="padding"></i> Alignment gap</span><span><i class="overlap"></i> Overlap</span>
+      </div>
+    </div>
+    <aside>
+      <section class="list card">
+        <h2>Buffers</h2>
+        <input id="filter" type="search" placeholder="Find a buffer" aria-label="Filter by buffer ID">
+        <div id="buffers"></div>
+      </section>
+      <section class="card" id="detail" aria-live="polite"></section>
+    </aside>
+  </div>
+  <details id="assumptions">
+    <summary>Input assumptions</summary>
+    <ul></ul>
+  </details>
+  <footer>Time and byte ranges exclude the right endpoint. Checks apply to the supplied constraints only.</footer>
+</main>
+<script type="application/json" id="data"><!-- SCENARIOS --></script>
+<script>/* VIEWER_JS */</script>
+</body>
+</html>
