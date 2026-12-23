@@ -1,0 +1,91 @@
+# Contributing to ArenaPlan
+
+## Start with an offline checkout
+
+Use Python 3.12 or newer. The library, command line and unit tests run
+from the repository root using the standard library alone.
+
+```sh
+python -m arenaplan demo
+python -m unittest discover -v
+```
+
+Run a focused test while developing, such as
+`python -m unittest -v tests.test_core`. Leave one full run for the
+integrated change. The Linux process-limit test reports a skip when
+`prlimit` is unavailable. Install `jsonschema==4.26.0` for optional
+Draft 2020-12 checks. Network downloads and framework builds are
+separate from the offline suite.
+
+For an installed command, create a virtual environment with
+`python -m venv .venv`, activate it and run `python -m pip install .`.
+This may download the build backend specified in [pyproject.toml](pyproject.toml).
+
+## Include evidence with a change
+
+* **Planning and replay**. Supply a small reproducer, the expected placement
+  or finding and a regression test. Separate the baseline, componentwise
+  limits and objective. Compare pruning with independent finite replay.
+  Exercise deterministic work limits, timeout or failure and preservation
+  of a checked incumbent. Include a malformed claim when changing a format.
+* **Adapters**. Record the reviewed upstream revision, license, input
+  assumptions and exact conversion of endpoints, alignment and reservations.
+  Test an unsupported shape and a corrupt proposal with offline fixtures.
+  When an integration is available, include the tool identity, command,
+  original layout, checked result and runtime output comparison. Label
+  fixture, interface and actual execution results separately.
+* **Measurements**. Keep reproducible inputs or extraction steps, hardware,
+  tool versions, limits, timing boundaries and raw results. Repeat stochastic
+  runs. Report unknown gaps and refusals.
+* **Proofs**. State the theorem, assumptions and trusted translations.
+  Include a counterexample to a stronger interpretation. Regenerate inputs
+  and replay the affected models. Keep generated proof objects in `build/`.
+
+Keep [the source inventory](arenaplan/cli.py) current when adding packaged
+files. Update [the changelog](CHANGELOG.md) for user-visible changes and
+link completed [plan items](PLAN.md) to their evidence. Keep new code, data
+and proofs under Apache-2.0 and documentation under CC BY 4.0. Preserve
+third-party notices and describe any imported material in [NOTICE](NOTICE).
+
+## Optional integrations
+
+| Check | Requirements and instructions |
+| --- | --- |
+| Rocq | Follow the [resource](docs/contracts.md#rocq-models), [placement](docs/placement-proof.md) and [query](docs/query-proof.md) replays with Rocq 9.3.0 and Stdlib 9.2.0. Use a clean build directory. |
+| TFLite Micro | `python -m arenaplan demo-tflm --json` requires C++17 and HTTPS access to the [pinned headers](arenaplan/native/interfaces.json). For inference, follow the [Linux model build](docs/models.md). |
+| idealloc | Build the [pinned bridge](docs/adapters.md#idealloc) with Rust and Cargo. Pass the reviewed executable digest to the adapter. |
+| MiniMalloc and ExecuTorch | Follow the [MiniMalloc build](docs/minimalloc.md). For ExecuTorch, run `python -m benchmarks.executorch_run` on Linux ARM64 with Python 3.14.4, ExecuTorch 1.5.1 and PyTorch 2.14.0 CPU. See [interface pins and supported subsets](docs/adapters.md). |
+| LRAT | Follow the [certificate guide](docs/certificates.md) with Linux `prlimit`, CaDiCaL and a compatible `lrat_isa` checker. Keep the proof, query and receipt together. |
+
+The validation workflow builds the distributions once. Its Linux, Windows
+and macOS jobs run the offline suite and exercise those same distributions
+on each Python version listed in the package classifiers. Add a classifier
+when adding a supported minor. The native integration and Rocq jobs
+show as skipped on ordinary pushes and pull requests. Run **Validate
+ArenaPlan** manually to include them, or use a version tag. These jobs
+need network access. A failed tool installation or failed replay fails
+the enabled job.
+
+## Check a release
+
+With uv 0.14.0 on PATH, run the following in a clean checkout.
+
+```sh
+python scripts/check_release.py --build --offline
+```
+
+The [release check](scripts/check_release.py) inspects both `dist/` archives
+against this checkout, including licenses, notices, native sources and
+proofs. It prints their SHA-256 hashes, then installs each archive into
+its own temporary environment. From outside the checkout it exercises
+the console command, the 28 to 16 MiB demo and the 9 to 7 byte pipeline,
+then replays the saved optimum with `python -m arenaplan`.
+
+Before tagging, match the project version and changelog. A `vX.Y.Z` tag
+triggers a fresh build and checks its version. Review the complete run,
+including optional jobs, and retain the `distributions` artifact and hashes.
+The workflow has read-only repository access and never uploads to PyPI.
+After release approval, publish only those reviewed files and record the
+tag, hashes, run and package links. From that tag run
+`python scripts/check_release.py --published` to install the exact version
+from PyPI without a local cache and repeat the installed examples.

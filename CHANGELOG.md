@@ -1,0 +1,21 @@
+# ArenaPlan changelog
+
+## 0.1.0 (unreleased)
+
+* The standalone library and CLI check pool-relative layouts, preserve
+  a supplied baseline and replay placement and optimization claims.
+* [Planning](docs/planning.md) supports aligned-gap placement, bounded
+  branch-and-bound, automatic candidate selection and explicit search
+  limits. Versioned claims distinguish per-pool baseline protection from
+  searches that can exchange space between pools.
+* The [optional adapters](docs/adapters.md) cover MiniMalloc, ExecuTorch,
+  TFLite Micro and idealloc. The [LRAT backend](docs/certificates.md)
+  accepts separately built native tools.
+* The [resource model](docs/contracts.md) now uses binary arithmetic.
+  Regenerate previously emitted unary Rocq examples from the original
+  resource input. The default CLI example uses full MiB counts.
+* Rocq can replay [individual placement decisions](docs/placement-proof.md)
+  and [small concrete SAT queries](docs/query-proof.md).
+* The source archive includes an optional interactive layout viewer.
+* [Release checks](CONTRIBUTING.md#check-a-release) inspect the source
+  archive and wheel and replay examples from clean installations.

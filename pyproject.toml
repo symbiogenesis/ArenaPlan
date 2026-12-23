@@ -9,6 +9,12 @@ version = "0.1.0"
 description = "Static memory planning with checked placements, per-pool bounds and replayable evidence"
 readme = "README.md"
 requires-python = ">=3.12"
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
 license = "Apache-2.0 AND CC-BY-4.0"
 license-files = ["LICENSE.md", "LICENSE-docs.md", "NOTICE"]
 dependencies = []
@@ -23,7 +29,12 @@ Issues = "https://github.com/symbiogenesis/ArenaPlan/issues"
 
 [tool.uv.build-backend]
 module-root = ""
-source-include = ["docs/**", "examples/**", "tests/**"]
+source-include = [
+    "CHANGELOG.md", "CONTRIBUTING.md", "PLAN.md",
+    "benchmarks/**", "docs/**", "examples/**", "schemas/**",
+    "scripts/**", "tests/**", "viewer/**",
+]
+source-exclude = ["**/*.vo", "**/*.vos", "**/*.vok", "**/*.glob", "**/.*.aux", "**/.lia.cache"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "A002", "N802", "S310", "S311", "RUF100"]
