@@ -18,6 +18,10 @@ from .core import Instance, Placement
 _MAX_BUFFERS = 512
 _MAX_BLOCKS = 256
 _PASS_BUDGET = 512
+_FULL_BUFFERS = 2048
+_FULL_BLOCKS = 320
+_FULL_BUDGET = 4096
+_GROUP_LIMIT = 16
 
 
 @dataclass(frozen=True)
@@ -81,6 +85,89 @@ def _compress(blocks: list[_Block], aggressive: bool) -> list[_Block]:
         if len(blocks) == len(merged):
             return sorted(merged, key=_key)
         blocks = merged
+
+
+def _full(blocks: list[_Block], target: int) -> bool:
+    """True when every maximal live set needs exactly the target height."""
+    change = [0] * (max(b.end for b in blocks) + 1)
+    for b in blocks:
+        change[b.start] += b.size
+        change[b.end] -= b.size
+    return change[0] == target and not any(change[1:-1])
+
+
+def _group(tick: int, blocks: list[_Block], incident: dict[int, list[int]]) -> frozenset[int]:
+    """Find a small group connected to the rest only at its two endpoints.
+
+    Treat each block as an edge between its start and end. Include every
+    edge incident on an interior vertex reached from tick. If a new edge
+    extends the span, its former endpoint becomes another interior vertex.
+    """
+    left = right = tick
+    pending = [tick]
+    found: set[int] = set()
+    while pending:
+        t = pending.pop()
+        for i in incident[t]:
+            if i in found:
+                continue
+            found.add(i)
+            if len(found) > _GROUP_LIMIT:
+                return frozenset()
+            b = blocks[i]
+            other = b.end if b.start == t else b.start
+            if other < left:
+                pending.append(left)
+                left = other
+            elif other > right:
+                pending.append(right)
+                right = other
+            elif left < other < right:
+                pending.append(other)
+    return frozenset(found)
+
+
+def _fold_full(blocks: list[_Block], budget: int) -> tuple[list[_Block], int]:
+    """Pack small constant-demand subproblems and retain their offsets.
+
+    At every interior tick the total arriving and departing sizes agree.
+    A group includes either all or none of those edges, so its own demand
+    is constant throughout its span. A successful local packing at that
+    height can move as one block. This restriction can exclude other fits.
+    """
+    work = 0
+    # Bound repeated scans even when a long chain contracts very slowly.
+    for _ in range(16):
+        incident: dict[int, list[int]] = {}
+        for i, b in enumerate(blocks):
+            incident.setdefault(b.start, []).append(i)
+            incident.setdefault(b.end, []).append(i)
+        used: set[int] = set()
+        tried: set[frozenset[int]] = set()
+        folded: list[_Block] = []
+        for t in sorted(incident)[1:-1]:
+            if work >= budget:
+                break
+            ids = _group(t, blocks, incident)
+            if not ids or ids in tried or not ids.isdisjoint(used) or len(ids) > budget - work:
+                continue
+            tried.add(ids)
+            part = sorted((blocks[i] for i in sorted(ids)), key=_key)
+            start, end = part[0].start, max(b.end for b in part)
+            height = sum(b.size for b in part if b.start == start)
+            offsets, cost = _pack(_maximal(part), height, min(64, budget - work), False)
+            work += cost
+            if offsets is not None:
+                folded.append(_Block(start, end, height, tuple(offsets.items())))
+                used.update(ids)
+        if not folded:
+            break
+        # Adjacent equal-height groups can reuse the same address.
+        # Collapse those chains before spending work on another round.
+        blocks = _merge([b for i, b in enumerate(blocks) if i not in used] + folded)
+        if len(blocks) == 1 or work >= budget:
+            break
+    return blocks, work
 
 
 def _pack(blocks: list[_Block], capacity: int, budget: int,
@@ -350,7 +437,7 @@ def _repair(blocks: list[_Block], target: int, budget: int) -> tuple[dict[str, i
 def propose(instance: Instance, target: int, budget: int) -> tuple[Placement | None, int]:
     """Try bounded orders, then local repair. All arithmetic stays in bytes."""
     if (not budget or len(instance.pools) != 1 or instance.pools[0].reserved or instance.conflicts
-            or not 1 <= len(instance.buffers) <= _MAX_BUFFERS):
+            or not 1 <= len(instance.buffers) <= _FULL_BUFFERS):
         return None, 0
     # Bases and displacements are sums of whole block sizes. A common
     # divisor satisfying every alignment makes these sums legal in bytes.
@@ -361,25 +448,42 @@ def propose(instance: Instance, target: int, budget: int) -> tuple[Placement | N
                 or not b.size or unit % b.alignment):
             return None, 0
         blocks.append(_Block(*b.intervals[0], b.size, ((b.id, 0),)))
+
+    def rows(offsets: dict[str, int]) -> Placement:
+        return [{"id": b.id, "pool": instance.pools[0].id, "offset": offsets[b.id]}
+                for b in instance.buffers]
+
+    maximal = _maximal(blocks)
+    full = _full(maximal, target)
+    if not full and len(blocks) > _MAX_BUFFERS:
+        return None, 0
+    # Spend more on exact-height packing only when no maximal live set
+    # can tolerate a hole. Preserve the repair budget on uneven loads.
+    max_blocks = _FULL_BLOCKS if full else _MAX_BLOCKS
+    pass_budget = _FULL_BUDGET if full else _PASS_BUDGET
     work = 0
+    first = blocks
+    if full and _GROUP_LIMIT < len(blocks) <= budget:
+        folded, work = _fold_full(maximal, min(budget, _FULL_BUDGET))
+        if len(folded) < len(blocks):
+            first = folded
     for aggressive in (False, True):
         if work >= budget:
             break
-        compressed = _compress(blocks, aggressive)
+        # Restart from the original blocks on the second attempt.
+        compressed = _compress(blocks if aggressive else first, aggressive)
         # Bound recursive depth and live-set storage independently of the
         # work budget. Each root-to-leaf path shortens the remaining list.
-        if len(compressed) > min(_MAX_BLOCKS, budget - work):
+        if len(compressed) > min(max_blocks, budget - work):
             continue
-        offsets, used = _pack(compressed, target, min(_PASS_BUDGET, budget - work), aggressive)
+        offsets, used = _pack(compressed, target, min(pass_budget, budget - work), aggressive)
         work += used
         if offsets is not None:
-            return [{"id": b.id, "pool": instance.pools[0].id, "offset": offsets[b.id]}
-                    for b in instance.buffers], work
-    if work < budget:
+            return rows(offsets), work
+    if work < budget and len(blocks) <= _MAX_BUFFERS:
         offsets, used = _repair(_compress(blocks, False), target, budget - work)
         work += used
         if offsets is not None and all(offsets[b.id] + b.size <= instance.pools[0].capacity
                                        for b in instance.buffers):
-            return [{"id": b.id, "pool": instance.pools[0].id, "offset": offsets[b.id]}
-                    for b in instance.buffers], work
+            return rows(offsets), work
     return None, work

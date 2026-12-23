@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* Automatic search now packs small groups with constant demand and
+  expands the packing budget when every maximal live set fills the
+  target.
 * [Automatic search](docs/search.md) can pack compressed interval blocks,
   repair bottlenecks and stop when the byte bound is met. Mixed alignments
   inform exact branching. A time sweep accelerates placement checks.

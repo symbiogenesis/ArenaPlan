@@ -35,9 +35,27 @@ first at zero leaves no aligned gap. Backtracking finds offsets 2 and 0.
 
 When the cheapest checked candidate still exceeds the search lower bound
 or there is no fit yet, `--auto` can try [contour packing](../arenaplan/_contour.py).
-It accepts one unreserved pool, up to 512 positive single-interval buffers,
-no fixed offsets, aliases or extra edges, and sizes divisible by all
-alignments. It works in bytes.
+It accepts one unreserved pool, positive single-interval buffers, no fixed
+offsets, aliases or extra edges, and sizes divisible by all alignments.
+It works in bytes. The limits depend on whether every maximal live set
+needs exactly the target height.
+
+| Demand | Input buffers | Compressed blocks | Placements per packing pass |
+| --- | ---: | ---: | ---: |
+| Uneven | 512 | 256 | 512 |
+| Full at every maximal live set | 2,048 | 320 | 4,096 |
+
+With full demand, every unused byte at a maximal live set would prevent a
+fit at the target. Treat a block as an edge between its start and end.
+Groups connected to the rest only at their two endpoints have constant
+demand inside that span. Try packing each such group at its own height,
+then carry a successful group as one movable block with saved offsets.
+The first pass can use these blocks. The second restarts from the original
+buffers because keeping a group together can exclude a solution.
+
+Grouping runs above 16 inputs when at least one step per input remains.
+It uses up to 16 rounds, 16 blocks per group, 64 placement attempts per
+group and 4,096 attempts overall, subject to the remaining budget.
 
 1. Compress time to maximal live sets. A pair that coexists belongs to
    some maximal live set, so it still coexists after compression. Stack
@@ -47,7 +65,7 @@ alignments. It works in bytes.
 2. Try to pack at the byte lower bound. At each tick, the next block
    must start above the highest occupied byte and leave enough room for
    all other unplaced live blocks. Split at a time boundary if no
-   remaining block crosses it. Try up to 512 block placements per pass.
+   remaining block crosses it.
 3. If neither pass succeeds, start a new order by selecting blocks at
    their lowest available addresses. An overlapping pair in this order
    forces the later block above the earlier one. Sweep in both directions
@@ -69,8 +87,9 @@ alignments. It works in bytes.
    A failed or incomplete attempt proves nothing. Branch and bound can
    continue with any remaining budget.
 
-All passes share the caller's budget and accept up to 256 compressed
-blocks. Each attempted contour placement, initial greedy repair placement
+All passes share the caller's budget. The repairs in steps 3 and 4 retain
+the 512-input and 256-block limits. Each attempted contour placement,
+including those inside a group, initial greedy repair placement
 and candidate insertion rank costs one step. During group repair the
 gap scan excludes ranks that cannot fit under the trial height limit.
 An insertion with no surviving rank costs one step. `contour_work` counts
