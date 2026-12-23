@@ -10,7 +10,6 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 import arenaplan as ap
-from arenaplan import adapters
 from benchmarks import challenge, compare
 
 TRIALS = {"TFLite Micro": 1, "ExecuTorch": 1, "idealloc": 3}
@@ -49,10 +48,9 @@ def _trial(instance: ap.Instance, method: str, options: dict) -> dict:
     status, height = _audit(instance, rows)
     if result["heights"] != {"arena": height}:
         raise ValueError("worker height mismatch")
-    offsets = {row["id"]: row["offset"] for row in rows}
     info = {k: result[k] for k in ("python", "planning_ns", "torch", "executorch", "greedy_placements", "iterations",
                                   "host_kib", "child_kib") if k in result}
-    return dict(info, status=status, height=height, offsets=[offsets[b.id] for b in instance.buffers])
+    return dict(info, status=status, height=height, offsets=challenge._offsets(instance, rows))
 
 
 def measure(corpus: dict, options: dict) -> dict:
@@ -60,14 +58,11 @@ def measure(corpus: dict, options: dict) -> dict:
     files = [root / "arenaplan" / f"{n}.py" for n in ("core", "adapters", "idealloc")]
     files += [here / n for n in ("other_planners.py", "compare.py", "challenge.py",
                                  "executorch_run.py", "tflm_run.py", "tflm_run.cpp")]
-    interfaces = json.loads((root / "arenaplan/native/interfaces.json").read_bytes())
     report = {
         "schema": SCHEMA, "capacity_bytes": challenge.CAPACITY,
         "host": {"platform": platform.platform(), "threads": os.cpu_count(), "cpu": platform.processor()},
         "sources_sha256": {f.relative_to(root).as_posix(): compare._sha(f) for f in files},
-        "interface_revisions": {"MiniMalloc": adapters.MINIMALLOC_COMMIT, "ExecuTorch": adapters.EXECUTORCH_COMMIT,
-                                "TFLite Micro": interfaces["tflite_micro"]["commit"],
-                                "idealloc": "3b7eb67f234905ebccb90e252b220189770c9dcb"},
+        "interface_revisions": compare.interface_revisions(),
         "executables_sha256": {k: v["sha256"] for k, v in options.items() if "sha256" in v},
         "budgets": {"trial_wall_seconds": compare.TIMEOUT, "tflm_seconds": 5, "idealloc_seconds": 15,
                     "idealloc_iterations": 1, "idealloc_runs": TRIALS["idealloc"]},
@@ -101,8 +96,7 @@ def render(report: dict, corpus: dict) -> str:
                         raise ValueError("unexpected placement on unsuccessful trial")
                     cells.append(run["status"])
                     continue
-                rows = [{"id": b.id, "pool": "arena", "offset": n}
-                        for b, n in zip(instance.buffers, run["offsets"], strict=True)]
+                rows = challenge._rows(instance, run["offsets"])
                 status, height = _audit(instance, rows)
                 if (status != run["status"] or type(run["height"]) is not int
                         or height != run["height"] or height < peak):

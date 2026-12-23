@@ -15,6 +15,7 @@ from pathlib import Path
 import arenaplan as ap
 from arenaplan.supermalloc import SUPER_SHA256, VERSION, _require_version, _solve
 from benchmarks import challenge, compare, other_planners
+from benchmarks.challenge import _offsets, _rows
 
 SCHEMA = "arenaplan-omnimalloc-v1"
 INPUTS = compare.HERE / "omnimalloc_inputs.json"
@@ -87,9 +88,7 @@ def _worker() -> None:
     inst = ap.parse_instance(raw)
     try:
         rows, elapsed, identity = _solve(other_planners._expanded(inst), threads, seconds)
-        offsets = {row["id"]: row["offset"] for row in rows}
-        record = {"offsets": [offsets[b.id] for b in inst.buffers], "planning_ns": elapsed,
-                  "omnimalloc": identity}
+        record = {"offsets": _offsets(inst, rows), "planning_ns": elapsed, "omnimalloc": identity}
     except ap.UnsupportedError as exc:
         record = {"status": "unsupported", "reason": str(exc)}
     except (ValueError, RuntimeError, OverflowError, TypeError) as exc:
@@ -117,13 +116,7 @@ def _arena(inst: ap.Instance, budget: int) -> dict:
     run = {"planning_ns": time.perf_counter_ns() - start, "search_work": result["evidence"]["search_work"]}
     if result["placement"] is None:
         return dict(run, status="unknown")
-    offsets = {r["id"]: r["offset"] for r in result["placement"]}
-    return dict(run, offsets=[offsets[b.id] for b in inst.buffers])
-
-
-def _rows(inst: ap.Instance, offsets: list) -> ap.Placement:
-    return [{"id": b.id, "pool": "arena", "offset": n}
-            for b, n in zip(inst.buffers, offsets, strict=True)]
+    return dict(run, offsets=_offsets(inst, result["placement"]))
 
 
 def _score(inst: ap.Instance, offsets: list, peak: int) -> dict:

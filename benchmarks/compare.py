@@ -144,17 +144,21 @@ def trial(method: str, raw: dict, options: dict) -> dict:
         return {"status": "failed", "reason": str(error)}
 
 
+def interface_revisions() -> dict[str, str]:
+    interfaces = json.loads((ROOT / "arenaplan/native/interfaces.json").read_bytes())
+    return {"MiniMalloc": adapters.MINIMALLOC_COMMIT, "ExecuTorch": adapters.EXECUTORCH_COMMIT,
+            "TFLite Micro": interfaces["tflite_micro"]["commit"],
+            "idealloc": "3b7eb67f234905ebccb90e252b220189770c9dcb"}
+
+
 def measure(options: dict, repetitions: int) -> dict:
     files = sorted((ROOT / "arenaplan").glob("*.py"))
     files.extend([*sorted(HERE.glob("*.py")), HERE / "tflm_run.cpp", HERE / "models.cpp"])
-    sources = {str(p.relative_to(ROOT).as_posix()): _sha(p) for p in files}
-    tools = {"MiniMalloc": adapters.MINIMALLOC_COMMIT, "ExecuTorch": adapters.EXECUTORCH_COMMIT,
-             "TFLite Micro": json.loads((ROOT / "arenaplan/native/interfaces.json").read_bytes())["tflite_micro"]["commit"],
-             "idealloc": "3b7eb67f234905ebccb90e252b220189770c9dcb"}
+    sources = {p.relative_to(ROOT).as_posix(): _sha(p) for p in files}
     report = {"schema": SCHEMA, "objective": "sum of extents at physical pool capacities",
               "host": {"platform": platform.platform(), "cpu": platform.processor(),
                        "threads": os.cpu_count(), "machine": platform.machine()},
-              "sources_sha256": sources, "interface_revisions": tools,
+              "sources_sha256": sources, "interface_revisions": interface_revisions(),
               "executables_sha256": {k: o["sha256"] for k, o in options.items() if "sha256" in o},
               "budgets": {"search": BUDGET, "trial_wall_seconds": TIMEOUT, "idealloc_iterations": 1,
                           "idealloc_seconds": 15, "minimalloc_seconds": 5, "tflm_seconds": 5,
@@ -195,6 +199,7 @@ def render(report: dict) -> str:
         if (case["name"] != label or case["instance_digest"] != ap.instance_digest(instance)
                 or original != case["original"] or bound != case["lower_bound"]):
             raise ValueError("measurement inputs have changed")
+        original_total = sum(original.values())
         for method in METHODS:
             if method == "MiniMalloc fit" and method not in case["runs"]:
                 continue  # Older reports measured only minimization.
@@ -217,11 +222,12 @@ def render(report: dict) -> str:
                     lines.append(f"| {label} | {title} | {run['status']} | — | — | {costs}")
                     continue
                 heights = ap.pool_heights(instance, run["placement"])
-                if heights != run["heights"] or (bound is not None and sum(heights.values()) < bound):
+                total = sum(heights.values())
+                if heights != run["heights"] or (bound is not None and total < bound):
                     raise ValueError("measurement conflicts with checked heights or lower bound")
                 pools = ", ".join(f"{k}={v}" for k, v in heights.items())
-                gain = sum(original.values()) - sum(heights.values())
-                gap = sum(heights.values()) - bound if bound is not None else "unknown"
+                gain = original_total - total
+                gap = total - bound if bound is not None else "unknown"
                 lines.append(f"| {label} | {title} | {pools} | {gain} | {gap} | {costs}")
     return "\n".join(lines) + "\n"
 

@@ -65,6 +65,17 @@ def _input(label: str, data: bytes) -> tuple[ap.Instance, dict]:
                       "peak_bytes": live_bound(instance)}
 
 
+def _offsets(inst: ap.Instance, rows: ap.Placement) -> list[int]:
+    """Store offsets in input order regardless of the planner's row order."""
+    by_id = {row["id"]: row["offset"] for row in rows}
+    return [by_id[b.id] for b in inst.buffers]
+
+
+def _rows(inst: ap.Instance, offsets: list) -> ap.Placement:
+    return [{"id": b.id, "pool": "arena", "offset": n}
+            for b, n in zip(inst.buffers, offsets, strict=True)]
+
+
 def _run(method: str, instance: ap.Instance, mm, problem) -> dict:
     # A fresh worker gives each planner its own RSS peak. Keep the original
     # solve-only clock alongside the common translation-through-check clock.
@@ -82,8 +93,7 @@ def _run(method: str, instance: ap.Instance, mm, problem) -> dict:
         return dict(run, status=result["status"], offsets=None, height=None)
 
     # Validate every solution with both implementations on the original input.
-    by_id = {r["id"]: r["offset"] for r in result["placement"]}
-    solution = mm.Solution([by_id[b.id] for b in instance.buffers], result["heights"]["arena"])
+    solution = mm.Solution(_offsets(instance, result["placement"]), result["heights"]["arena"])
     rows = minimalloc_run._checked(instance, mm, problem, solution)
     proof = ap.certify_placement(instance, rows, work_budget=0)
     if proof["status"] == "checked optimal":
@@ -128,8 +138,7 @@ def _cell(method: str, instance: ap.Instance, run: dict, peak: int) -> str:
         if run["status"] != expected or run["height"] is not None or "optimality" in run:
             raise ValueError("inconsistent run without a placement")
         return expected
-    rows = [{"id": b.id, "pool": "arena", "offset": offset}
-            for b, offset in zip(instance.buffers, run["offsets"], strict=True)]
+    rows = _rows(instance, run["offsets"])
     height = ap.pool_heights(instance, rows)["arena"]
     if (run["status"] != "checked feasible" or type(run["height"]) is not int
             or height != run["height"] or height < peak):
