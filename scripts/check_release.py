@@ -9,9 +9,12 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import tomllib
 import zipfile
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
@@ -19,7 +22,7 @@ VERSION = PROJECT["version"]
 STEM = f"arenaplan-{VERSION}"
 
 
-def check_archives(wheel: Path, sdist: Path) -> None:
+def check_archives(wheel: Path, sdist: Path) -> dict[str, str]:
     """Compare shipped source bytes without extracting either archive."""
     licenses = {"LICENSE.md", "LICENSE-docs.md", "NOTICE"}
     package = {"arenaplan/py.typed"}
@@ -42,11 +45,50 @@ def check_archives(wheel: Path, sdist: Path) -> None:
             member = archive.extractfile(f"{STEM}/{name}")
             if member is None or member.read() != (ROOT / name).read_bytes():
                 raise ValueError(f"{sdist.name} differs from checkout at {name}")
-    for path in wheel, sdist:
-        print(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}")
+    hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (wheel, sdist)}
+    for name, digest in hashes.items():
+        print(f"{digest}  {name}")
+    return hashes
 
 
-def check_install(uv: list[str], source: Path | str) -> None:
+def missing_files(release: dict, hashes: dict[str, str]) -> set[str]:
+    """Reject any unreviewed file immediately, even during a partial upload."""
+    info = release["info"]
+    if info["name"] != "arenaplan" or info["version"] != VERSION:
+        raise ValueError(f"expected PyPI release {STEM}")
+    missing = set(hashes)
+    for entry in release["urls"]:
+        name = entry["filename"]
+        if name not in missing or entry["yanked"] is not False:
+            raise ValueError(f"unexpected, duplicate or yanked PyPI file: {name}")
+        if entry["digests"]["sha256"] != hashes[name]:
+            raise ValueError(f"PyPI SHA-256 differs from reviewed file: {name}")
+        missing.remove(name)
+    return missing
+
+
+def check_published(hashes: dict[str, str]) -> None:
+    """Allow a short delay while PyPI makes both reviewed files visible."""
+    url = f"https://pypi.org/pypi/arenaplan/{VERSION}/json"
+    for delay in (0, 5, 10, 20, 30):
+        if delay:
+            print(f"Waiting {delay}s for {STEM} on PyPI", flush=True)
+            time.sleep(delay)
+        try:
+            with urlopen(url, timeout=30) as response:
+                missing = missing_files(json.load(response), hashes)
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            error.close()
+            missing = set(hashes)
+        if not missing:
+            print(f"Both reviewed files match {url}")
+            return
+    raise ValueError(f"missing PyPI files: {sorted(missing)}")
+
+
+def check_install(uv: list[str], source: Path | str, *, sha256: str | None = None) -> None:
     """Check the installed entry point and replay its saved result via python -m."""
     with tempfile.TemporaryDirectory(prefix="arenaplan-install-") as temporary:
         work = Path(temporary)
@@ -60,6 +102,13 @@ def check_install(uv: list[str], source: Path | str) -> None:
                         "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS"):
                 env.pop(key, None)
             env["UV_DEFAULT_INDEX"] = "https://pypi.org/simple/"
+            if not sha256:
+                raise ValueError("public installation requires the reviewed wheel hash")
+            requirements = work / "requirements.txt"
+            requirements.write_text(f"{source} --hash=sha256:{sha256}\n", encoding="utf-8")
+            install = ("--require-hashes", "--only-binary", ":all:", "-r", requirements)
+        else:
+            install = (source,)
         env["PYTHONNOUSERSITE"] = "1"
 
         def run(*command: Path | str) -> bytes:
@@ -69,7 +118,7 @@ def check_install(uv: list[str], source: Path | str) -> None:
         scripts = work / "venv" / ("Scripts" if os.name == "nt" else "bin")
         python = scripts / ("python.exe" if os.name == "nt" else "python")
         cli = scripts / ("arenaplan.exe" if os.name == "nt" else "arenaplan")
-        run(*uv, "pip", "install", "--python", python, "--no-deps", source)
+        run(*uv, "pip", "install", "--python", python, "--no-deps", *install)
         version = run(python, "-I", "-c",
                       "from importlib.metadata import version; print(version('arenaplan'))")
         if version.decode().strip() != VERSION:
@@ -102,15 +151,13 @@ def main() -> None:
     phase = parser.add_mutually_exclusive_group()
     phase.add_argument("--archives-only", action="store_true", help="inspect both archives without installing")
     phase.add_argument("--installs-only", action="store_true", help="use already inspected files")
-    phase.add_argument("--published", action="store_true", help="install this exact version from PyPI")
+    phase.add_argument("--published", action="store_true",
+                       help="compare PyPI with the reviewed --dist archives and install by version")
     args = parser.parse_args()
     if os.environ.get("GITHUB_REF_TYPE") == "tag" and os.environ["GITHUB_REF_NAME"] != f"v{VERSION}":
         parser.error(f"expected tag v{VERSION}")
-    if args.published:
-        if args.build or args.offline:
-            parser.error("--published cannot be combined with --build or --offline")
-        check_install(["uv", "--no-cache", "--no-config"], f"arenaplan=={VERSION}")
-        return
+    if args.published and (args.build or args.offline):
+        parser.error("--published cannot be combined with --build or --offline")
     uv = ["uv", "--offline"] if args.offline else ["uv"]
     dist = args.dist.resolve()
     if args.build:
@@ -118,7 +165,12 @@ def main() -> None:
     wheel = dist / f"{STEM}-py3-none-any.whl"
     sdist = dist / f"{STEM}.tar.gz"
     if not args.installs_only:
-        check_archives(wheel, sdist)
+        hashes = check_archives(wheel, sdist)
+        if args.published:
+            check_published(hashes)
+            check_install(["uv", "--no-cache", "--no-config"], f"arenaplan=={VERSION}",
+                          sha256=hashes[wheel.name])
+            return
     if not args.archives_only:
         for source in wheel, sdist:
             check_install(uv, source)
