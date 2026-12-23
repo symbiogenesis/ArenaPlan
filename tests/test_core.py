@@ -434,8 +434,14 @@ class TestCore(unittest.TestCase):
         self.assertEqual(global_result["placement"], _placement(0, pool="b"))
         cutoff = memory.solve(instance, mode="limited", pool_limits={"a": 9, "b": 0},
                               certify=True, replay_budget=0)
-        self.assertEqual(cutoff["evidence"]["status"], "checked feasible")
+        self.assertEqual(cutoff["evidence"]["status"], "checked optimal")
+        self.assertEqual(cutoff["evidence"]["certificate"]["method"], "independent-pool-dp-v1")
         self.assertEqual(cutoff["placement"], limited["placement"])
+        self.assertEqual(memory.verify_evidence(instance, limited, work_budget=0)["status"], "checked optimal")
+        # Earlier Cartesian claims must still respect a zero replay budget.
+        for receipt in (limited["evidence"], limited["evidence"]["certification"]):
+            receipt["certificate"] = {"method": "complete-cartesian-replay", "strict_objective_bound": 9}
+        limited["evidence"]["certification"]["replay_work"] = 2
         replay = memory.verify_evidence(instance, limited, work_budget=0)
         self.assertEqual(replay["status"], "unknown")
         self.assertEqual(replay["feasible_placement"], limited["placement"])

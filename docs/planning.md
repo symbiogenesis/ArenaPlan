@@ -165,6 +165,11 @@ and reservations act as obstacles. Evidence names the packing rule and
 the roots. Replay checks that they must coexist and recomputes their
 bound independently of discovery. Older proofs keep their original rule.
 
+For movable roots the planner tries [coupled pool bounds](pool-bounds.md).
+It can choose separate peak ticks and also keep each root in the same
+pool across live sets while relaxing its offset. Each proof records
+the ticks needed to recompute the bound under the stated ceilings.
+
 An infeasibility proof needs one witness whose demand **strictly exceeds**
 the relevant pool limit or the sum of all limits. Equality can prove
 optimality for a feasible layout and cannot rule out a fit.

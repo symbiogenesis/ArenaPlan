@@ -769,6 +769,15 @@ def _certify_checked(instance: Instance, placement: Placement | None, heights: d
     if method != "complete-cartesian-replay":
         certificate = (_lower_bound_certificate(instance, heights) if heights is not None else
                        _lower_bound_certificate(instance, limits, overflow=True))
+        if certificate is None and len(instance.pools) > 1 and method is None:
+            from ._pool_bounds import lower_bound, verify_bound
+
+            target = sum(heights.values()) if heights is not None else sum(limits.values()) + 1
+            proposal = lower_bound(instance, limits=limits, target=target, minimum=target - 1)
+            if proposal is not None:
+                value = verify_bound(instance, proposal, limits=limits)
+                if value is not None and (value == target if heights is not None else value >= target):
+                    certificate = proposal
         if certificate is not None:
             status = "checked optimal" if placement is not None else "checked infeasible"
             return _receipt(instance, status, placement, limits, replay_work=0, certificate=certificate)
@@ -905,7 +914,14 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
 
     certificate = _mapping(evidence.get("certificate"), "certificate")
     method = _text(certificate.get("method"), "certificate.method")
-    if method.removesuffix("-aligned-v1") in ("independent-demand-lower-bound", "independent-demand-overflow"):
+    if method in ("independent-pool-ticks-v1", "independent-pool-dp-v1"):
+        from ._pool_bounds import verify_bound
+
+        value = verify_bound(instance, certificate, limits=limits)
+        if value is None or (value <= sum(limits.values()) if heights is None else value != sum(heights.values())):
+            raise PlannerError("insufficient pool bound")
+        checked = _receipt(instance, status, placement, limits, replay_work=0, certificate=certificate, digest=digest)
+    elif method.removesuffix("-aligned-v1") in ("independent-demand-lower-bound", "independent-demand-overflow"):
         overflow = method.removesuffix("-aligned-v1") == "independent-demand-overflow"
         if overflow != (heights is None):
             raise PlannerError("demand certificate and placement disagree")
@@ -1072,6 +1088,8 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
             attempts[-1]["strategies"] = search.strategies
         if search.at_bound:
             attempts[-1]["cost_bound_reached"] = True
+        if search.lower_bound is not None:
+            attempts[-1]["lower_bound"] = search.lower_bound
         attempts[-1]["complete"] = complete
     elif auto:
         attempts.append({"candidate": "exact", "eligible": True, "work": 0, "status": "disabled by budget"})

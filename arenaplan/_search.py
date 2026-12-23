@@ -319,6 +319,7 @@ class SearchResult:
     contour_work: int = 0
     producer: str = "exact"
     strategies: list[dict] = field(default_factory=list)
+    lower_bound: int | None = None
 
     @property
     def from_contour(self) -> bool:
@@ -374,8 +375,20 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
     if not budget:
         return SearchResult(incumbent, 0, False)
 
+    if stop_at_bound and len(pools) > 1:
+        from ._pool_bounds import DEFAULT_BUDGET, lower_bound
+
+        bound = lower_bound(instance, limits=limits, minimum=minimum,
+                            target=best[0] if best else sum(limits.values()) + 1,
+                            work_budget=min(DEFAULT_BUDGET, budget * 1024))
+        if bound is not None:
+            minimum = bound["lower_bound"]
+            if minimum > sum(limits.values()):
+                return SearchResult(incumbent, 0, True, lower_bound=minimum)
+            if best and best[0] == minimum:
+                return SearchResult(incumbent, 0, False, at_bound=True, lower_bound=minimum)
     tie_total = sum(tie_limits.values()) if tie_limits is not None else None
-    result = SearchResult(incumbent, 0, False)
+    result = SearchResult(incumbent, 0, False, lower_bound=minimum if stop_at_bound else None)
 
     def consider(strategy: str, candidate: Placement | None, used: int) -> None:
         nonlocal best
