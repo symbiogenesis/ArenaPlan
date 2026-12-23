@@ -3,6 +3,7 @@
 
 import argparse
 import json
+from statistics import median
 
 import arenaplan as ap
 from benchmarks import challenge, compare, other_planners
@@ -16,6 +17,27 @@ def _rerun(instance: ap.Instance, budget: int, run: dict) -> None:
         raise ValueError(f"{instance.name}: ArenaPlan did not reproduce the checked extents")
     if "optimality" in run and replay["status"] != "checked optimal":
         raise ValueError(f"{instance.name}: ArenaPlan did not reproduce the optimality claim")
+    if "search_work" in run and result["evidence"]["search_work"] != run["search_work"]:
+        raise ValueError(f"{instance.name}: ArenaPlan did not reproduce the search work")
+
+
+def _costs(method: str, runs: list[dict], clock: str) -> str:
+    """Include every attempt, even if the planner returned no usable layout."""
+    field, unit = compare.WORK[method]
+    for run in runs:
+        for key in (field, clock, "host_kib", "child_kib"):
+            if type(run.get(key)) is not int or run[key] < 0:
+                raise ValueError(f"{method}: missing or invalid {key}")
+    work = [r[field] for r in runs]
+    if min(work) == max(work):
+        count = f"{work[0]:,} {unit.removesuffix('s') if work[0] == 1 else unit}"
+    else:
+        count = f"{median(work):,} ({max(work):,}) {unit}"
+    times = [r[clock] / 1_000_000 for r in runs]
+    wall = f"{median(times):,.2f} ({max(times):,.2f})"
+    worker = max(r["host_kib"] for r in runs) / 1024
+    child = max(r["child_kib"] for r in runs) / 1024
+    return f"{count} | {wall} | {worker:.1f} | {format(child, '.1f') if child else '—'}"
 
 
 def render(*, rerun: bool = False) -> str:
@@ -33,29 +55,42 @@ def render(*, rerun: bool = False) -> str:
         for (instance, _), case in zip(corpus.values(), hard["cases"], strict=True):
             _rerun(instance, challenge.SETTINGS["search_budget"], case["runs"]["ArenaPlan"])
 
-    lines = ["| Planner | 7 traces at minimum | A–K fit in 1 MiB | A–K at minimum |",
-             "| --- | ---: | ---: | ---: |"]
-    for method in ("ArenaPlan", "MiniMalloc min", "MiniMalloc fit", *other_planners.TRIALS):
+    lines = ["| Planner | 7 traces at minimum | A–K fit in 1 MiB | A–K at minimum | A–K arena (KiB) |",
+             "| --- | ---: | ---: | ---: | ---: |"]
+    large_costs, small_costs = [], []
+    for method in ("ArenaPlan", "MiniMalloc", "MiniMalloc fit", *other_planners.TRIALS):
         trials = other_planners.TRIALS.get(method, 1)
-        label = {"MiniMalloc min": "MiniMalloc minimize", "idealloc": "idealloc (3 trials per input)"}.get(method, method)
-        short = "—"
-        if method != "MiniMalloc fit":
-            key = "MiniMalloc" if method == "MiniMalloc min" else method
-            groups = [case["runs"][key] for case in traces["cases"]]
-            if len(groups) != 7 or any(len(group) != trials for group in groups):
-                raise ValueError(f"{method}: incomplete seven-trace comparison")
-            optimal = sum("optimality" in run for group in groups for run in group)
-            short = f"{optimal}/{7 * trials}"
+        label = "MiniMalloc minimize" if method == "MiniMalloc" else method
+        groups = [case["runs"][method] for case in traces["cases"]]
+        if len(groups) != 7 or any(len(group) != trials for group in groups):
+            raise ValueError(f"{method}: incomplete seven-trace comparison")
+        small = [run for group in groups for run in group]
+        optimal = sum("optimality" in run for run in small)
 
+        key = "MiniMalloc min" if method == "MiniMalloc" else method
+        large = []
         fits = at_peak = 0
         for case, extra in zip(hard["cases"], others["cases"], strict=True):
-            runs = [case["runs"][method]] if method in challenge.METHODS else extra["runs"][method]
+            runs = [case["runs"][key]] if key in challenge.METHODS else extra["runs"][key]
+            large.extend(runs)
             for run in runs:
                 if run.get("height") is not None and run["height"] <= challenge.CAPACITY:
                     fits += 1
                     at_peak += int(run["height"] == case["peak_bytes"])
-        total = len(corpus) * trials
-        lines.append(f"| {label} | {short} | {fits}/{total} | {at_peak}/{total} |")
+        heights = [r["height"] / 1024 for r in large if r.get("height") is not None]
+        arena = f"{min(heights):,g}–{max(heights):,g}" if heights else "—"
+        lines.append(f"| {label} | {optimal}/{len(small)} | {fits}/{len(large)} | "
+                     f"{at_peak}/{len(large)} | {arena} |")
+        clock = "worker_ns" if key in challenge.METHODS else "planning_ns"
+        large_costs.append(f"| A–K | {label} | {_costs(method, large, clock)} |")
+        small_costs.append(f"| 7 traces | {label} | {_costs(method, small, 'planning_ns')} |")
+
+    lines.extend(["", "### Planning cost", "",
+                  "Work and wall time show the **median (maximum)** per attempt. A single",
+                  "count means every attempt used the same amount of work. Memory columns",
+                  "show the highest peak resident set size (RSS) across attempts.", "",
+                  "| Suite | Planner | Work | Wall time (ms) | Worker (MiB) | Child (MiB) |",
+                  "| --- | --- | ---: | ---: | ---: | ---: |", *large_costs, *small_costs])
     return "\n".join(lines) + "\n"
 
 

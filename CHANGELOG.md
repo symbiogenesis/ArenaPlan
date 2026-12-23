@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* The [README benchmarks](README.md#benchmarks) compare arena sizes,
+  work counts, wall times and peak memory in fresh worker processes.
+  Both MiniMalloc modes now run on all 18 inputs. Offline replay with
+  `--rerun` also checks ArenaPlan's search steps.
 * Automatic search now packs small groups with constant demand and
   expands the packing budget when every maximal live set fills the
   target. It also tries [three more orders and local repairs](docs/search.md#additional-orders-and-blocker-repair)

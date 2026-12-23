@@ -9,7 +9,7 @@ target performance or savings on a composed FreeHold workload.
 
 From a checkout with Python 3.12 or newer, replay all three sets of
 measurements offline. The first command also reruns all 18 ArenaPlan
-solves, checks the resulting extents and replays the optimality claims.
+solves, checks the resulting extents and step counts, and replays the optimality claims.
 Omit `--rerun` to verify only the saved results.
 
 ```sh
@@ -24,8 +24,35 @@ placements, heights and lower bounds. The Python checker proves optimality
 when legal offsets attain an independently computed lower bound. The same
 test applies to all planners. It needs no Cartesian enumeration on the 18
 proven ArenaPlan cases. The [Rocq placement model](placement-proof.md)
-has a separate scope. Timings, tool identities and missing layouts are
-observations of one run. A fresh measurement can vary.
+has a separate scope. Wall times, memory peaks, external work counters
+and missing layouts describe the recorded runs. Remeasuring requires
+the [original tools](#reproduce-the-measurements).
+
+## Reading the scorecard
+
+The two tables answer different questions. The arena is the memory
+the target needs for the supplied buffers. The planning cost describes
+the host that produced the offsets. The target can use the offsets
+without running the planner.
+
+Each configuration ran once per input, except for three independent
+idealloc trials. The README takes the median and maximum over individual
+attempts in each suite, including rejected, oversized and missing layouts.
+Only returned layouts contribute to the arena range. Worker and child
+RSS are separate maxima over the same attempts. A dash means the worker
+recorded no child peak.
+
+| Planner | What one unit of work means |
+| --- | --- |
+| ArenaPlan | A [search step](planning.md#selecting-candidates-and-budgeting-work) can cover a whole greedy pass, a contour placement, a repair decision or an exact search extension. Preprocessing, two-stack recognition and checking are outside this count. |
+| MiniMalloc | The solver's `get_backtracks()` counts exhausted search branches, including all capacity probes in minimize mode. Zero means it never backtracked. The solver still placed buffers. |
+| TFLite Micro and ExecuTorch | One returned buffer offset in a single greedy pass. The count includes offsets later rejected by the capacity check. It omits internal comparisons. |
+| idealloc | The bridge requests one iteration per trial on one Rayon thread. The count is a configuration setting. |
+
+Comparing work counts across algorithms can be misleading. For example,
+on the seven small traces ArenaPlan charged one step for its initial
+greedy pass. The separately bounded two-stack candidate supplied the
+selected layouts for Hello World float and person detection.
 
 ## Additional workloads
 
@@ -94,21 +121,36 @@ checker verifies both the live set and the offsets against the original
 409 buffers. Taking MiniMalloc's smaller result from either mode gives
 nine proven minima and two larger layouts (D and J).
 
-J took 1,394.1 ms. Its 93,725 steps comprised one greedy attempt, two
+J took 1,287.30 ms. Its 93,725 steps comprised one greedy attempt, two
 512-step packing passes, 27,225 steps moving individual blocks and
 65,475 steps building and repairing a second order. The other ten cases
 reached their minima within 709 steps each.
 
-ArenaPlan ran `solve(auto=True)` with a 100,000-step budget and no
-native candidates. MiniMalloc ran once for feasibility and once for
-capacity minimization, each with its own five-second limit. Median
-wall time over the eleven public solve calls was 41.5 ms for ArenaPlan,
-1,725.3 ms for MiniMalloc fit and 2,527.8 ms for MiniMalloc minimize,
-including its three non-results. These calls ran sequentially in the
-same Python 3.15.3 process on the ARM64 host described below. The clock
-excludes input translation, separate validation and certification.
-One observation per case and different stopping rules limit timing
-comparisons. MiniMalloc was faster on the seven small traces.
+### Work and wall time by case
+
+The first three planner columns show **work / wall ms**. Work counts
+ArenaPlan steps or MiniMalloc backtracks. The last three columns show
+wall ms for one greedy pass or the median of three one-iteration
+idealloc trials. Each greedy pass produced one offset per buffer.
+All columns use the same [timing boundaries](#reproduce-the-measurements).
+
+| Case | ArenaPlan | MiniMalloc fit | MiniMalloc minimize | TFLite Micro | ExecuTorch | idealloc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 12 / 42.55 | 114,659 / 2,691.22 | 114,679 / 2,812.73 | 10.00 | 10.27 | 15.56 |
+| B | 20 / 30.12 | 101,625 / 2,121.15 | 101,645 / 2,063.86 | 13.36 | 10.64 | 14.84 |
+| C | 33 / 37.16 | 29,605 / 409.97 | 780 / 54.82 | 13.25 | 14.17 | 15.05 |
+| D | 137 / 40.34 | 10,457 / 1,663.99 | 30,119 / 5,001.46 | 13.58 | 17.11 | 16.03 |
+| E | 422 / 45.24 | 153,368 / 1,912.36 | 304,992 / 5,000.46 | 11.86 | 11.08 | 16.56 |
+| F | 144 / 44.79 | 50,659 / 2,738.74 | 50,679 / 2,624.89 | 20.36 | 16.69 | 19.02 |
+| G | 190 / 54.52 | 4,581 / 599.63 | 4,601 / 613.26 | 15.96 | 17.68 | 20.04 |
+| H | 709 / 71.95 | 4,826 / 918.32 | 4,846 / 943.31 | 14.36 | 16.09 | 19.34 |
+| I | 170 / 50.67 | 13,006 / 2,202.74 | 13,026 / 2,302.12 | 19.00 | 23.79 | 22.21 |
+| J | 93,725 / 1,287.30 | 1,193 / 577.55 | 15,297 / 5,001.76 | 22.13 | 30.43 | 25.14 |
+| K | 84 / 75.67 | 7,648 / 298.55 | 7,668 / 366.83 | 24.34 | 26.15 | 24.95 |
+
+On J, MiniMalloc fit returned a layout sooner than ArenaPlan and used
+58 KiB more. MiniMalloc minimize returned no layout on D, E or J.
+The three attempts still contribute to its time and backtrack counts.
 
 ### Planners without a capacity parameter
 
@@ -248,21 +290,24 @@ build/minimalloc/env/bin/python -m benchmarks.other_planners measure build/other
   --tflm build/integration/tflm --idealloc "$BRIDGE" --idealloc-sha256 "$BRIDGE_SHA256"
 ```
 
-For the seven smaller traces and the three capacity-unaware generators
-on A–K, each trial starts a new process with a 60-second wall timeout. The clock
-covers translation, planning and checking after framework imports. It
-includes launching external binaries, hashing the idealloc executable
-and any lazy imports during planning. **RSS** is the Linux worker process
-peak in KiB, including interpreter and import costs. **Child** is the
-largest terminated child peak, including any framework helper processes.
-Those peaks need not be simultaneous. Other systems may omit RSS. One
-sample per deterministic method and three independent one-iteration
-idealloc runs illustrate the cost of these particular paths. They do
-not establish a general speed ranking.
+Each trial starts a fresh worker with a 60-second wall timeout. The
+README clock starts after parsing the common input and importing the
+framework. It covers planner-specific translation, planning and the
+worker's placement check, including external binary launches, hashing the
+idealloc executable and lazy imports. It excludes worker startup, parent
+cross-checks, certification and replay. The reports store this duration
+in `planning_ns` in `results.json` and `other_planners.json`, and in
+`worker_ns` in `challenge.json`. The latter retains its original
+`planning_ns` field for the public solve call alone.
 
-On the seven smaller traces ArenaPlan uses `solve(auto=True, work_budget=1000)` without native tools.
-MiniMalloc requests capacity minimization with a five-second limit.
-A MiniMalloc refusal can also mean a solver timeout. TFLite Micro's
-driver has five seconds. The idealloc process uses a single Rayon thread
-and a 15-second limit. Unsupported shapes, rejected offsets, failed
-processes and observed timeouts are distinguished in the report.
+Linux reports peak resident memory in KiB. The worker peak includes the
+interpreter and imported libraries. The child peak is the largest for a
+terminated child, including any framework helpers. These peaks can occur
+at different times. Other systems may omit RSS.
+
+ArenaPlan uses `solve(auto=True)` without native tools and budgets 1,000
+steps per smaller trace and 100,000 per A–K input. Each MiniMalloc mode
+has its own five-second limit per input. TFLite Micro's driver has five
+seconds. The idealloc process uses a single Rayon thread and a 15-second
+limit. Different stopping rules and limited samples make these timings
+specific to the measured configurations.
