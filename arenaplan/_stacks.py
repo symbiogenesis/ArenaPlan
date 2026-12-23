@@ -3,6 +3,7 @@
 """Partition a crossing graph and pack two families of nested or disjoint lifetimes."""
 
 from collections import deque
+from itertools import combinations
 from math import gcd
 from typing import Any
 
@@ -20,14 +21,12 @@ def common_unit(case: memory.Case) -> int:
 def crossing_pairs(case: memory.Case) -> list[tuple[str, str]]:
     """Pairwise violations of laminarity, irrespective of placement or size."""
     result: list[tuple[str, str]] = []
-    for i, left in enumerate(case.objects):
-        for right in case.objects[i + 1:]:
-            disjoint = left.reuse <= right.start or right.reuse <= left.start
-            contains = left.start <= right.start and right.reuse <= left.reuse
-            contained = right.start <= left.start and left.reuse <= right.reuse
-            if not (disjoint or contains or contained):
-                result.append((min(left.id, right.id), max(left.id, right.id)))
-    return sorted(result)
+    for left, right in combinations(case.objects, 2):
+        if (left.start < right.start < left.reuse < right.reuse
+                or right.start < left.start < right.reuse < left.reuse):
+            result.append((min(left.id, right.id), max(left.id, right.id)))
+    result.sort()
+    return result
 
 
 def laminar_placement(case: memory.Case) -> list[dict[str, Any]]:
@@ -78,10 +77,11 @@ def _odd_cycle(left: str, right: str, parent: dict[str, str | None]) -> list[str
 def two_colouring(case: memory.Case) -> dict[str, Any]:
     """Two-colour the crossing graph; a failure carries an odd cycle of crossing pairs."""
     identifiers = sorted(o.id for o in case.objects)
-    adjacency: dict[str, set[str]] = {i: set() for i in identifiers}
+    # Sorted pairs visit each node's smaller neighbours first, then its larger ones.
+    adjacency: dict[str, list[str]] = {i: [] for i in identifiers}
     for left, right in crossing_pairs(case):
-        adjacency[left].add(right)
-        adjacency[right].add(left)
+        adjacency[left].append(right)
+        adjacency[right].append(left)
     colour: dict[str, int] = {}
     parent: dict[str, str | None] = {}
     for root in identifiers:
@@ -92,7 +92,7 @@ def two_colouring(case: memory.Case) -> dict[str, Any]:
         queue = deque([root])
         while queue:
             node = queue.popleft()
-            for other in sorted(adjacency[node]):
+            for other in adjacency[node]:
                 if other not in colour:
                     colour[other] = 1 - colour[node]
                     parent[other] = node
@@ -122,21 +122,20 @@ def two_stack_placement(case: memory.Case, lower: list[str],
     if len(case.arenas) != 1:
         raise memory.CaseError("two-stack theorem requires one arena")
     common_unit(case)
-    if set(lower) | set(upper) != {o.id for o in case.objects} or set(lower) & set(upper):
+    lower_ids, upper_ids = set(lower), set(upper)
+    sizes = {o.id: o.size for o in case.objects}
+    if lower_ids | upper_ids != sizes.keys() or not lower_ids.isdisjoint(upper_ids):
         raise memory.CaseError("two-stack halves must partition the family")
     arena = case.arenas[0]
     load = memory.peak_load(case, arena.id)
     if load > arena.capacity:
         raise memory.CaseError("charged load exceeds the arena capacity")
-    sizes = {o.id: o.size for o in case.objects}
-    placement = laminar_placement(_subfamily(case, set(lower)))
+    placement = laminar_placement(_subfamily(case, lower_ids))
     placement.extend({"id": row["id"], "arena": row["arena"],
                       "base": load - row["base"] - sizes[row["id"]]}
-                     for row in laminar_placement(_subfamily(case, set(upper))))
+                     for row in laminar_placement(_subfamily(case, upper_ids)))
     placement.sort(key=lambda row: row["id"])
-    errors = memory.check_placement(case, placement)
-    if errors:
-        raise memory.CaseError("two-stack placement refused: " + "; ".join(errors))
-    if case.objects and memory.placement_spans(case, placement)[arena.id] != load:
+    spans = memory.placement_spans(case, placement, label="two-stack placement refused")
+    if case.objects and spans[arena.id] != load:
         raise RuntimeError("two-stack construction must attain the charged load")
     return placement

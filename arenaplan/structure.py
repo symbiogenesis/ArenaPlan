@@ -77,12 +77,10 @@ class TwoStackCandidate:
             "instance_digest": planner.instance_digest(instance), "objects": len(instance.buffers),
         }
         try:
-            placement = self._produce(instance)
+            return self._produce(instance)
         except (planner.PlannerError, memory.CaseError) as error:
             self.last_evidence["findings"] = [str(error)]
             raise
-        else:
-            return placement
 
     def _produce(self, instance: planner.Instance) -> planner.Placement:
         case = convert(instance, max_objects=self.max_objects)

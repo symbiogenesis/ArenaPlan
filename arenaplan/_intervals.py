@@ -4,6 +4,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import combinations
 from typing import Any
 
 
@@ -52,9 +53,9 @@ def _mapping(value: object, label: str) -> dict[str, Any]:
 
 
 def _fields(value: dict[str, Any], names: set[str], label: str) -> None:
-    if set(value) != names:
-        raise CaseError(f"{label}: missing {sorted(names - set(value))}; "
-                        f"unknown {sorted(set(value) - names)}")
+    keys = set(value)
+    if keys != names:
+        raise CaseError(f"{label}: missing {sorted(names - keys)}; unknown {sorted(keys - names)}")
 
 
 def _string(value: object, label: str) -> str:
@@ -118,17 +119,15 @@ def check_placement(case: Case, placement: object, *,
             refusal = legal_base(obj, row["base"])
             if refusal is not None:
                 errors.append(refusal)
-    for i, left in enumerate(case.objects):
-        if left.id not in by_id:
+    placed = (o for o in case.objects if o.id in by_id)
+    for left, right in combinations(placed, 2):
+        if left.arena != right.arena:
             continue
-        for right in case.objects[i + 1:]:
-            if right.id not in by_id or left.arena != right.arena:
-                continue
-            if max(left.start, right.start) >= min(left.reuse, right.reuse):
-                continue
-            lb, rb = by_id[left.id]["base"], by_id[right.id]["base"]
-            if max(lb, rb) < min(lb + left.size, rb + right.size):
-                errors.append(f"overlap: {left.id}/{right.id} share bytes before safe reuse")
+        if max(left.start, right.start) >= min(left.reuse, right.reuse):
+            continue
+        lb, rb = by_id[left.id]["base"], by_id[right.id]["base"]
+        if max(lb, rb) < min(lb + left.size, rb + right.size):
+            errors.append(f"overlap: {left.id}/{right.id} share bytes before safe reuse")
     return errors
 
 
@@ -149,11 +148,11 @@ def peak_load(case: Case, arena_id: str) -> int:
 
 
 def placement_spans(case: Case, placement: list[dict[str, Any]], *,
-                    legal_base: LegalBase | None = None) -> dict[str, int]:
+                    legal_base: LegalBase | None = None, label: str = "invalid placement") -> dict[str, int]:
     """Maximum endpoint from each arena origin, not a fungible global capacity."""
     findings = check_placement(case, placement, legal_base=legal_base)
     if findings:
-        raise CaseError("invalid placement: " + "; ".join(findings))
+        raise CaseError(f"{label}: " + "; ".join(findings))
     sizes = {o.id: o.size for o in case.objects}
     return {a.id: max((row["base"] + sizes[row["id"]] for row in placement
                        if row["arena"] == a.id), default=0) for a in case.arenas}
