@@ -260,7 +260,11 @@ def _disjoint(instance: Instance, by_id: dict[str, dict[str, Any]]) -> bool:
 
 def check_placement(instance: Instance, placement: object) -> list[str]:
     """Independent feasibility decision; never trust candidate extents or heights."""
-    instance = _snapshot(instance)
+    return _check_placement(_snapshot(instance), placement)
+
+
+def _check_placement(instance: Instance, placement: object) -> list[str]:
+    """Check against the validated snapshot owned by the calling operation."""
     if not isinstance(placement, list):
         return ["schema: placement must be a list"]
     errors: list[str] = []
@@ -309,35 +313,37 @@ def check_placement(instance: Instance, placement: object) -> list[str]:
     if not errors and len(instance.buffers) >= 16 and _disjoint(instance, by_id):
         return []
     conflicts = set(instance.conflicts)
-    for i, left in enumerate(instance.buffers):
-        if left.id not in by_id or not left.size:
+    placed = (b for b in instance.buffers if b.size and b.id in by_id)
+    for left, right in itertools.combinations(placed, 2):
+        if (left.alias_of or left.id) == (right.alias_of or right.id):
             continue
-        for right in instance.buffers[i + 1:]:
-            if right.id not in by_id or not right.size:
-                continue
-            if (left.alias_of or left.id) == (right.alias_of or right.id):
-                continue
-            lrow, rrow = by_id[left.id], by_id[right.id]
-            if lrow["pool"] != rrow["pool"]:
-                continue
-            if (max(lrow["offset"], rrow["offset"]) < min(
-                    lrow["offset"] + left.size, rrow["offset"] + right.size)
-                    and _coexist(left, right, conflicts)):
-                errors.append(f"overlap: {left.id}/{right.id}")
+        lrow, rrow = by_id[left.id], by_id[right.id]
+        if lrow["pool"] != rrow["pool"]:
+            continue
+        if (max(lrow["offset"], rrow["offset"]) < min(
+                lrow["offset"] + left.size, rrow["offset"] + right.size)
+                and _coexist(left, right, conflicts)):
+            errors.append(f"overlap: {left.id}/{right.id}")
     return errors
 
 
 def pool_heights(instance: Instance, placement: object) -> dict[str, int]:
     """Extent objective, including reserved regions; zero-sized views charge no bytes."""
     instance = _snapshot(instance)
-    findings = check_placement(instance, placement)
+    findings = _check_placement(instance, placement)
     if findings:
         raise PlannerError("invalid placement: " + "; ".join(findings))
+    return _extents(instance, _sequence(placement, "placement"))
+
+
+def _extents(instance: Instance, placement: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Measure a placement that has passed the checker on this snapshot."""
     heights = {p.id: max((end for _, end in p.reserved), default=0) for p in instance.pools}
     sizes = {b.id: b.size for b in instance.buffers}
-    for row in _sequence(placement, "placement"):
-        if sizes[row["id"]]:
-            heights[row["pool"]] = max(heights[row["pool"]], row["offset"] + sizes[row["id"]])
+    for row in placement:
+        size = sizes[row["id"]]
+        if size:
+            heights[row["pool"]] = max(heights[row["pool"]], row["offset"] + size)
     return heights
 
 
@@ -601,7 +607,7 @@ def certify_placement(instance: Instance, placement: Placement | None, *,
     limits = _limits(instance, pool_limits)
     heights = None
     if placement is not None:
-        findings = check_placement(instance, placement)
+        findings = _check_placement(instance, placement)
         if findings:
             return _receipt(instance, "unknown", None, limits, findings=findings, replay_work=0)
         placement = _ordered(instance, placement)
@@ -631,9 +637,9 @@ def _certify_checked(instance: Instance, placement: Placement | None, heights: d
             return _receipt(instance, "unknown", placement, limits, replay_work=work,
                             reason="replay budget exhausted")
         work += 1
-        if check_placement(instance, candidate):
+        if _check_placement(instance, candidate):
             continue
-        heights = pool_heights(instance, candidate)
+        heights = _extents(instance, candidate)
         if any(h > limits[p] for p, h in heights.items()):
             continue
         if bound is None or sum(heights.values()) < bound:
@@ -796,7 +802,7 @@ def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate
         work_budget = 100000 if auto else 0
     _number(work_budget, "work_budget")
     _number(replay_budget, "replay_budget")
-    findings = check_placement(instance, baseline)
+    findings = _check_placement(instance, baseline)
     if findings:
         return {"placement": None, "evidence": _receipt(
             instance, "unknown", None, _limits(instance, None), mode=mode,
@@ -848,7 +854,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
             if candidate is None:
                 reject(record, ["no complete placement found"])
                 return
-            findings = check_placement(instance, candidate)
+            findings = _check_placement(instance, candidate)
             if findings:
                 reject(record, findings)
                 return

@@ -85,6 +85,15 @@ class TestCore(unittest.TestCase):
         ensure(bool(memory.check_placement(reserved, _placement(0))), "reserved region overwritten")
         ensure(memory.pool_heights(reserved, _placement(4)) == {"a": 6}, "reservation omitted")
 
+    def test_checker_and_heights_revalidate_the_instance_on_each_call(self) -> None:
+        instance = memory.parse_instance(_raw([_buffer("0", 2)]))
+        rows = _placement(0)
+        self.assertEqual(memory.pool_heights(instance, rows), {"a": 2})
+        object.__setattr__(instance.buffers[0], "size", -1)
+        for operation in (memory.check_placement, memory.pool_heights, memory.certify_placement, memory.plan):
+            with self.assertRaisesRegex(memory.PlannerError, "size"):
+                operation(instance, rows)
+
     def test_aliases_and_zero_extents(self) -> None:
         instance = memory.parse_instance(_raw([
             _buffer("0", 6), _buffer("1", 3, alias_of="0", alias_offset=3),
