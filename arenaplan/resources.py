@@ -228,27 +228,35 @@ def emit_resource_certificate(raw: object, *, max_work: int = 1000000) -> str:
     lines = ["(* SPDX-License-Identifier: Apache-2.0 *)",
              f"(* Input SHA256: {report['input_sha256']}; report SHA256: {_digest(report)}. *)",
              "(* Finite credit/deadline replay; source and target refinement are assumptions. *)",
-             "From Stdlib Require Import List Lia.", "Require Import MemoryPlannerResources.",
-             "Import ListNotations."]
+             "From Stdlib Require Import List NArith.", "Require Import MemoryPlannerResources.",
+             "Import ListNotations.", "Local Open Scope N_scope."]
+    for index, pool in enumerate(report["pools"]):
+        credits = "; ".join(str(n) for n in pool["slot_credits"])
+        overhead, reserved = pool["overhead_bytes"], pool["reserved_bytes"]
+        lines.extend([f"Example backing_{index} : {pool['layout_span']} + {overhead} <= {reserved} /\\",
+                      f"  fold_right N.add {overhead} [{credits}] <= {reserved}.",
+                      "Proof. split; apply N.leb_le; vm_compute; reflexivity. Qed."])
     serial = 0
     for path in report["paths"]:
         for meter in path["meters"]:
             events = "; ".join(f"{'Take' if e['kind'] == 'take' else 'Return'} {e['bytes']}"
                                for e in meter["events"])
             amount = meter["required_credit"]
-            lines.extend([f"Example credit_{serial} : run_credit [{events}] {amount} = Some {amount}.",
-                          "Proof. vm_compute. reflexivity. Qed."])
+            lines.extend([f"Definition events_{serial} : list CreditEvent := [{events}].",
+                          f"Example credit_{serial} : required_credit events_{serial} = {amount} /\\",
+                          f"  run_credit events_{serial} {amount} = Some {amount}.",
+                          "Proof. split; vm_compute; reflexivity. Qed."])
             serial += 1
         for release in path["releases"]:
             costs = "; ".join(str(n) for n in release["step_bounds"])
-            lines.extend([f"Example deadline_{serial} : list_sum [{costs}] <= {report['reuse_deadline']}.",
-                          "Proof. vm_compute. lia. Qed."])
+            lines.extend([f"Example deadline_{serial} : sum_ticks [{costs}] <= {report['reuse_deadline']}.",
+                          "Proof. apply N.leb_le. vm_compute. reflexivity. Qed."])
             serial += 1
     return "\n".join(lines) + "\n"
 
 
 def demo_resources(*, compact: bool = False) -> dict[str, Any]:
-    """Build a four-slot example. Small byte counts keep Rocq's unary naturals tractable."""
+    """Build the four-slot example in bytes, optionally with tiny fixture sizes."""
     contract = contracts.demo_contract()
     unit = 1 if compact else 1024 * 1024
     if compact:

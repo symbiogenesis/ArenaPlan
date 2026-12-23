@@ -125,6 +125,25 @@ class TestResources(unittest.TestCase):
         emitted = resources.emit_resource_certificate(raw)
         ensure("Require Import MemoryPlannerResources." in emitted and "Take 4" in emitted,
                "certificate must replay the actual normalized credit actions")
-        ensure("list_sum [1; 1; 4; 2; 2; 1] <= 11" in emitted,
+        ensure("sum_ticks [1; 1; 4; 2; 2; 1] <= 11" in emitted,
                "certificate must recompute request-to-reuse addition including release inside Rocq")
         ensure("Input SHA256:" in emitted and "report SHA256:" in emitted, "both endpoints need identities")
+
+    def test_binary_replay_boundaries(self) -> None:
+        raw = resources.demo_resources()
+        raw["step_bounds"]["complete"] = 4_000_000_000
+        raw["reuse_deadline"] = 4_000_000_007
+        emitted = resources.emit_resource_certificate(raw)
+        self.assertIn("Local Open Scope N_scope.", emitted)
+        self.assertIn("16777216 + 64 <= 16777280", emitted)
+        self.assertIn("fold_right N.add 64 [4194304; 4194304; 4194304; 4194304] <= 16777280", emitted)
+        self.assertIn("required_credit events_0 = 4194304", emitted)
+        self.assertIn("run_credit events_0 4194304 = Some 4194304", emitted)
+        self.assertIn("sum_ticks [1; 1; 4000000000; 2; 2; 1] <= 4000000007", emitted)
+        raw["step_bounds"]["complete"] += 1
+        with self.assertRaisesRegex(resources.ResourceError, "refused resource contract"):
+            resources.emit_resource_certificate(raw)
+        raw["reuse_deadline"] += 1
+        raw["reserved_bytes"]["scratch"] -= 1
+        with self.assertRaisesRegex(resources.ResourceError, "refused resource contract"):
+            resources.emit_resource_certificate(raw)

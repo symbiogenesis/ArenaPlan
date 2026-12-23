@@ -56,13 +56,17 @@ class TestPackage(unittest.TestCase):
 
     def test_proof_demo_and_unscaled_input(self) -> None:
         report = cli.run(cli.parser().parse_args(["resource-proof"]), {})
-        self.assertIn("Take 4;", report["rocq_source"])
+        self.assertIn("Take 4194304;", report["rocq_source"])
         source = resources.demo_resources()
+        source["step_bounds"]["complete"] += 10_000_000
+        source["reuse_deadline"] += 10_000_000
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp) / "resource.json"
             file.write_text(json.dumps(source), encoding="utf-8")
             args = cli.parser().parse_args(["resource-proof", "--resource-budget", str(file)])
-            self.assertIn("Take 4194304;", cli.run(args, {})["rocq_source"])
+            emitted = cli.run(args, {})["rocq_source"]
+            self.assertIn("Take 4194304;", emitted)
+            self.assertIn("sum_ticks [1; 1; 10000004; 2; 2; 1] <= 10000011", emitted)
 
     def test_source_inventory(self) -> None:
         package = Path(arenaplan.__file__).resolve().parent

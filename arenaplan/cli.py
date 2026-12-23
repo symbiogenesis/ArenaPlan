@@ -126,7 +126,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     if args.action == "structure-corpus":
         return structure.corpus_report(max_objects=args.two_stack_max_objects)
     if args.action in {"resources", "resource-proof"}:
-        raw = read_json(args.resource_budget, inputs) if args.resource_budget else resources.demo_resources(compact=True)
+        raw = read_json(args.resource_budget, inputs) if args.resource_budget else resources.demo_resources()
         report = resources.analyze_resources(raw, max_work=replay_budget)
         result = {"resource_contract": report, "status": report["status"], "errors": report["errors"]}
         if args.action == "resource-proof" and not report["errors"]:

@@ -32,19 +32,23 @@
      serial versus overlapping traces with equal totals but distinct peaks.
    ========================================================================= *)
 
-From Stdlib Require Import List Arith Lia.
+From Stdlib Require Import List NArith Lia.
 Import ListNotations.
 
-Inductive CreditEvent := Take (bytes : nat) | Return (bytes : nat).
+(* Byte and time amounts are arbitrary-precision binary naturals. Only
+   structural indices such as the number of repetitions are unary. *)
+Local Open Scope N_scope.
 
-Fixpoint required_credit (events : list CreditEvent) : nat :=
+Inductive CreditEvent := Take (bytes : N) | Return (bytes : N).
+
+Fixpoint required_credit (events : list CreditEvent) : N :=
   match events with
   | [] => 0
   | Take n :: rest => n + required_credit rest
   | Return n :: rest => required_credit rest - n
   end.
 
-Fixpoint run_credit (events : list CreditEvent) (credit : nat) : option nat :=
+Fixpoint run_credit (events : list CreditEvent) (credit : N) : option N :=
   match events with
   | [] => Some credit
   | Take n :: rest =>
@@ -59,8 +63,8 @@ Proof.
   - simpl. split; [lia | intro H; eexists; reflexivity].
   - destruct event as [n | n]; cbn [run_credit required_credit].
     + destruct (n <=? credit) eqn:HC.
-      * apply Nat.leb_le in HC. rewrite IH. lia.
-      * apply Nat.leb_gt in HC. split.
+      * apply N.leb_le in HC. rewrite IH. lia.
+      * apply N.leb_gt in HC. split.
         -- intros [final H]. discriminate.
         -- lia.
     + rewrite IH. lia.
@@ -75,14 +79,14 @@ Proof.
   lia.
 Qed.
 
-Fixpoint taken (events : list CreditEvent) : nat :=
+Fixpoint taken (events : list CreditEvent) : N :=
   match events with
   | [] => 0
   | Take n :: rest => n + taken rest
   | Return _ :: rest => taken rest
   end.
 
-Fixpoint returned (events : list CreditEvent) : nat :=
+Fixpoint returned (events : list CreditEvent) : N :=
   match events with
   | [] => 0
   | Take _ :: rest => returned rest
@@ -94,7 +98,7 @@ Fixpoint returned (events : list CreditEvent) : nat :=
    of the second phase, but cannot remove the first phase's own peak. *)
 Theorem required_credit_app : forall first second,
   required_credit (first ++ second) =
-  Nat.max (required_credit first)
+  N.max (required_credit first)
           (required_credit second + taken first - returned first).
 Proof.
   induction first as [| event rest IH]; intros second.
@@ -106,7 +110,7 @@ Qed.
 Corollary balanced_prefix_composes_by_max : forall first second,
   taken first = returned first ->
   required_credit (first ++ second) =
-  Nat.max (required_credit first) (required_credit second).
+  N.max (required_credit first) (required_credit second).
 Proof.
   intros first second HB. rewrite required_credit_app, HB.
   replace (required_credit second + returned first - returned first)
@@ -122,7 +126,7 @@ Proof.
   - simpl in HR |- *. congruence.
   - destruct event as [n | n]; cbn [run_credit] in HR.
     + destruct (n <=? initial) eqn:HC; try discriminate.
-      apply Nat.leb_le in HC. apply IH in HR. cbn [taken returned]. lia.
+      apply N.leb_le in HC. apply IH in HR. cbn [taken returned]. lia.
     + apply IH in HR. cbn [taken returned]. lia.
 Qed.
 
@@ -138,7 +142,7 @@ Proof.
   - intros HC prefix suffix HE.
     assert (HP : required_credit prefix <= initial).
     { rewrite HE, required_credit_app in HC.
-      pose proof (Nat.le_max_l (required_credit prefix)
+      pose proof (N.le_max_l (required_credit prefix)
         (required_credit suffix + taken prefix - returned prefix)). lia. }
     apply required_credit_exact in HP. destruct HP as [final HR].
     pose proof (credit_conservation prefix initial final HR). lia.
@@ -204,8 +208,8 @@ Proof.
     exact IH.
 Qed.
 
-Definition partial_credit_spec (events : list CreditEvent) (initial : nat)
-  (result : option nat) : Prop :=
+Definition partial_credit_spec (events : list CreditEvent) (initial : N)
+  (result : option N) : Prop :=
   result = None \/ exists final, result = Some final /\
                                 final + taken events = initial + returned events.
 
@@ -220,15 +224,21 @@ Proof.
   - rewrite HR. discriminate.
 Qed.
 
+Fixpoint sum_ticks (bounds : list N) : N :=
+  match bounds with
+  | [] => 0
+  | bound :: rest => bound + sum_ticks rest
+  end.
+
 Theorem elapsed_bounds_sum : forall actual bounds,
-  Forall2 le actual bounds -> list_sum actual <= list_sum bounds.
+  Forall2 N.le actual bounds -> sum_ticks actual <= sum_ticks bounds.
 Proof.
   intros actual bounds H. induction H; simpl; lia.
 Qed.
 
 Theorem release_deadline_sound : forall actual bounds deadline,
-  Forall2 le actual bounds -> list_sum bounds <= deadline ->
-  list_sum actual <= deadline.
+  Forall2 N.le actual bounds -> sum_ticks bounds <= deadline ->
+  sum_ticks actual <= deadline.
 Proof. intros actual bounds deadline H H0. pose proof (elapsed_bounds_sum actual bounds H). lia. Qed.
 
 Definition nonlexical_trace : list CreditEvent :=
@@ -258,13 +268,13 @@ Proof. repeat split; reflexivity. Qed.
 
 Example balanced_phases_reuse_the_larger_requirement :
   required_credit ([Take 4; Return 4] ++ [Take 3; Return 3]) =
-  Nat.max (required_credit [Take 4; Return 4])
+  N.max (required_credit [Take 4; Return 4])
           (required_credit [Take 3; Return 3]).
 Proof. apply balanced_prefix_composes_by_max. reflexivity. Qed.
 
 Example an_unbalanced_first_phase_cannot_use_the_plain_maximum :
   required_credit ([Take 4] ++ [Take 3; Return 4; Return 3]) = 7 /\
-  Nat.max (required_credit [Take 4])
+  N.max (required_credit [Take 4])
           (required_credit [Take 3; Return 4; Return 3]) = 4.
 Proof. split; reflexivity. Qed.
 
@@ -292,14 +302,32 @@ Proof. intro n. cbn [taken returned required_credit]. lia. Qed.
 Corollary final_balance_has_no_uniform_credit_bound : forall bound,
   exists events, taken events = returned events /\ bound < required_credit events.
 Proof.
-  intro bound. exists [Take (S bound); Return (S bound)].
-  destruct (balanced_trace_can_require_any_credit (S bound)) as [HB HR].
+  intro bound. exists [Take (N.succ bound); Return (N.succ bound)].
+  destruct (balanced_trace_can_require_any_credit (N.succ bound)) as [HB HR].
   split; [exact HB | rewrite HR; lia].
 Qed.
 
-Example cleanup_bound_satisfied : Forall2 le [1; 3; 1; 2; 1] [1; 4; 2; 2; 1] /\
-                                  list_sum [1; 4; 2; 2; 1] <= 10.
-Proof. repeat constructor; lia. Qed.
+Example cleanup_bound_satisfied : Forall2 N.le [1; 3; 1; 2; 1] [1; 4; 2; 2; 1] /\
+                                  sum_ticks [1; 4; 2; 2; 1] <= 10.
+Proof.
+  split.
+  - repeat (apply Forall2_cons; [lia |]). apply Forall2_nil.
+  - reflexivity.
+Qed.
 
-Example delayed_cleanup_refuted : ~ (list_sum [1; 5; 2; 2; 1] <= 10).
+Example delayed_cleanup_refuted : ~ (sum_ticks [1; 5; 2; 2; 1] <= 10).
 Proof. simpl. lia. Qed.
+
+(* Retain exact byte and tick units at realistic magnitudes. *)
+Example mib_slot_full :
+  run_credit [Take 4194304; Return 4194304; Take 3145728; Return 3145728]
+             4194304 = Some 4194304.
+Proof. reflexivity. Qed.
+
+Example mib_slot_one_byte_over :
+  run_credit [Take 4194304; Return 4194304] 4194303 = None.
+Proof. reflexivity. Qed.
+
+Example one_tick_over :
+  ~ (sum_ticks [1000000; 1000000; 4000001; 2000000; 2000000; 1000000] <= 11000000).
+Proof. apply N.nle_gt. reflexivity. Qed.

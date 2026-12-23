@@ -51,10 +51,10 @@ python -m arenaplan resources --json
 python -m arenaplan resource-proof --json
 ```
 
-With no file, both commands use `demo_resources(compact=True)`. This
-example uses 4-byte and 3-byte buffers so the generated arithmetic fits
-Rocq's unary natural numbers. MiB-sized values can overflow the prover's
-stack during evaluation. Input files retain their exact byte counts.
+With no file, both commands use `demo_resources()`. The four workers
+need 16 MiB of scratch and 64 bytes of overhead. Each release can take up
+to 11 synthetic ticks. The Python helper still accepts `compact=True`
+for small fixtures.
 
 Pass a JSON file with `--resource-budget FILE` to either command.
 [demo_resources](../arenaplan/resources.py) gives the complete input shape.
@@ -69,12 +69,19 @@ supplies time bounds that already account for scheduling and device delays.
 
 [MemoryPlannerContracts.v](../arenaplan/proofs/MemoryPlannerContracts.v)
 models separation, reuse barriers and candidate selection.
+[The placement decision](placement-proof.md) covers every constraint of
+the normalized model and can replay individual Python checks.
 [MemoryPlannerResources.v](../arenaplan/proofs/MemoryPlannerResources.v)
-models credit and duration bounds.
+models credit and duration bounds with Rocq's binary natural numbers
+(`N`). The generated source checks each trace's minimum credit and final
+balance, the sum of slot credits and overhead, the positioned span plus
+overhead and each release-to-reuse deadline. Amounts retain their original
+units. Regenerate older unary proof files from the same resource input
+before using this model. The JSON resource contract is unchanged.
 [MemoryPlannerCertificates.v](../arenaplan/proofs/MemoryPlannerCertificates.v)
-relates finite constrained selections to Boolean formulas. It leaves the
-conversion of a particular placement problem to DIMACS and the external
-LRAT check separate. The proof sources omit FreeHold's generated register
+relates finite constrained selections to Boolean formulas. The separate
+[query check](query-proof.md) validates concrete small DIMACS queries.
+Native LRAT replay uses an external checker. The proof sources omit FreeHold's generated register
 manifests. FreeHold regenerates them when importing these files.
 Requirement IDs in their comments refer
 to the [FreeHold source register](https://github.com/symbiogenesis/FreeHold/blob/056e221f458b884ddd6fc1cedc7c46444468a9bf/docs/requirements-register.md)
@@ -86,13 +93,25 @@ in a POSIX shell from the project root.
 ```sh
 mkdir -p build/proofs
 cp arenaplan/proofs/*.v build/proofs/
-python -c 'from arenaplan.resources import demo_resources, emit_resource_certificate; print(emit_resource_certificate(demo_resources(compact=True)))' > build/proofs/Example.v
+python - <<'PY' > build/proofs/Example.v
+from arenaplan.resources import demo_resources, emit_resource_certificate
+raw = demo_resources()
+raw["step_bounds"]["complete"] = 4_000_000_000
+raw["reuse_deadline"] = 4_000_000_007
+print(emit_resource_certificate(raw))
+PY
 cd build/proofs
 rocq compile MemoryPlannerContracts.v
 rocq compile MemoryPlannerResources.v
 rocq compile MemoryPlannerCertificates.v
 rocq compile Example.v
 ```
+
+The example reaches its deadline exactly. Increasing `complete` by one
+tick or reducing `reserved_bytes["scratch"]` by one byte causes the
+[Python checker](../tests/test_resources.py) to refuse proof generation.
+The Rocq model separately proves that 4,194,303 bytes cannot pay a
+4 MiB request and that a one-tick overrun violates the deadline.
 
 The emitted examples check concrete arithmetic. The theorems rely on the
 mathematical models. They leave the Python implementation, completeness of
