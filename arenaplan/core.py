@@ -801,14 +801,19 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
                          "status": "not configured"})
     complete = False
     if budget:
-        search = _search.exact(instance, limits, selected, budget - work)
+        search = _search.exact(instance, limits, selected, budget - work, stop_at_bound=auto)
         complete = search.complete
         work += search.work
         if search.placement is not None and search.placement is not selected:
-            consider("exact", search.placement, search.work)
+            consider("contour" if search.from_contour else "exact", search.placement, search.work)
         else:
             attempts.append({"candidate": "exact", "eligible": True, "work": search.work,
-                             "status": "no improvement" if complete else "budget exhausted"})
+                             "status": ("cost bound reached" if search.at_bound else
+                                        "no improvement" if complete else "budget exhausted")})
+        if search.contour_work:
+            attempts[-1]["contour_work"] = search.contour_work
+        if search.at_bound:
+            attempts[-1]["cost_bound_reached"] = True
         attempts[-1]["complete"] = complete
     elif auto:
         attempts.append({"candidate": "exact", "eligible": True, "work": 0, "status": "disabled by budget"})

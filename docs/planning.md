@@ -47,8 +47,8 @@ An empty list means the layout passed.
 | `verify --instance I --evidence R` | Recheck a complete JSON result against the supplied instance |
 
 Each pool's height is the furthest occupied or reserved byte endpoint.
-The planner minimizes the sum of heights and breaks ties by pool ID and
-offset in input buffer order. The outer `evidence.objective` gives the
+The planner minimizes the sum of heights. Among the candidates it sees,
+it breaks ties by pool ID and offset in input buffer order. The outer `evidence.objective` gives the
 mode and numerical `pool_limits`. Text output includes both.
 
 | Mode | Python | CLI | Ceiling in each pool |
@@ -79,15 +79,21 @@ with a 512-object recognition limit. Configure an optional
 [idealloc bridge](adapters.md#idealloc) with `idealloc=candidate` or
 `--idealloc PATH --idealloc-sha256 HEX`. A missing executable, unsupported
 input, invalid proposal or timeout leaves the best checked layout intact.
-No native executable is selected automatically. The last stage uses the
-remaining search budget for exact optimization. Read `evidence.candidates`
+No native executable is selected automatically. For eligible intervals
+automatic mode also tries [contour packing and repair](search.md#automatic-interval-packing).
+It can stop at a lower bound on total bytes without enumerating equal-cost
+layouts. The evidence then distinguishes `cost_bound_reached` from
+`search_complete`. Only independent certification can claim optimality.
+The last stage uses any remaining search budget for branch and bound.
+Read `evidence.candidates`
 for eligibility, work, status, rejection details and proposed heights,
 `selected_candidate` for the winner and `placement` for the selected rows.
 
 * `--work-budget` defaults to 100000 for `solve` or `--auto` and zero
   otherwise. A greedy attempt costs one unit even on failure. Each
   surviving partial root assignment in exact search costs one more.
-  `search_work` counts both. Zero skips greedy, automatic two-stack and
+  `search_work` includes these and contour placements and repair trials.
+  Zero skips greedy, automatic two-stack, contour packing and
   exact search. A zero-budget `solve` with no other producer is unknown.
 * For other producers, `work` counts calls. Files, the separately bounded
   two-stack recognizer, explicitly configured idealloc and Python callbacks

@@ -31,6 +31,40 @@ incumbent intact. For instance, with five bytes, two coexisting buffers of
 sizes 3 and 2, and alignment 4 for the latter, placing the larger buffer
 first at zero leaves no aligned gap. Backtracking finds offsets 2 and 0.
 
+## Automatic interval packing
+
+When the cheapest checked candidate still exceeds the search lower bound
+or there is no fit yet, `--auto` can try [contour packing](../arenaplan/_contour.py).
+It accepts one unreserved pool, up to 512 positive single-interval buffers,
+no fixed offsets, aliases or extra edges, and sizes divisible by all
+alignments. It works in bytes.
+
+1. Compress time to maximal live sets. A pair that coexists belongs to
+   some maximal live set, so it still coexists after compression. Stack
+   objects with equal lifetimes and let successive equal-size blocks
+   reuse an address. These choices can exclude good layouts. Two passes
+   vary when the reductions occur and which blocks are tried first.
+2. Try to pack at the byte lower bound. At each tick, the next block
+   must start above the highest occupied byte and leave enough room for
+   all other unplaced live blocks. Split at a time boundary if no
+   remaining block crosses it. Try up to 512 block placements per pass.
+3. If neither pass succeeds, start a new order by selecting blocks at
+   their lowest available addresses. An overlapping pair in this order
+   forces the later block above the earlier one. Sweep in both directions
+   to find blocks on a longest path of these constraints. Try moving
+   those blocks to different ranks. Keep the best complete order across
+   up to 32 moves, avoiding immediate reversals.
+4. Expand to the original buffer IDs and check the placement and limits.
+   A failed or incomplete attempt proves nothing. Branch and bound can
+   continue with any remaining budget.
+
+Both searches on compressed blocks are limited to 256 blocks. Each
+tried placement, initial repair placement and alternative insertion rank
+costs one search step. `contour_work` counts those steps within the final
+search attempt. When the search bound is attained, automatic mode can
+skip resolving further ties. Exact search without `--auto` retains full
+tie resolution subject to its budget.
+
 ## Branch and bound
 
 Exact search uses the same aligned gaps and lazily considers later legal

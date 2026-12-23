@@ -224,11 +224,18 @@ class SearchResult:
     placement: Placement | None
     work: int
     complete: bool
+    at_bound: bool = False
+    contour_work: int = 0
+    from_contour: bool = False
 
 
 def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | None,
-          budget: int) -> SearchResult:
-    """Depth-first branch and bound. Exhaustion is diagnostic, never a certificate."""
+          budget: int, *, stop_at_bound: bool = False) -> SearchResult:
+    """Depth-first branch and bound. Exhaustion is diagnostic, never a certificate.
+
+    Automatic mode also tries interval packing at the lower bound. It may
+    stop at that cost without resolving lexicographic ties.
+    """
     pools = {p.id: p for p in instance.pools}
     families = _families(instance, pools, limits)
     edges = set(instance.conflicts)
@@ -255,8 +262,28 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
         best = (sum(pool_heights(instance, incumbent).values()), tuple(by_id[k] for k in families))
         if best == (minimum, tuple(first.values())):
             return SearchResult(incumbent, 0, True)
+        if stop_at_bound and best[0] == minimum:
+            return SearchResult(incumbent, 0, False, at_bound=True)
     if not budget:
         return SearchResult(incumbent, 0, False)
+
+    contour_work = 0
+    from_contour = False
+    if stop_at_bound:
+        from ._contour import propose
+
+        candidate, contour_work = propose(instance, minimum, budget)
+        if candidate is not None and not check_placement(instance, candidate):
+            extents = pool_heights(instance, candidate)
+            key = (sum(extents.values()), tuple((r["pool"], r["offset"]) for r in candidate))
+            if all(h <= limits[p] for p, h in extents.items()) and (best is None or key < best):
+                incumbent, best, from_contour = candidate, key, True
+                if best[0] == minimum:
+                    return SearchResult(candidate, contour_work, False, at_bound=True,
+                                        contour_work=contour_work, from_contour=True)
+        if contour_work == budget:
+            return SearchResult(incumbent, contour_work, False, contour_work=contour_work,
+                                from_contour=from_contour)
 
     def choices(family: _Family) -> Iterator[_Location]:
         total = sum(heights.values())
@@ -278,7 +305,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
 
     # If the primary objective is already tight, decide ties in input order.
     order = list(families.values()) if best and best[0] == minimum else _order(families, edges)
-    work = 0
+    work = contour_work
     stack = [choices(order[0])]
     previous: list[int] = []
     while stack:
@@ -291,7 +318,8 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             stack.pop()
             continue
         if work >= budget:
-            return SearchResult(incumbent, work, False)
+            return SearchResult(incumbent, work, False, contour_work=contour_work,
+                                from_contour=from_contour)
         work += 1
         pool, offset = choice
         placed[root.id] = choice
@@ -304,5 +332,8 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
         candidate = _placement(instance, placed)
         if not check_placement(instance, candidate):
             incumbent = candidate
+            from_contour = False
             best = (sum(heights.values()), tuple(placed[k] for k in families))
-    return SearchResult(incumbent, work, True)
+            if stop_at_bound and best[0] == minimum:
+                return SearchResult(incumbent, work, False, at_bound=True, contour_work=contour_work)
+    return SearchResult(incumbent, work, True, contour_work=contour_work, from_contour=from_contour)
