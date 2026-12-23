@@ -343,7 +343,7 @@ class TestCore(unittest.TestCase):
         self.assertEqual(memory.verify_evidence(instance, global_result)["status"], "unknown")
 
     def test_automatic_candidates_keep_a_checked_incumbent(self) -> None:
-        instance = memory.parse_instance(_raw([_buffer("0", 2, alignment=2)], 6))
+        instance = memory.parse_instance(_raw([_buffer("0", 2, alignment=4)], 6))
         result = memory.plan(instance, _placement(4), auto=True, idealloc=lambda _: _placement(5))
         details = {row["candidate"]: row for row in result["evidence"]["candidates"]}
         self.assertEqual(details["two-stack"]["status"], "unsupported")

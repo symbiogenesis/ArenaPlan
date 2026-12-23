@@ -4,7 +4,7 @@
 
 Only the recognized one-pool interval subset is converted. The structural
 producer supplies feasible candidates, while optimality certification remains
-the portable planner's separate finite replay. No exponential fallback is used.
+the portable planner's separate replay. No exponential fallback is used.
 """
 
 from dataclasses import asdict
@@ -38,19 +38,24 @@ def convert(instance: planner.Instance, *, max_objects: int) -> memory.Case:
         raise planner.UnsupportedError("two-stack does not support explicit conflicts")
     objects = []
     for buffer in instance.buffers:
-        if buffer.size == 0 or buffer.alignment != 1 or len(buffer.intervals) != 1:
+        if buffer.size == 0 or len(buffer.intervals) != 1:
             raise planner.UnsupportedError(
-                f"two-stack {buffer.id}: requires positive size, unit alignment and one nonempty interval")
+                f"two-stack {buffer.id}: requires positive size and one nonempty interval")
         if buffer.fixed_pool is not None or buffer.fixed_offset is not None:
             raise planner.UnsupportedError(f"two-stack {buffer.id}: fixed locations are unsupported")
         if buffer.alias_of is not None or buffer.alias_offset:
             raise planner.UnsupportedError(f"two-stack {buffer.id}: aliases are unsupported")
         start, end = buffer.intervals[0]
-        objects.append(memory.Object(buffer.id, pool.id, buffer.size, buffer.size, 1,
+        objects.append(memory.Object(buffer.id, pool.id, buffer.size, buffer.size, buffer.alignment,
                                      start, end, end, end, end, 0))
-    return memory.Case(instance.name, "portable-instance:" + planner.instance_digest(instance),
+    case = memory.Case(instance.name, "portable-instance:" + planner.instance_digest(instance),
                        "unchanged-half-open-intervals", (memory.Arena(pool.id, pool.id, pool.capacity),),
                        tuple(objects))
+    try:
+        structure.common_unit(case)
+    except memory.CaseError as error:
+        raise planner.UnsupportedError(f"two-stack: {error}") from error
+    return case
 
 
 class TwoStackCandidate:
@@ -81,6 +86,7 @@ class TwoStackCandidate:
 
     def _produce(self, instance: planner.Instance) -> planner.Placement:
         case = convert(instance, max_objects=self.max_objects)
+        self.last_evidence["unit_bytes"] = structure.common_unit(case)
         colouring = structure.two_colouring(case)
         self.last_evidence["crossing_graph"] = colouring
         if not colouring["bipartite"]:

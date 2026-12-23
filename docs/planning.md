@@ -146,13 +146,15 @@ inputs. A checked infeasibility result has no placement. `verify` returns
 
 ## Two-stack placement
 
-For a single unreserved pool with unit alignment and one positive-size
-interval per buffer, connect two intervals if they overlap and neither
+For a single unreserved pool with one interval per positive-size buffer
+and every size a multiple of every alignment, connect two intervals if they overlap and neither
 contains the other. If this crossing graph is bipartite, each color
 forms a set of nested or disjoint lifetimes. Pack one color upward from
 zero and the other downward from the peak sum of simultaneously live
 bytes. The two stacks fit because their combined live size never exceeds
-that peak. The ordinary checker validates the candidate independently.
+that peak. Each base is a sum or difference of whole sizes and therefore
+satisfies every alignment. The pool capacity need not be a multiple of
+the common unit. The ordinary checker validates the candidate independently.
 
 Use `--two-stack --two-stack-max-objects N` with `plan`. The explicit
 bound limits the quadratic recognition step. The method declines fixed

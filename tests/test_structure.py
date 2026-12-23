@@ -69,10 +69,27 @@ class TestStructure(unittest.TestCase):
         ensure([(o.start, o.reuse) for o in case.objects] == [b.intervals[0] for b in instance.buffers],
                "conversion copies endpoint values exactly")
 
+    def test_common_unit_preserves_exact_bytes_and_alignments(self) -> None:
+        raw, _ = fixture([[0, 2], [1, 3], [2, 4]], (12, 6, 6))
+        raw["pools"][0]["capacity"] = 19
+        for b, alignment in zip(raw["buffers"], (2, 3, 6), strict=True):
+            b["alignment"] = alignment
+        instance = planner.parse_instance(raw)
+        candidate = structure.TwoStackCandidate(max_objects=3)
+        rows = candidate(instance)
+        self.assertEqual(planner.pool_heights(instance, rows), {"pool": 18})
+        self.assertEqual(candidate.last_evidence["unit_bytes"], 6)
+        self.assertEqual([obj.alignment for obj in structure.convert(instance, max_objects=3).objects],
+                         [2, 3, 6])
+        # Divisibility by each object's own alignment is insufficient.
+        raw["buffers"][0]["size"] = 10
+        with self.assertRaisesRegex(planner.UnsupportedError, "multiple of every alignment"):
+            candidate(planner.parse_instance(raw))
+
     def test_unsupported_preserves_baseline(self) -> None:
         original, baseline = fixture([[0, 2], [1, 3]], (2, 2))
         variants: list[tuple[dict[str, Any], planner.Placement, str]] = []
-        for key, value, reason in (("alignment", 2, "unit alignment"),
+        for key, value, reason in (("alignment", 3, "multiple of every alignment"),
                                    ("intervals", [], "one nonempty interval"),
                                    ("intervals", [[0, 1], [2, 3]], "one nonempty interval"),
                                    ("size", 0, "positive size"),

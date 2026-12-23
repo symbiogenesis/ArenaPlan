@@ -6,6 +6,8 @@
 * [Certification](docs/planning.md#certification-and-replay) can prove
   optimality from simultaneous demand and explicit conflicts without
   Cartesian enumeration. Contract replay now checks JSON number types.
+* Two-stack placement accepts aligned objects when every size is
+  divisible by every alignment.
 
 ## 0.1.0 (2026-12-22)
 

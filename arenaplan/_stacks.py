@@ -3,9 +3,18 @@
 """Partition a crossing graph and pack two families of nested or disjoint lifetimes."""
 
 from collections import deque
+from math import gcd
 from typing import Any
 
 from arenaplan import _intervals as memory
+
+
+def common_unit(case: memory.Case) -> int:
+    """Every stack offset is a sum or difference of whole object sizes."""
+    unit = gcd(*(obj.size for obj in case.objects))
+    if any(unit % obj.alignment for obj in case.objects):
+        raise memory.CaseError("every size must be a multiple of every alignment")
+    return unit
 
 
 def crossing_pairs(case: memory.Case) -> list[tuple[str, str]]:
@@ -28,8 +37,9 @@ def laminar_placement(case: memory.Case) -> list[dict[str, Any]]:
     their objects consecutively. The independent checker runs after construction;
     its quadratic replay is separate from the sorting/stack algorithm's cost.
     """
-    if len(case.arenas) != 1 or any(o.alignment != 1 for o in case.objects):
-        raise memory.CaseError("laminar theorem requires one arena and unit alignment")
+    if len(case.arenas) != 1:
+        raise memory.CaseError("laminar theorem requires one arena")
+    common_unit(case)
     stack: list[tuple[memory.Object, int]] = []
     placement: list[dict[str, Any]] = []
     for obj in sorted(case.objects, key=lambda o: (o.start, -o.reuse, o.id)):
@@ -109,8 +119,9 @@ def two_stack_placement(case: memory.Case, lower: list[str],
     upper stack exactly its own load below the charged load, so the two never meet
     and the span equals the charged load, which is also a lower bound.
     """
-    if len(case.arenas) != 1 or any(o.alignment != 1 for o in case.objects):
-        raise memory.CaseError("two-stack theorem requires one arena and unit alignment")
+    if len(case.arenas) != 1:
+        raise memory.CaseError("two-stack theorem requires one arena")
+    common_unit(case)
     if set(lower) | set(upper) != {o.id for o in case.objects} or set(lower) & set(upper):
         raise memory.CaseError("two-stack halves must partition the family")
     arena = case.arenas[0]
