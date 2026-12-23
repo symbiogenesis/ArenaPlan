@@ -81,7 +81,9 @@ def propose(instance: Instance, limits: dict[str, int], families: dict[str, _Fam
 
     remaining = _MAX_SUPPORTS
 
-    def propagate(state: list[int], queue: deque[int]) -> bool:
+    def propagate(state: list[int], reasons: list[int], queue: deque[int]) -> int | None:
+        # A domain's reason is a bitset of decisions sufficient for all its
+        # exclusions. A domain wiped out with no decisions has reason zero.
         nonlocal remaining
         pending = set(queue)
         while queue:
@@ -92,18 +94,19 @@ def propose(instance: Instance, limits: dict[str, int], families: dict[str, _Fam
                 for bit in _bits(state[i]):
                     remaining -= 1
                     if remaining < 0:
-                        return False
+                        return 0
                     unsupported &= ~allowed[bit]
                     if not unsupported:
                         break
                 if unsupported:
                     state[j] ^= unsupported
+                    reasons[j] |= reasons[i]
                     if not state[j]:
-                        return False
+                        return reasons[j]
                     if j not in pending:
                         queue.append(j)
                         pending.add(j)
-        return True
+        return None
 
     work = 1
 
@@ -128,18 +131,27 @@ def propose(instance: Instance, limits: dict[str, int], families: dict[str, _Fam
                   for f, options, mask in zip(groups, locations, state, strict=True)}
         return _placement(instance, placed)
 
-    def visit(state: list[int]) -> Placement | None:
+    def visit(state: list[int], reasons: list[int]) -> Placement | int | None:
+        """Return a layout, a conflict bitset, or None at a cutoff."""
         nonlocal work, remaining
-        # Fewest remaining locations first. A high unresolved degree breaks ties.
-        i = min((k for k, mask in enumerate(state) if mask.bit_count() > 1),
-                key=lambda k: (state[k].bit_count(), -sum(state[j].bit_count() > 1 for j in arcs[k]),
-                               -groups[k].root.size), default=None)
+
+        def order(k: int) -> tuple[int, int, int]:
+            count = state[k].bit_count()
+            size = groups[k].root.size
+            if policy == "degree":
+                return -len(arcs[k]), count, -size
+            unresolved = sum(state[j].bit_count() > 1 for j in arcs[k])
+            if policy == "fewest":
+                return count, -unresolved, -size
+            return -size, count, -unresolved
+
+        i = min((k for k, mask in enumerate(state) if mask.bit_count() > 1), key=order, default=None)
         if i is None:
             return compact(state)
         neighbors = [(state[j], state[j].bit_count(), allowed) for j, allowed in arcs[i].items()
                      if state[j].bit_count() > 1]
         remaining -= len(neighbors) * state[i].bit_count()
-        if work >= budget or remaining < 0:
+        if work >= cutoff or remaining < 0:
             return None
 
         def priority(bit: int) -> tuple[int, int, int]:
@@ -152,20 +164,51 @@ def propose(instance: Instance, limits: dict[str, int], families: dict[str, _Fam
                 left = (mask & allowed[bit]).bit_count()
                 fewest = min(fewest, left)
                 loss += 256 * (count - left) // count
-            return -fewest, loss, -locations[i][bit][1]
+            offset = locations[i][bit][1]
+            if policy == "high":
+                return -offset, loss, -fewest
+            if policy == "low":
+                return offset, loss, -fewest
+            if policy == "loss":
+                return loss, -fewest, -offset
+            return -fewest, loss, -offset
 
+        decision = 1 << i
+        conflict = reasons[i]
         for bit in sorted(_bits(state[i]), key=priority):
-            if work >= budget or remaining < 0:
-                break
+            if work >= cutoff or remaining < 0:
+                return None
             work += 1
             child = state.copy()
             child[i] = 1 << bit
-            if propagate(child, deque([i])):
-                answer = visit(child)
-                if answer is not None:
-                    return answer
-        return None
+            causes = reasons.copy()
+            causes[i] = decision
+            answer = propagate(child, causes, deque([i]))
+            if answer is None:
+                answer = visit(child, causes)
+            if remaining < 0:
+                return None
+            if not isinstance(answer, int):
+                return answer
+            if not answer & decision:
+                # The failure does not depend on this choice. Jump past
+                # siblings that would leave all its causes unchanged.
+                return answer
+            conflict |= answer ^ decision
+        return conflict
 
-    if not propagate(domains, deque(range(len(groups)))):
+    reasons = [0] * len(groups)
+    if propagate(domains, reasons, deque(range(len(groups)))) is not None:
         return None, work
-    return visit(domains), work
+    # A narrow choice near the leaves can hide a poor early decision.
+    # Reuse the arc tables and root propagation across bounded restarts.
+    # Reserve an uninterrupted final pass for larger budgets.
+    policies = ("fewest", "loss", "high", "degree", "low", "fewest")
+    for index, policy in enumerate(policies):
+        cutoff = budget if index == len(policies) - 1 else min(budget, work + max(32, 2 * len(groups)))
+        result = visit(domains, reasons)
+        if isinstance(result, list):
+            return result, work
+        if result is not None or work >= budget or remaining < 0:
+            break
+    return None, work

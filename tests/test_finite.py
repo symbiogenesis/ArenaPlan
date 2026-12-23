@@ -94,6 +94,18 @@ class TestFinite(unittest.TestCase):
             self.assertLessEqual(result["evidence"]["search_work"], 500)
             self.assertEqual(ap.verify_evidence(inst, result, work_budget=0)["status"], "checked feasible")
 
+    def test_restarts_recover_difficult_seeds_without_the_hidden_witness(self):
+        for family, index, trial in (("tiles", 8, 1), ("relay", 3, 0), ("relay", 5, 0)):
+            inst = stress.generate(family, 91, index, trial).instance
+            rows, work = propose(inst, 240)
+            self.assertTrue(1 <= work <= 240)
+            self.assertFalse(ap.check_placement(inst, rows))
+            for cutoff in (32, 49, 50, 97, 98):
+                candidate, used = propose(inst, cutoff)
+                self.assertLessEqual(used, cutoff)
+                if candidate is not None:
+                    self.assertFalse(ap.check_placement(inst, candidate))
+
     def test_huge_addresses_skip_wide_domains_and_keep_sparse_ones(self):
         limit = 2**63 - 1
         raw = {"name": "huge", "pools": [{"id": "p", "capacity": limit}],

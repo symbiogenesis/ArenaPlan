@@ -42,8 +42,20 @@ neighbor choices. Ties favor higher addresses to complement the
 earlier low-address greedy passes. With no undecided neighbor it
 prefers a low address.
 
-Each trial fixes one location, propagates the decision and backtracks
-on failure. Once every domain is a singleton, the search keeps that
+Each trial fixes one location and propagates the decision. The pass
+records which decisions contributed to each domain reduction. If a
+domain empties, it can skip decisions outside the conflict and jump
+back to an earlier responsible choice. This is conflict-directed backjumping.
+
+After `max(32, 2 × family_count)` trials without a fit, the pass can
+restart from the propagated initial domains. It tries large buffers
+first with the least cumulative loss of options, then with high
+addresses first. It also tries high-degree roots first and large roots
+at low addresses. A final pass uses the original order for the remaining
+budget. All attempts share the same compatibility tables, step allowance
+and cap on support checks.
+
+Once every domain is a singleton, the search keeps that
 fit and spends any remaining allowance on one compaction pass.
 It considers families in increasing address order, moving each to
 its lowest compatible start within the chosen pool.
