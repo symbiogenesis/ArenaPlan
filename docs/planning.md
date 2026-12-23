@@ -203,7 +203,10 @@ satisfies every alignment. The pool capacity need not be a multiple of
 the common unit. The ordinary checker validates the candidate independently.
 
 Use `--two-stack --two-stack-max-objects N` with `plan`. The explicit
-bound limits the quadratic recognition step. The method declines fixed
+bound limits the quadratic recognition step. Breadth-first traversal
+scans neighbors in ID order as needed, so it can stop at the first odd
+cycle and uses linear space even on a dense crossing graph.
+The method declines fixed
 locations, views, extra conflicts, unsupported shapes and odd cycles.
 A refusal leaves the baseline available. It says nothing about whether
 another method can reach the same peak. Request `--certify` separately

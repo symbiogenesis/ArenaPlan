@@ -76,33 +76,36 @@ def _odd_cycle(left: str, right: str, parent: dict[str, str | None]) -> list[str
 
 def two_colouring(case: memory.Case) -> dict[str, Any]:
     """Two-colour the crossing graph; a failure carries an odd cycle of crossing pairs."""
-    identifiers = sorted(o.id for o in case.objects)
-    # Sorted pairs visit each node's smaller neighbours first, then its larger ones.
-    adjacency: dict[str, list[str]] = {i: [] for i in identifiers}
-    for left, right in crossing_pairs(case):
-        adjacency[left].append(right)
-        adjacency[right].append(left)
+    # Scan neighbours when BFS reaches a node, in the same ID order as
+    # sorted crossing pairs. This keeps linear storage even on dense graphs
+    # and lets an early odd cycle avoid examining the rest of the graph.
+    objects = sorted(case.objects, key=lambda o: o.id)
     colour: dict[str, int] = {}
     parent: dict[str, str | None] = {}
-    for root in identifiers:
-        if root in colour:
+    for root in objects:
+        if root.id in colour:
             continue
-        colour[root] = 0
-        parent[root] = None
+        colour[root.id] = 0
+        parent[root.id] = None
         queue = deque([root])
         while queue:
-            node = queue.popleft()
-            for other in adjacency[node]:
+            current = queue.popleft()
+            node, start, end = current.id, current.start, current.reuse
+            for candidate in objects:
+                if not (start < candidate.start < end < candidate.reuse
+                        or candidate.start < start < candidate.reuse < end):
+                    continue
+                other = candidate.id
                 if other not in colour:
                     colour[other] = 1 - colour[node]
                     parent[other] = node
-                    queue.append(other)
+                    queue.append(candidate)
                 elif colour[other] == colour[node]:
                     return {"bipartite": False, "lower": None, "upper": None,
                             "odd_cycle": _odd_cycle(node, other, parent)}
     return {"bipartite": True,
-            "lower": [i for i in identifiers if colour[i] == 0],
-            "upper": [i for i in identifiers if colour[i] == 1],
+            "lower": [o.id for o in objects if colour[o.id] == 0],
+            "upper": [o.id for o in objects if colour[o.id] == 1],
             "odd_cycle": None}
 
 
