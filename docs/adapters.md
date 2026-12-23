@@ -2,8 +2,10 @@
 
 ArenaPlan ships its own [adapter code](../arenaplan/adapters.py) and
 [interface pins](../arenaplan/native/interfaces.json). The frameworks
-themselves are external. The Python tests exercise interface fixtures.
-Validate your actual export and runtime separately.
+themselves are external. See the [measured comparison](benchmarks.md),
+[MiniMalloc run](minimalloc.md) and [TFLite Micro model replays](models.md)
+for the pinned integrations. The offline tests use retained traces and
+interface fixtures.
 
 ## MiniMalloc
 
