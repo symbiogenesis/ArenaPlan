@@ -1,0 +1,5 @@
+{
+  "name": "one-byte-query",
+  "pools": [{"id": "scratch", "capacity": 2}],
+  "buffers": [{"id": "x", "size": 1, "allowed_pools": ["scratch"], "intervals": [[0, 1]]}]
+}
