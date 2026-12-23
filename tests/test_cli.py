@@ -4,12 +4,14 @@
 
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from arenaplan import cli, resources
 from arenaplan import core as planner
@@ -243,3 +245,71 @@ class TestCli(unittest.TestCase):
             args = ["solve", "--instance", str(instance)]
             self.assertEqual(invoke(args)[1]["evidence"]["pool_heights"], {"A": 12})
             self.assertEqual(invoke([*args, "--work-budget", "0"])[0], 1)
+
+    def test_auto_bridge_failure_and_limits(self) -> None:
+        examples = Path(cli.__file__).resolve().parents[1] / "examples"
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp, "bridge")
+            args = ["plan", "--instance", str(examples / "instance.json"), "--auto",
+                    "--baseline", str(examples / "baseline.json"), "--idealloc", str(exe),
+                    "--native-output", tmp, "--iterations", "2", "--native-timeout", "1"]
+            self.assertEqual(invoke(args)[0], 2)
+            args.extend(["--idealloc-sha256", hashlib.sha256(b"fixture").hexdigest()])
+            for outcome in ("FileNotFoundError", "TimeoutExpired"):
+                if outcome == "TimeoutExpired":
+                    exe.write_bytes(b"fixture")
+                with patch("arenaplan.idealloc.subprocess.run", side_effect=subprocess.TimeoutExpired("fixture", 1)):
+                    code, report = invoke(args)
+                self.assertEqual(code, 0)
+                self.assertEqual(report["evidence"]["pool_heights"], {"scratch": 7})
+                attempts = {row["candidate"]: row for row in report["evidence"]["candidates"]}
+                self.assertEqual(attempts["two-stack"]["status"], "checked feasible")
+                self.assertIn(outcome, attempts["idealloc"]["findings"][0])
+                self.assertEqual(attempts["idealloc"]["details"]["iterations"], 2)
+                self.assertEqual(attempts["idealloc"]["details"]["timeout_seconds"], 1)
+
+    def test_saved_lrat_workflow(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            instance, solver, checker, report, receipt = (Path(tmp, x) for x in ("i", "s", "c", "r", "proof"))
+            instance.write_text(json.dumps({"name": "one", "pools": [{"id": "A", "capacity": 2}],
+                                            "buffers": [{"id": "x", "size": 1, "allowed_pools": ["A"]}]}))
+            report.write_text(json.dumps(invoke(["solve", "--instance", str(instance)])[1]))
+            solver.write_bytes(b"producer")
+            checker.write_bytes(b"checker")
+            options = ["--instance", str(instance), "--cadical", str(solver), "--lrat-checker", str(checker),
+                       "--native-output", tmp, "--native-timeout", "3", "--max-certificate-bytes", "1024"]
+            produce = ["certify-lrat", "--candidate", str(report), "--conflict-budget", "70", *options]
+            replay = ["replay-lrat", "--evidence", str(receipt), *options]
+
+            def process(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+                self.assertEqual(kwargs["timeout"], 5)
+                if str(solver.resolve()) in command:
+                    self.assertIn("70", command)
+                    Path(command[-1]).write_bytes(b"fixture")
+                    status, output = 20, b"s UNSATISFIABLE"
+                else:
+                    self.assertIn(str(checker.resolve()), command)
+                    self.assertEqual(Path(command[-1]).read_bytes(), b"fixture")
+                    status, output = 0, b"s VERIFIED UNSAT"
+                kwargs["stdout"].write(output)
+                return subprocess.CompletedProcess(command, status)
+
+            with patch("arenaplan.certificates.shutil.which", return_value="prlimit"), \
+                    patch("arenaplan.certificates.subprocess.run", side_effect=process) as run:
+                code, result = invoke(produce)
+                self.assertEqual(code, 0, result)
+                self.assertEqual(result["evidence"]["status"], "checked optimal")
+                receipt.write_text(json.dumps(result))
+                self.assertEqual(invoke(replay)[0], 0)
+                self.assertEqual(run.call_count, 3)
+                Path(result["evidence"]["artifacts"]["lrat"]).write_bytes(b"tampered")
+                self.assertEqual(invoke(replay)[0], 2)
+                code, stopped = invoke([*produce, "--max-variables", "1"])
+                self.assertEqual(code, 1)
+                self.assertEqual(stopped["evidence"]["status"], "checked feasible")
+                self.assertEqual(run.call_count, 3)
+            for args in (["solve", "--cadical", "unused"], [*produce, "--proof", "unused"],
+                         [*replay, "--conflict-budget", "0"], [*replay, "--max-work", "0"]):
+                code, result = invoke(args)
+                self.assertEqual(code, 2)
+                self.assertFalse(result["input_sha256"])

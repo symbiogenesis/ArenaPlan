@@ -103,6 +103,23 @@ def try_idealloc(instance, baseline, executable, reviewed_sha256):
     return result, candidate.last_evidence
 ```
 
+To include the bridge in the CLI candidate selection, supply the
+executable and a previously reviewed digest. The invocation below tries
+the automatic portfolio and saves a checked result for
+[optional native certification](certificates.md#use-saved-inputs-from-the-cli).
+
+```sh
+python -m arenaplan plan --instance examples/instance.json --baseline examples/baseline.json \
+  --auto --idealloc "$BRIDGE" --idealloc-sha256 "$BRIDGE_SHA256" \
+  --iterations 1 --native-timeout 15 --native-output build/idealloc --json > result.json
+```
+
+The same native flags work with `solve`. Iterations range from 1 to 100
+and timeouts from 1 to 300 seconds. The defaults are one iteration and
+30 seconds. The bridge's diagnostic record appears under the idealloc
+entry of `evidence.candidates`. See the [retained measurements](../benchmarks/results.md)
+for three independent runs on each eligible case.
+
 Each job needs a positive size, unit alignment and a single nonempty
 half-open interval in one unreserved pool. Extra conflicts, aliases and
 fixed offsets are unsupported. Doubled endpoint ranks preserve overlap

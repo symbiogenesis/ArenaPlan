@@ -10,7 +10,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from arenaplan import adapters, contracts, resources, structure
+from arenaplan import _native_cli, adapters, contracts, resources, structure
 from arenaplan import core as planner
 from arenaplan._corpus import service_demo
 
@@ -28,7 +28,8 @@ def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(prog="arenaplan", description=__doc__)
     result.add_argument("action", choices=("plan", "check", "solve", "verify", "demo", "contracts",
-                                          "resources", "resource-proof", "demo-tflm", "structure-corpus"))
+                                          "resources", "resource-proof", "demo-tflm", "structure-corpus",
+                                          "certify-lrat", "replay-lrat"))
     result.add_argument("--instance", type=Path, help="portable instance JSON")
     result.add_argument("--baseline", type=Path, help="standing placement JSON, checked first")
     result.add_argument("--candidate", type=Path, action="append", default=[],
@@ -38,8 +39,9 @@ def parser() -> argparse.ArgumentParser:
                         help="resource contract JSON including placement, budgets and event costs")
     result.add_argument("--evidence", type=Path, help="complete result JSON for independent replay")
     result.add_argument("--mode", choices=("global", "limited"), help="solve scope (default global)")
-    result.add_argument("--pool-limits", type=Path, help="JSON map of per-pool limits for limited solve")
+    result.add_argument("--pool-limits", type=Path, help="JSON map of per-pool limits for limited solve or LRAT")
     result.add_argument("--auto", action="store_true", help="try greedy, bounded two-stack and exact search")
+    _native_cli.add_options(result)
     result.add_argument("--work-budget", type=int,
                         help="search steps (default 100000 for solve or --auto, otherwise 0)")
     result.add_argument("--certify", action="store_true", help="request independent finite optimality replay")
@@ -63,7 +65,7 @@ def source_identity() -> dict[str, str]:
     """Use the same package-relative names in the checkout and installed wheels."""
     package = Path(__file__).resolve().parent
     names = ("__init__.py", "__main__.py", "cli.py", "core.py", "contracts.py",
-             "_search.py", "resources.py", "adapters.py", "structure.py", "_stacks.py",
+             "_search.py", "_native_cli.py", "resources.py", "adapters.py", "structure.py", "_stacks.py",
              "_intervals.py", "_corpus.py", "proofs/MemoryPlannerContracts.v",
              "proofs/MemoryPlannerResources.v", "proofs/MemoryPlannerCertificates.v",
              "proofs/MemoryPlannerPlacement.v", "proofs/MemoryPlannerQuery.v", "native/interfaces.json",
@@ -86,15 +88,16 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     # Refuse unused inputs and controls before dispatch can silently replace a
     # caller's standing plan, contract, evidence or requested work with defaults.
     option_actions: dict[str, set[str]] = {
-        "instance": {"plan", "check", "solve", "verify"},
+        **_native_cli.OPTIONS,
+        "instance": {"plan", "check", "solve", "verify", "certify-lrat", "replay-lrat"},
         "mode": {"solve"},
-        "pool_limits": {"solve"},
+        "pool_limits": {"solve", "certify-lrat"},
         "auto": {"plan", "solve"},
         "baseline": {"plan"},
-        "candidate": {"plan", "check"},
+        "candidate": {"plan", "check", "certify-lrat"},
         "contract": {"contracts"},
         "resource_budget": {"resources", "resource-proof"},
-        "evidence": {"verify"},
+        "evidence": {"verify", "replay-lrat"},
         "work_budget": {"plan", "solve", "demo"},
         "replay_budget": {"plan", "solve", "demo", "verify", "resources", "resource-proof"},
         "certify": {"plan", "solve", "demo"},
@@ -107,6 +110,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         if supplied and args.action not in actions:
             flag = "--" + option.replace("_", "-")
             raise ValueError(f"{flag} is only supported by {', '.join(sorted(actions))}")
+    _native_cli.validate(args)
     if args.action == "solve" and (args.mode == "limited") != (args.pool_limits is not None):
         raise ValueError("--pool-limits is required exactly when --mode limited is used")
     if args.auto and args.two_stack:
@@ -160,9 +164,14 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     limits = read_json(args.pool_limits, inputs) if args.pool_limits is not None else None
     if args.pool_limits is not None and not isinstance(limits, dict):
         raise ValueError("--pool-limits requires a JSON object")
+    if args.action in _native_cli.LRAT:
+        payload = read_json(args.evidence, inputs) if args.evidence else None
+        if args.candidate:
+            payload = read_json(args.candidate[0], inputs)
+        return _native_cli.run_lrat(args, instance, inputs, payload, limits)
     if args.action == "solve":
         return planner.solve(instance, mode=args.mode or "global", pool_limits=limits, auto=args.auto,
-                             work_budget=work_budget,
+                             idealloc=_native_cli.bridge(args), work_budget=work_budget,
                              certify=args.certify, replay_budget=replay_budget)
     if args.action == "verify":
         if args.evidence is None:
@@ -186,7 +195,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     if two_stack is not None:
         candidates.append(two_stack)
     result = planner.plan(instance, baseline, candidates=candidates, auto=args.auto,
-                          work_budget=work_budget, certify=args.certify,
+                          idealloc=_native_cli.bridge(args), work_budget=work_budget, certify=args.certify,
                           replay_budget=replay_budget)
     if two_stack is not None:
         result["two_stack_candidate"] = two_stack.last_evidence
@@ -206,6 +215,8 @@ def main(argv: list[str] | None = None) -> int:
         evidence = result.get("evidence", {})
         if args.action in {"plan", "check", "demo", "solve"}:
             code = 0 if result.get("placement") is not None else 1
+        elif args.action in _native_cli.LRAT:
+            code = 0 if evidence.get("certificate_status") == "checked LRAT refutation" else 1
         elif args.action == "verify":
             code = 0 if evidence.get("status") in {"checked feasible", "checked optimal", "checked infeasible"} else 1
         else:
@@ -223,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
             print(evidence.get("status", result.get("status", "unknown")))
         objective = evidence.get("objective", {})
         if "pool_limits" in objective:
-            mode = objective["mode"]
+            mode = objective.get("mode", "LRAT")
             limits = ", ".join(f"{pool}={limit:,}" for pool, limit in objective["pool_limits"].items())
             print(f"  {mode} search, pool limits in bytes  {limits}")
         if evidence.get("selected_candidate") is not None:

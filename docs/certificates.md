@@ -88,6 +88,58 @@ output directory. Supply `limits` and `timeout` to bound replay independently
 of the recorded budgets. A malformed or changed receipt can raise
 `CertificateError`. Inspect the returned status after every run.
 
+## Use saved inputs from the CLI
+
+On Linux with `prlimit`, set `CADICAL` and `CHECKER` to the trusted
+executable paths. The first command below needs no native tools. The
+[optional idealloc example](adapters.md#idealloc) can also produce
+`result.json`.
+
+```sh
+python -m arenaplan solve --instance examples/instance.json --auto --json > result.json
+python -m arenaplan certify-lrat --instance examples/instance.json --candidate result.json \
+  --native-output build/lrat --cadical "$CADICAL" --lrat-checker "$CHECKER" \
+  --native-timeout 15 --conflict-budget 10000 --json > proof.json
+python -m arenaplan replay-lrat --instance examples/instance.json --evidence proof.json \
+  --native-output build/lrat --cadical "$CADICAL" --lrat-checker "$CHECKER" \
+  --native-timeout 15 --json
+```
+
+`--candidate` accepts a placement array or reads just the placement of
+a saved plan. The native query defaults to full capacities. Pass
+`--pool-limits FILE` with an explicit JSON limit map to reproduce smaller
+ceilings. The LRAT receipt checks that numerical objective. Use the core
+`verify` command for the original baseline non-regression claim.
+Omit `--candidate` to test infeasibility. Use `--proof FILE` in place of
+`--cadical` to supply an existing proof. Replay takes the same executable
+paths for identity checking and runs only the checker. Keep the native
+workspace and the complete report. Never choose tools from an untrusted
+report.
+
+Both commands accept `--max-domain-values`, `--max-variables`,
+`--max-clauses`, `--max-work`, `--max-certificate-bytes` and
+`--native-timeout`. See `python -m arenaplan --help` for defaults.
+`--conflict-budget` applies only to production. Exit 0 requires a checked
+refutation. Exit 1 can still return a checked witness or SAT
+counterexample. Invalid options, unreadable required inputs and malformed
+replay receipts return 2.
+
+## Native verification record
+
+On ARM64 Linux under WSL, CaDiCaL
+`6b3d70b9ce00ecbce3f829bab76d185f0e92618c` produced binary proofs.
+ArenaPlan's wrapper with `lrat_isa` at
+`99b832b501f473f7890f20b99755b5ace86eae48` accepted both proofs and
+their regenerated queries on replay. The pipeline used the checked
+7-byte candidate selected with greedy, two-stack, idealloc and exact
+search enabled. The [one-byte case](query-proof.md) also used the exact
+native DIMACS bytes for the Rocq replay.
+
+| Instance | Inclusive query bound | Variables / clauses | DIMACS SHA-256 | Proof SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| [Pipeline](../examples/instance.json) | 6 | 27 / 234 | `7ff5605ab1ffe6276b36c9279e9eb63cf3173091a14bd11ffafd248a83d806e8` | `7d222acc3ce590f600066d4e4f45dd4a3fd8ed9ada1f1a52461e098f7b39243a` |
+| [One byte](../examples/query.json) | 0 | 3 / 5 | `cb6695fa90301ed582b41d1d2352799cecd6999040a6dcebf256df8ceef45088` | `6380295e93e83ccbee7f7e57671644f6e029b9de45ab9cef774d9d1c3e808a9e` |
+
 ## What the check covers
 
 The caller selects and trusts the native checker. Recorded hashes identify
@@ -97,8 +149,10 @@ runner limits CPU time, elapsed time, address space and file size with
 `prlimit` and a subprocess timeout. It provides no isolation from the host.
 
 The [Rocq model](../arenaplan/proofs/MemoryPlannerCertificates.v) covers the
-finite choice constraints. The Python domain construction, DIMACS emission,
-native build, I/O and individual proof files remain outside that theorem.
+finite choice constraints. A [second validator](query-proof.md) checks
+small concrete formulas against the placement model and exact DIMACS
+serialization. The native build, file handling, LRAT checker and larger
+queries remain separate trust obligations.
 As with any plan, callers must justify the lifetimes and other supplied
 constraints. The [core finite replay](planning.md#selection-and-evidence)
 uses Python enumeration and needs no external tools.
