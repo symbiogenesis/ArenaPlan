@@ -98,6 +98,11 @@ group and 4,096 attempts overall, subject to the remaining budget.
 
 The contour keeps the count of unplaced blocks crossing each cut and
 reuses each block's lowest base across ticks at the same decision.
+During group repair, removal can shorten paths, so the search sweeps
+both ways after removing the group. Each insertion can only lengthen
+paths. The search propagates increases in each direction, using one bit
+per compressed time slice to skip unrelated spans. The [path tests](../tests/test_contour_state.py)
+compare both directions with full recomputation before every insertion.
 
 All passes share the caller's budget. The repairs in steps 3 and 4 retain
 the 512-input and 256-block limits. Each attempted contour placement,
