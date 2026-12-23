@@ -911,7 +911,6 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
               candidates: Iterable[Candidate], budget: int, certify: bool, replay_budget: int,
               auto: bool, idealloc: Candidate | None) -> dict[str, Any]:
     from . import _search
-    from .idealloc import IdeallocCandidate
     from .structure import TwoStackCandidate
 
     digest = _digest(instance)
@@ -961,8 +960,13 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
             if isinstance(error, UnsupportedError):
                 record.update(eligible=False, status="unsupported")
         finally:
-            if isinstance(generator, (TwoStackCandidate, IdeallocCandidate)):
+            if isinstance(generator, TwoStackCandidate):
                 record["details"] = generator.last_evidence
+            elif not internal and callable(generator):
+                from .idealloc import IdeallocCandidate
+
+                if isinstance(generator, IdeallocCandidate):
+                    record["details"] = generator.last_evidence
 
     try:
         for i, generator in enumerate(candidates):

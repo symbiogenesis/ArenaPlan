@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from itertools import combinations
 from math import gcd
 
+from . import _contour
 from .core import (
     MAX_INTEGER,
     Buffer,
@@ -393,9 +394,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             result.at_bound = total == minimum
 
     if stop_at_bound:
-        from ._contour import propose
-
-        candidate, contour_work = propose(instance, minimum, budget)
+        candidate, contour_work = _contour.propose(instance, minimum, budget)
         if contour_work:
             result.contour_work = contour_work
             consider("contour", candidate, contour_work)
