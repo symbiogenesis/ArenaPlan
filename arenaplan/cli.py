@@ -153,28 +153,36 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     if args.action == "demo":
         raw, baseline, candidate = service_demo()
         instance = planner.parse_instance(raw)
+        candidates: list[planner.Candidate] = [candidate]
+    else:
+        if args.instance is None:
+            raise ValueError("--instance is required for this action")
+        instance = planner.parse_instance(read_json(args.instance, inputs))
+    if args.action in {"plan", "demo"}:
+        if args.action == "plan":
+            if args.baseline is None:
+                raise ValueError("plan requires --baseline")
+            baseline = read_json(args.baseline, inputs)
+            candidates = [partial(load_candidate, path, inputs) for path in args.candidate]
         two_stack = structure.TwoStackCandidate(max_objects=args.two_stack_max_objects) if args.two_stack else None
-        demo_candidates: list[planner.Candidate] = [candidate]
         if two_stack is not None:
-            demo_candidates.append(two_stack)
-        result = planner.plan(instance, baseline, candidates=demo_candidates,
-                              work_budget=work_budget, certify=args.certify,
-                              replay_budget=replay_budget)
+            candidates.append(two_stack)
+        result = planner.plan(instance, baseline, candidates=candidates, auto=args.auto,
+                              allow_pool_regression=args.allow_pool_regression,
+                              idealloc=_native_cli.bridge(args), work_budget=work_budget,
+                              certify=args.certify, replay_budget=replay_budget)
         if two_stack is not None:
             result["two_stack_candidate"] = two_stack.last_evidence
-        result.update(instance=raw, baseline=baseline,
-                      measurement_scope="constructed non-ML scratch example, not a target benchmark")
+        if args.action == "demo":
+            result.update(instance=raw, baseline=baseline,
+                          measurement_scope="constructed non-ML scratch example, not a target benchmark")
         return result
-    if args.instance is None:
-        raise ValueError("--instance is required for this action")
-    instance = planner.parse_instance(read_json(args.instance, inputs))
     limits = read_json(args.pool_limits, inputs) if args.pool_limits is not None else None
     if args.pool_limits is not None and not isinstance(limits, dict):
         raise ValueError("--pool-limits requires a JSON object")
     if args.action in _native_cli.LRAT:
-        payload = read_json(args.evidence, inputs) if args.evidence else None
-        if args.candidate:
-            payload = read_json(args.candidate[0], inputs)
+        source = args.candidate[0] if args.candidate else args.evidence
+        payload = read_json(source, inputs) if source else None
         return _native_cli.run_lrat(args, instance, inputs, payload, limits)
     if args.action == "solve":
         return planner.solve(instance, mode=args.mode or "global", pool_limits=limits, auto=args.auto,
@@ -194,20 +202,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
             raise ValueError("check requires exactly one --candidate")
         placement = read_json(args.candidate[0], inputs)
         return planner.plan(instance, placement, work_budget=0)
-    if args.baseline is None:
-        raise ValueError("plan requires --baseline")
-    baseline = read_json(args.baseline, inputs)
-    candidates: list[planner.Candidate] = [partial(load_candidate, path, inputs) for path in args.candidate]
-    two_stack = structure.TwoStackCandidate(max_objects=args.two_stack_max_objects) if args.two_stack else None
-    if two_stack is not None:
-        candidates.append(two_stack)
-    result = planner.plan(instance, baseline, candidates=candidates, auto=args.auto,
-                          allow_pool_regression=args.allow_pool_regression,
-                          idealloc=_native_cli.bridge(args), work_budget=work_budget, certify=args.certify,
-                          replay_budget=replay_budget)
-    if two_stack is not None:
-        result["two_stack_candidate"] = two_stack.last_evidence
-    return result
+    raise ValueError(f"unknown action: {args.action}")
 
 
 def main(argv: list[str] | None = None) -> int:
