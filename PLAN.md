@@ -6,7 +6,7 @@ the standard library alone. Native solvers, frameworks and proof tools stay
 optional.
 
 The sections below retain the original acceptance criteria. Each item links
-to its implementation record or remaining work. See the [planning guide](docs/planning.md)
+to its implementation record. See the [planning guide](docs/planning.md)
 for current behavior and the [contributor guide](CONTRIBUTING.md) for validation.
 
 ## 1. Correctness and first placement (P0)
@@ -167,18 +167,18 @@ These cases were reproduced at `6e0293a`. Regression coverage is in
   changes and late device completion. Save disagreements as regression
   cases and distinguish unsupported inputs from rejected placements.
 
-  [Cross-check report](docs/cross-check.md) covers 21 Python, 14 HoldFast and
+  [Cross-check report](docs/cross-check.md) covers 21 Python, 21 HoldFast and
   11 TFLite Micro decisions, with six generated C consumer runs.
 
-- [ ] **V5 Extend HoldFast coverage with its maintainers.** Share fixtures
+- [x] **V5 Extend HoldFast coverage with its maintainers.** Share fixtures
   for multiple pools, reservations and multiple intervals per buffer.
   Track implementation and proof work in HoldFast. Check agreement on
   the expanded subset before documenting support in ArenaPlan.
 
-  [Seven fixtures](examples/cross-check/expanded.json) are ready.
-  [HoldFast](docs/cross-check.md#holdfast-expansion-fixtures) currently
-  declines these shapes. Maintainer coordination, upstream changes and
-  expanded replay remain open.
+  The [seven fixtures](examples/cross-check/expanded.json) are shared with
+  local HoldFast commit `62731afe`. [Expanded replay](docs/cross-check.md#holdfast-expansion-fixtures)
+  agreed on all 21 decisions. HoldFast passed Windows and Linux validation.
+  The expanded checker and proof commits remain local to HoldFast.
 
 ## 5. Independent releases
 
@@ -195,8 +195,9 @@ These cases were reproduced at `6e0293a`. Regression coverage is in
   prerequisites and visible skips.
 
   [Validation workflow](.github/workflows/validate.yml) builds once for the
-  platform matrix and sends native DIMACS bytes to the proof job. Hosted runs
-  still need confirmation.
+  platform matrix and sends native DIMACS bytes to the proof job. All 19
+  [tag validation jobs](https://github.com/symbiogenesis/ArenaPlan/actions/runs/51233613602)
+  passed, including Python 3.12–3.15 on Linux, Windows and macOS.
 
 - [x] **R3 Version the interchange formats.** Publish JSON schemas for
   instances, placements and evidence. Document compatibility and
@@ -217,15 +218,23 @@ These cases were reproduced at `6e0293a`. Regression coverage is in
   fixtures](tests/test_cli.py) and [offline
   replay](tests/test_certificates.py).
 
-- [ ] **R5 Prepare and publish a release.** Maintain a changelog and
+- [x] **R5 Prepare and publish a release.** Maintain a changelog and
   automate tagged builds. Verify the wheel and source archive include
   licenses, native sources and proofs. Install each in a clean environment,
   replay the documented examples, then publish an approved release to
   PyPI and verify installation by version.
 
-  [Changelog](CHANGELOG.md), [tag builds](.github/workflows/validate.yml) and
-  [clean-install checks](scripts/check_release.py) are in place. An approved
-  release, PyPI publication and verification by version remain open.
+  [ArenaPlan 0.1.0](https://pypi.org/project/arenaplan/0.1.0/) was published
+  from [v0.1.0](https://github.com/symbiogenesis/ArenaPlan/tree/v0.1.0).
+  All 21 [release jobs](https://github.com/symbiogenesis/ArenaPlan/actions/runs/51235058515)
+  passed. [Clean installation](scripts/check_release.py) and example replay
+  passed for both archives. Linux and Windows verified both PyPI hashes and
+  replayed the examples after installing `arenaplan==0.1.0` without a cache.
+
+  | Distribution | SHA-256 |
+  | --- | --- |
+  | `arenaplan-0.1.0-py3-none-any.whl` | `9337bf6ce81dabb87702c2fd3f46c610b4d4cadd6fb35572efb06c15f5b2577d` |
+  | `arenaplan-0.1.0.tar.gz` | `034e8e19117a51e28d8b3eb141005f5c37a29f397de515b37f029e1219eb888d` |
 
 ## 6. Interactive layout viewer
 
