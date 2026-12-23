@@ -25,7 +25,7 @@ _FULL_BUDGET = 4096
 _GROUP_LIMIT = 16
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Block:
     start: int
     end: int
@@ -176,10 +176,14 @@ def _pack(blocks: list[_Block], capacity: int, budget: int,
           reverse: bool) -> tuple[dict[str, int] | None, int]:
     """Build upward from a lower contour. One tried block costs one unit."""
     count = max(b.end for b in blocks)
-    live: list[set[int]] = [set() for _ in range(count)]
+    live: list[list[int]] = [[] for _ in range(count)]
+    # Number of remaining blocks straddling the cut just before each tick.
+    across = [0] * count
     for i, b in enumerate(blocks):
+        across[b.start] -= 1
         for tick in range(b.start, b.end):
-            live[tick].add(i)
+            live[tick].append(i)
+            across[tick] += 1
 
     # At each tick the next base must be between the highest placed end
     # and capacity minus the sum of all remaining live sizes.
@@ -187,8 +191,20 @@ def _pack(blocks: list[_Block], capacity: int, budget: int,
     ceiling = [capacity - sum(blocks[i].size for i in ids) for ids in live]
     placed: dict[int, int] = {}
     work = 0
+    # A block can witness many ticks. Compute its current base at most
+    # once per visit, reusing the scratch space across recursive calls.
+    bases = [0] * len(blocks)
+    seen = [-1] * len(blocks)
 
-    def visit(left: int, right: int) -> bool:
+    def restore(i: int) -> None:
+        b = blocks[i]
+        across[b.start] -= 1
+        for t in range(b.start, b.end):
+            live[t].append(i)
+            across[t] += 1
+            ceiling[t] -= b.size
+
+    def visit(recurse: Callable, left: int, right: int) -> bool:
         nonlocal work
         while left < right and not live[left]:
             left += 1
@@ -202,61 +218,72 @@ def _pack(blocks: list[_Block], capacity: int, budget: int,
         # If no remaining interval straddles a cut, choices on one side
         # cannot help the other. Save the first solution while trying the
         # second side. A split or a placement reduces the remaining count.
-        for cut in range(left + 1, right):
-            if live[cut - 1].isdisjoint(live[cut]):
-                before = len(placed)
-                saved_floor, saved_ceiling = floor[left:cut], ceiling[left:cut]
-                if not visit(left, cut):
-                    return False
-                if visit(cut, right):
-                    return True
-                floor[left:cut], ceiling[left:cut] = saved_floor, saved_ceiling
-                while len(placed) > before:
-                    i, _ = placed.popitem()
-                    for t in range(blocks[i].start, blocks[i].end):
-                        live[t].add(i)
+        if 0 in across[left + 1:right]:
+            cut = across.index(0, left + 1, right)
+            before = len(placed)
+            saved_floor = floor[left:cut]
+            if not recurse(recurse, left, cut):
                 return False
+            if recurse(recurse, cut, right):
+                return True
+            floor[left:cut] = saved_floor
+            while len(placed) > before:
+                i, _ = placed.popitem()
+                restore(i)
+            return False
 
-        ticks = range(left, right)
         # Every tick needs at least one possible bottommost block. An
-        # obstruction elsewhere in its lifetime can rule a block out.
-        for t in ticks:
-            if not any(max(floor[blocks[i].start:blocks[i].end]) <= ceiling[t] for i in live[t]):
+        # obstruction elsewhere in its lifetime can rule a block out. Use
+        # the placement counter as a cache stamp: only a placement can
+        # raise a floor, and all choices are collected before recursing.
+        tick = left
+        for t in range(left, right):
+            bound = ceiling[t]
+            if bound < ceiling[tick] or (reverse and bound == ceiling[tick] and len(live[t]) < len(live[tick])):
+                tick = t
+            for i in live[t]:
+                if seen[i] != work:
+                    b = blocks[i]
+                    bases[i] = max(floor[b.start:b.end])
+                    seen[i] = work
+                if bases[i] <= bound:
+                    break
+            else:
                 return False
-        if reverse:
-            tick = min(ticks, key=lambda t: (ceiling[t], len(live[t])))
-        else:
-            tick = min(ticks, key=ceiling.__getitem__)
         choices = []
         for i in live[tick]:
             b = blocks[i]
             heights = floor[b.start:b.end]
-            base = max(heights)
-            if base <= min(ceiling[b.start:b.end]):
+            base = bases[i] if seen[i] == work else max(heights)
+            # This tick has the lowest ceiling of the subproblem.
+            if base <= ceiling[tick]:
                 lost = base * len(heights) - sum(heights)
                 order = (-b.start, b.end) if reverse else (b.start, -b.end)
                 choices.append((lost, order, -b.size, i, base))
         for _, _, _, i, base in sorted(choices):
             b = blocks[i]
             previous = floor[b.start:b.end]
+            across[b.start] += 1
+            end = base + b.size
             for t in range(b.start, b.end):
-                floor[t] = base + b.size
+                across[t] -= 1
+                floor[t] = end
                 ceiling[t] += b.size
                 live[t].remove(i)
             placed[i] = base
             work += 1
-            if visit(left, right):
+            if recurse(recurse, left, right):
                 return True
             if work >= budget:
                 return False
             del placed[i]
             floor[b.start:b.end] = previous
-            for t in range(b.start, b.end):
-                ceiling[t] -= b.size
-                live[t].add(i)
+            restore(i)
         return False
 
-    if not visit(0, count):
+    # Pass the recursive callback explicitly. A self-reference would keep
+    # this frame and all live lists until a cyclic collection.
+    if not visit(visit, 0, count):
         return None, work
     offsets = {name: base + displacement for i, base in placed.items()
                for name, displacement in blocks[i].members}
