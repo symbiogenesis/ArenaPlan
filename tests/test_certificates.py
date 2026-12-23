@@ -164,7 +164,9 @@ class TestEncoding(unittest.TestCase):
         ensure(encoded.identity()["cnf_sha256"] != cert.encode(instance, objective_bound=0).identity()["cnf_sha256"],
                "different optimization question has same formula identity")
         good = cert.assignment_for_placement(instance, encoded, [{"id": "x", "pool": "a", "offset": 0}])
-        for bad in ([], [999], [*good, -good[0]], [-abs(literal) for literal in good]):
+        self.assertEqual(cert.decode_assignment(instance, encoded, [*good, good[0]]),
+                         [{"id": "x", "pool": "a", "offset": 0}])
+        for bad in ([], [999], [*good[:-1], good[0]], [*good, -good[0]], [-abs(literal) for literal in good]):
             try:
                 cert.decode_assignment(instance, encoded, bad)
             except cert.CertificateError:

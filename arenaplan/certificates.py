@@ -115,7 +115,7 @@ def _pool_limits(instance: planner.Instance, limits: dict[str, int] | None) -> d
     capacities = {pool.id: pool.capacity for pool in instance.pools}
     if limits is None:
         return capacities
-    if not isinstance(limits, dict) or set(limits) != set(capacities):
+    if not isinstance(limits, dict) or limits.keys() != capacities.keys():
         raise CertificateError("pool_limits must name every pool exactly once")
     result = {key: _number(limits[key], "pool limit") for key in capacities}
     if any(result[key] > capacity for key, capacity in capacities.items()):
@@ -176,18 +176,17 @@ def encode(instance: planner.Instance, *, objective_bound: int | None = None,
             if buffer.fixed_pool not in (None, pool_id):
                 continue
             maximum = (caps[pool_id] if buffer.size else pools[pool_id].capacity) - buffer.size
-            if maximum < 0:
+            if (buffer.fixed_offset or 0) > maximum:
                 continue
             if buffer.fixed_offset is not None:
-                candidates: range | tuple[int, ...] = ((buffer.fixed_offset,)
-                    if buffer.fixed_offset <= maximum else ())
-                count = len(candidates)
+                candidates: range | tuple[int, ...] = (buffer.fixed_offset,)
+                count = 1
             else:
                 count = maximum // buffer.alignment + 1
                 candidates = range(0, maximum + 1, buffer.alignment)
             # Charge the full domain before traversing it, including values that
             # will be rejected by reservations. Large capacities fail promptly.
-            if count > limits.max_domain_values or len(choices) + count > limits.max_domain_values:
+            if len(choices) + count > limits.max_domain_values:
                 raise EncodingLimit(f"{buffer.id}: complete placement domain exceeds max_domain_values")
             charge(count)
             for offset in candidates:
@@ -241,9 +240,9 @@ def encode(instance: planner.Instance, *, objective_bound: int | None = None,
         height_variables = group(len(vectors))
         pool_indices = {pool.id: index for index, pool in enumerate(instance.pools)}
         for i, buffer in enumerate(instance.buffers):
+            if not buffer.size:
+                continue
             for choice_index, (pool_id, offset) in enumerate(all_choices[i]):
-                if not buffer.size:
-                    continue
                 pool_index = pool_indices[pool_id]
                 for height_variable, vector in zip(height_variables, vectors, strict=True):
                     charge()
@@ -301,10 +300,11 @@ def decode_assignment(instance: planner.Instance, encoding: Encoding,
     for literal in literals:
         if type(literal) is not int or not 0 < abs(literal) <= encoding.variable_count:
             raise CertificateError("SAT assignment contains an invalid literal")
-        if abs(literal) in values and values[abs(literal)] != (literal > 0):
+        positive = literal > 0
+        if values.setdefault(abs(literal), positive) != positive:
             raise CertificateError("SAT assignment contradicts itself")
-        values[abs(literal)] = literal > 0
-    if set(values) != set(range(1, encoding.variable_count + 1)):
+    # All keys lie in 1..variable_count, so the number of distinct keys suffices.
+    if type(encoding.variable_count) is not int or len(values) != encoding.variable_count:
         raise CertificateError("SAT assignment is incomplete")
     if any(not any(values[abs(literal)] == (literal > 0) for literal in clause)
            for clause in encoding.clauses):
@@ -563,10 +563,11 @@ def _replay(instance: planner.Instance, report: object, backend: Backend, *,
         raise CertificateError("encoding or checker source changed")
     # A receipt cannot enlarge the caller's replay budget.
     recorded = evidence["limits"]
-    if not isinstance(recorded, dict) or recorded.keys() != asdict(limits).keys():
+    caller_limits = asdict(limits)
+    if not isinstance(recorded, dict) or recorded.keys() != caller_limits.keys():
         raise CertificateError("incomplete or unrecognized encoding limits")
     limits = Limits(**{name: min(_number(recorded[name], name, 1), _number(cap, name, 1))
-                       for name, cap in asdict(limits).items()})
+                       for name, cap in caller_limits.items()})
     timeout = min(_number(evidence["timeout_seconds"], "timeout_seconds", 1), _number(timeout, "timeout", 1))
     candidate = report["placement"]
     if evidence["status"] == "checked infeasible" and (
