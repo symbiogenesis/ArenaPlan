@@ -14,13 +14,11 @@ The accompanying Gallina model proves the credit arithmetic and duration bound.
 Correspondence with HoldFast source and this Python implementation remains open.
 """
 
-import copy
-import hashlib
-import json
 from typing import Any
 
 from arenaplan import contracts
 from arenaplan import core as planner
+from arenaplan.contracts import _digest
 
 SCHEMA = "memory-resource-contract-v1"
 ASSUMPTIONS = (
@@ -35,11 +33,6 @@ ASSUMPTIONS = (
 
 class ResourceError(ValueError):
     """Malformed or unplaced resource input cannot establish guaranteed success."""
-
-
-def _digest(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
-                                     allow_nan=False).encode()).hexdigest()
 
 
 def required_credit(events: list[tuple[str, int]]) -> int:
@@ -117,7 +110,7 @@ def analyze_resources(raw: object, *, max_work: int = 1000000) -> dict[str, Any]
     slots = extraction["evidence"]["slots"]
     if len(pool_ids) * slots > max_work:
         raise contracts.UnsupportedContractError("resource pool-slot product exceeds max_work")
-    slot_peaks = {(pool, slot): 0 for pool in pool_ids for slot in range(slots)}
+    slot_peaks = {pool_id: [0] * slots for pool_id in sorted(pool_ids)}
     rows: list[dict[str, Any]] = []
     errors: list[str] = []
     work = maximum_release = 0
@@ -138,7 +131,7 @@ def analyze_resources(raw: object, *, max_work: int = 1000000) -> dict[str, Any]
                 errors.append(f"path {index}, {lease['object']}: reuse bound {release_bound} exceeds {deadline}")
         meters = []
         for slot in range(slots):
-            for pool in sorted(pool_ids):
+            for pool_id, peaks in slot_peaks.items():
                 work += 1
                 if work > max_work:
                     raise contracts.UnsupportedContractError("resource path-pool-slot product exceeds max_work")
@@ -148,7 +141,7 @@ def analyze_resources(raw: object, *, max_work: int = 1000000) -> dict[str, Any]
                     if work > max_work:
                         raise contracts.UnsupportedContractError("resource metering exceeds max_work")
                     ident = f"{lease['object']}@{slot}"
-                    if positioned[ident]["pool"] != pool:
+                    if positioned[ident]["pool"] != pool_id:
                         continue
                     size = buffers[ident].size
                     ticket = f"{ident}#{serial}"
@@ -175,8 +168,8 @@ def analyze_resources(raw: object, *, max_work: int = 1000000) -> dict[str, Any]
                 required = required_credit(credit_events)
                 if required != peak or run_credit(credit_events, required) != required:
                     raise ResourceError("independent credit and occupancy computations disagree")
-                slot_peaks[pool, slot] = max(slot_peaks[pool, slot], required)
-                meters.append({"pool": pool, "slot": slot, "required_credit": required,
+                peaks[slot] = max(peaks[slot], required)
+                meters.append({"pool": pool_id, "slot": slot, "required_credit": required,
                                "events": [{"step": step, "kind": kind, "bytes": amount,
                                            "ticket": ticket} for step, kind, amount, ticket in events]})
         rows.append({"path": index, "outcome": path["outcome"], "elapsed_bound": prefixes[-1],
@@ -184,8 +177,8 @@ def analyze_resources(raw: object, *, max_work: int = 1000000) -> dict[str, Any]
     pools = []
     for pool in instance.pools:
         footprint = contracts._nat(heights[pool.id] + overhead[pool.id], "backed footprint")
-        peak = contracts._nat(overhead[pool.id] + sum(slot_peaks[pool.id, s] for s in range(slots)),
-                              "independent-slot occupancy")
+        credits = slot_peaks[pool.id]
+        peak = contracts._nat(overhead[pool.id] + sum(credits), "independent-slot occupancy")
         if footprint > reserved[pool.id] or reserved[pool.id] > pool.capacity:
             errors.append(f"{pool.id}: checked layout plus overhead does not fit its reserved physical budget")
         if peak > reserved[pool.id]:
@@ -193,7 +186,7 @@ def analyze_resources(raw: object, *, max_work: int = 1000000) -> dict[str, Any]
         pools.append({"pool": pool.id, "reserved_bytes": reserved[pool.id],
                       "layout_span": heights[pool.id], "overhead_bytes": overhead[pool.id],
                       "backed_footprint": footprint, "occupancy_bound": peak,
-                      "slot_credits": [slot_peaks[pool.id, s] for s in range(slots)]})
+                      "slot_credits": credits})
     return {"schema": SCHEMA, "status": "refused resource contract" if errors else "checked resource contract",
             "errors": errors, "scope": "conditional guaranteed success for checked fixed request slots",
             "input_sha256": _digest(source), "contract_sha256": extraction["evidence"]["contract_sha256"],
@@ -271,7 +264,7 @@ def demo_resources(*, compact: bool = False) -> dict[str, Any]:
     placement = [{"id": f"{name}@{slot}", "pool": "scratch", "offset": slot * 4 * unit}
                  for slot in range(4) for name in ("phase-a", "phase-b")]
     overhead = 1 if compact else 64
-    return {"schema": SCHEMA, "contract": copy.deepcopy(contract), "placement": placement,
+    return {"schema": SCHEMA, "contract": contract, "placement": placement,
             "reserved_bytes": {"scratch": 16 * unit + overhead},
             "overhead_bytes": {"scratch": overhead}, "step_bounds": costs,
             "reuse_deadline": 11, "time_unit": "synthetic admitted elapsed ticks"}
