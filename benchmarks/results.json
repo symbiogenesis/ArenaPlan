@@ -8,18 +8,22 @@
     "machine": "aarch64"
   },
   "sources_sha256": {
-    "arenaplan/core.py": "94c188922be73199ad6e410c2b00c1c2b86c786904e6bd625d7eb14d1c1b3576",
-    "arenaplan/_search.py": "5bcb8253e93d8073f906031f8dc99116dec2d8684ec217171d10b3ac742dea5d",
-    "arenaplan/structure.py": "cfacbe64bd0910eb9acbdbfb5c8918cf1319bff965776f75311a34b39497a12c",
+    "arenaplan/core.py": "5bdef155408d961e17d684a19e8af83aa42a201a5432a491a497f081f52989e1",
+    "arenaplan/_search.py": "70e2d28a08540c8e7056d8d3e26ca9c1d29bd4b9762b99b62a0ec013c8957702",
+    "arenaplan/_contour.py": "5f79d6b4a3baeed7dd3bc31dc6414a2f8437595a6d6026841f710ac5bb2b4e8b",
+    "arenaplan/structure.py": "6ce85c2e6a622bd1ec934be8c95b7513ee2245e5ecef5f9328bab3e82d6229dc",
     "arenaplan/_intervals.py": "de664492146e055a8a7ee65aedf0e40e0cddcd9325fdbde9f1f5efc095e7afde",
-    "arenaplan/_stacks.py": "1d7008c0c705eaca3cd356a9ce018ff72b9ed24fd34cd5bc1b50e27e6c175ec7",
-    "arenaplan/idealloc.py": "aa3c43452705004c977bce4fae717c7fbdcaf4378bbee5472eb388d68f95da50",
+    "arenaplan/_stacks.py": "16526bfd34ab38039b00d583cebabe3b8399d1bf7200b82ac78eccca4d77ec6c",
+    "arenaplan/idealloc.py": "cbf6f977e2ae74445fcd6532a813391d675e46321f6f85a33fae8df363708ed0",
     "arenaplan/adapters.py": "c767132922e4b644b1605d887395e77ab5473ad966df19d751697e4485d3594a",
     "benchmarks/audio.py": "513fda8270b937a4cd491cbd5ccb4367c1e00ab59e3e8f882edb015177ee68f8",
-    "benchmarks/compare.py": "fa18dfe6dfcc94bb98234ff1fff3a4d02a886ddafcce1c1e549587f19515fe3a",
+    "benchmarks/challenge.py": "7bb71b006ce2a6b90df59d706d8e9751174dff57e7fcd436fed87893292261ff",
+    "benchmarks/compare.py": "d61f706f2197edff00ee0f99a0056f09dcd92740b4f80d8fdf1b9d29e5c0be87",
     "benchmarks/executorch_run.py": "24701ef0e8961ea7e113d753d8855f94c079f71d8e10ad23ce0035465b9c038d",
     "benchmarks/minimalloc_run.py": "d9ae1e0522437ff7903799168add1b98471fe0b412314aad1d9b4b550dea2d58",
     "benchmarks/models.py": "c496a67a605f24a9664f919dbcac5e6a4ecdce6231f0ecc42efdb241b107343b",
+    "benchmarks/other_planners.py": "34832a7a2fa9d7f9a149f11dc66bb37566c8c436591003e11ff4e8712fbe2177",
+    "benchmarks/scorecard.py": "92ee4f01046832914980869c46efe56e2706a453302f133155d97c1d81709fc2",
     "benchmarks/tflm_run.py": "fa75128b346d5f41c431349d3785743154f0a5a43efd351ffb7b5349d648811a",
     "benchmarks/tflm_run.cpp": "ee2c09a021028385c40ac77c71dd6a3235cf1894f04f75ad54f4a5ba16343786",
     "benchmarks/models.cpp": "45417095fadbeb0c7afa568c61badbf2460bb92c5d59aaf166921b1daa90d510"
@@ -55,7 +59,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "search_work": 2,
+            "search_work": 1,
             "selected": "greedy",
             "status": "checked",
             "placement": [
@@ -78,9 +82,52 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 11778703,
-            "host_kib": 27164,
-            "child_kib": 0
+            "planning_ns": 16995102,
+            "host_kib": 28732,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "328e9451cb2fd380c9a112e3765001abf545f199ad558c9f8e1090ecc2640399",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 9
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "All decode accesses complete before encode starts at tick 2."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 7
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "decode",
+                      "filter"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 7
+                  }
+                ]
+              }
+            }
           }
         ],
         "MiniMalloc": [
@@ -108,9 +155,52 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 3197401,
-            "host_kib": 30216,
-            "child_kib": 0
+            "planning_ns": 2248601,
+            "host_kib": 31352,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "328e9451cb2fd380c9a112e3765001abf545f199ad558c9f8e1090ecc2640399",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 9
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "All decode accesses complete before encode starts at tick 2."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 7
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "decode",
+                      "filter"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 7
+                  }
+                ]
+              }
+            }
           }
         ],
         "ExecuTorch": [
@@ -139,9 +229,52 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 668900,
-            "host_kib": 487004,
-            "child_kib": 178492
+            "planning_ns": 765000,
+            "host_kib": 487204,
+            "child_kib": 178672,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "328e9451cb2fd380c9a112e3765001abf545f199ad558c9f8e1090ecc2640399",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 9
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "All decode accesses complete before encode starts at tick 2."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 7
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "decode",
+                      "filter"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 7
+                  }
+                ]
+              }
+            }
           }
         ],
         "TFLite Micro": [
@@ -168,9 +301,52 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 8655602,
-            "host_kib": 26752,
-            "child_kib": 26624
+            "planning_ns": 10053601,
+            "host_kib": 28732,
+            "child_kib": 28300,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "328e9451cb2fd380c9a112e3765001abf545f199ad558c9f8e1090ecc2640399",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 9
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "All decode accesses complete before encode starts at tick 2."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 7
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "decode",
+                      "filter"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 7
+                  }
+                ]
+              }
+            }
           }
         ],
         "idealloc": [
@@ -197,9 +373,52 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 24636206,
-            "host_kib": 27892,
-            "child_kib": 26052
+            "planning_ns": 7201201,
+            "host_kib": 28732,
+            "child_kib": 28588,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "328e9451cb2fd380c9a112e3765001abf545f199ad558c9f8e1090ecc2640399",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 9
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "All decode accesses complete before encode starts at tick 2."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 7
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "decode",
+                      "filter"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 7
+                  }
+                ]
+              }
+            }
           },
           {
             "python": "3.15.3",
@@ -224,9 +443,52 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 8451801,
-            "host_kib": 27700,
-            "child_kib": 25816
+            "planning_ns": 7567601,
+            "host_kib": 28732,
+            "child_kib": 27208,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "328e9451cb2fd380c9a112e3765001abf545f199ad558c9f8e1090ecc2640399",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 9
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "All decode accesses complete before encode starts at tick 2."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 7
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "decode",
+                      "filter"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 7
+                  }
+                ]
+              }
+            }
           },
           {
             "python": "3.15.3",
@@ -251,9 +513,52 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 8742502,
-            "host_kib": 27452,
-            "child_kib": 25568
+            "planning_ns": 7052101,
+            "host_kib": 28732,
+            "child_kib": 28028,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "328e9451cb2fd380c9a112e3765001abf545f199ad558c9f8e1090ecc2640399",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 9
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "All decode accesses complete before encode starts at tick 2."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 7
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "decode",
+                      "filter"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 7
+                  }
+                ]
+              }
+            }
           }
         ]
       }
@@ -269,7 +574,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "search_work": 4,
+            "search_work": 1,
             "selected": "greedy",
             "status": "checked",
             "placement": [
@@ -302,9 +607,53 @@
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 13419103,
-            "host_kib": 27316,
-            "child_kib": 0
+            "planning_ns": 11855301,
+            "host_kib": 28732,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "d0f73a6ba2529337d7830a891ff35439ac0717aac7e2375fbcb9c02a6a22d75f",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 1760
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Stages execute synchronously in order with no retained readers.",
+                "Unaligned byte access is supported by struct. Input and output are external."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 960
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "stereo",
+                      "mono"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 960
+                  }
+                ]
+              }
+            }
           }
         ],
         "MiniMalloc": [
@@ -342,9 +691,53 @@
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 1571200,
-            "host_kib": 30460,
-            "child_kib": 0
+            "planning_ns": 3117200,
+            "host_kib": 30368,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "d0f73a6ba2529337d7830a891ff35439ac0717aac7e2375fbcb9c02a6a22d75f",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 1760
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Stages execute synchronously in order with no retained readers.",
+                "Unaligned byte access is supported by struct. Input and output are external."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 960
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "stereo",
+                      "mono"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 960
+                  }
+                ]
+              }
+            }
           }
         ],
         "ExecuTorch": [
@@ -383,9 +776,53 @@
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 1118400,
-            "host_kib": 486992,
-            "child_kib": 178400
+            "planning_ns": 784800,
+            "host_kib": 487312,
+            "child_kib": 178888,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "d0f73a6ba2529337d7830a891ff35439ac0717aac7e2375fbcb9c02a6a22d75f",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 1760
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Stages execute synchronously in order with no retained readers.",
+                "Unaligned byte access is supported by struct. Input and output are external."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 960
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "stereo",
+                      "mono"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 960
+                  }
+                ]
+              }
+            }
           }
         ],
         "TFLite Micro": [
@@ -422,9 +859,53 @@
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 9846102,
-            "host_kib": 26796,
-            "child_kib": 26796
+            "planning_ns": 8372300,
+            "host_kib": 28732,
+            "child_kib": 28396,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "d0f73a6ba2529337d7830a891ff35439ac0717aac7e2375fbcb9c02a6a22d75f",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 1760
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Stages execute synchronously in order with no retained readers.",
+                "Unaligned byte access is supported by struct. Input and output are external."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 960
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "stereo",
+                      "mono"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 960
+                  }
+                ]
+              }
+            }
           }
         ],
         "idealloc": [
@@ -445,25 +926,69 @@
               {
                 "id": "highpass",
                 "pool": "scratch",
-                "offset": 0
+                "offset": 320
               },
               {
                 "id": "filtered",
                 "pool": "scratch",
-                "offset": 320
+                "offset": 0
               },
               {
                 "id": "pcm8",
                 "pool": "scratch",
-                "offset": 0
+                "offset": 320
               }
             ],
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 9226602,
-            "host_kib": 27336,
-            "child_kib": 25448
+            "planning_ns": 7491301,
+            "host_kib": 28732,
+            "child_kib": 28400,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "d0f73a6ba2529337d7830a891ff35439ac0717aac7e2375fbcb9c02a6a22d75f",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 1760
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Stages execute synchronously in order with no retained readers.",
+                "Unaligned byte access is supported by struct. Input and output are external."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 960
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "stereo",
+                      "mono"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 960
+                  }
+                ]
+              }
+            }
           },
           {
             "python": "3.15.3",
@@ -482,25 +1007,69 @@
               {
                 "id": "highpass",
                 "pool": "scratch",
-                "offset": 320
+                "offset": 0
               },
               {
                 "id": "filtered",
                 "pool": "scratch",
-                "offset": 0
+                "offset": 320
               },
               {
                 "id": "pcm8",
                 "pool": "scratch",
-                "offset": 320
+                "offset": 0
               }
             ],
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 7270302,
-            "host_kib": 26872,
-            "child_kib": 26872
+            "planning_ns": 7314701,
+            "host_kib": 28732,
+            "child_kib": 26680,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "d0f73a6ba2529337d7830a891ff35439ac0717aac7e2375fbcb9c02a6a22d75f",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 1760
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Stages execute synchronously in order with no retained readers.",
+                "Unaligned byte access is supported by struct. Input and output are external."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 960
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "stereo",
+                      "mono"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 960
+                  }
+                ]
+              }
+            }
           },
           {
             "python": "3.15.3",
@@ -519,25 +1088,69 @@
               {
                 "id": "highpass",
                 "pool": "scratch",
-                "offset": 320
+                "offset": 0
               },
               {
                 "id": "filtered",
                 "pool": "scratch",
-                "offset": 0
+                "offset": 320
               },
               {
                 "id": "pcm8",
                 "pool": "scratch",
-                "offset": 320
+                "offset": 0
               }
             ],
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 7757901,
-            "host_kib": 26756,
-            "child_kib": 26756
+            "planning_ns": 11229100,
+            "host_kib": 28732,
+            "child_kib": 26672,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "d0f73a6ba2529337d7830a891ff35439ac0717aac7e2375fbcb9c02a6a22d75f",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 1760
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Stages execute synchronously in order with no retained readers.",
+                "Unaligned byte access is supported by struct. Input and output are external."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 960
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "stereo",
+                      "mono"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 960
+                  }
+                ]
+              }
+            }
           }
         ]
       }
@@ -553,7 +1166,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "search_work": 4,
+            "search_work": 1,
             "selected": "greedy",
             "status": "checked",
             "placement": [
@@ -586,9 +1199,55 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 11059203,
-            "host_kib": 27972,
-            "child_kib": 0
+            "planning_ns": 9840801,
+            "host_kib": 28784,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "1b4f1c9e8a76cdc762064f5913c61f62776b6501899db252dce66686091d3716",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "1": 384
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Caller tensor bounds and lifetimes are sound.",
+                "The suite already applied input/output policy.",
+                "ExecuTorch interface 3b60683923245cf472b7323426920e15623ba361."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "1": 384
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "1",
+                    "tick": 3,
+                    "buffers": [
+                      "tensor-0",
+                      "tensor-1",
+                      "tensor-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 384
+                  }
+                ]
+              }
+            }
           }
         ],
         "MiniMalloc": [
@@ -626,9 +1285,55 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 3219001,
-            "host_kib": 29380,
-            "child_kib": 0
+            "planning_ns": 2726701,
+            "host_kib": 31068,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "1b4f1c9e8a76cdc762064f5913c61f62776b6501899db252dce66686091d3716",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "1": 384
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Caller tensor bounds and lifetimes are sound.",
+                "The suite already applied input/output policy.",
+                "ExecuTorch interface 3b60683923245cf472b7323426920e15623ba361."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "1": 384
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "1",
+                    "tick": 3,
+                    "buffers": [
+                      "tensor-0",
+                      "tensor-1",
+                      "tensor-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 384
+                  }
+                ]
+              }
+            }
           }
         ],
         "ExecuTorch": [
@@ -667,9 +1372,55 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 778400,
-            "host_kib": 487216,
-            "child_kib": 178744
+            "planning_ns": 974400,
+            "host_kib": 487204,
+            "child_kib": 178672,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "1b4f1c9e8a76cdc762064f5913c61f62776b6501899db252dce66686091d3716",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "1": 384
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Caller tensor bounds and lifetimes are sound.",
+                "The suite already applied input/output policy.",
+                "ExecuTorch interface 3b60683923245cf472b7323426920e15623ba361."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "1": 384
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "1",
+                    "tick": 3,
+                    "buffers": [
+                      "tensor-0",
+                      "tensor-1",
+                      "tensor-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 384
+                  }
+                ]
+              }
+            }
           }
         ],
         "TFLite Micro": [
@@ -706,19 +1457,306 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 10815102,
-            "host_kib": 26792,
-            "child_kib": 26792
+            "planning_ns": 8260601,
+            "host_kib": 28732,
+            "child_kib": 28452,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "1b4f1c9e8a76cdc762064f5913c61f62776b6501899db252dce66686091d3716",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "1": 384
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Caller tensor bounds and lifetimes are sound.",
+                "The suite already applied input/output policy.",
+                "ExecuTorch interface 3b60683923245cf472b7323426920e15623ba361."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "1": 384
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "1",
+                    "tick": 3,
+                    "buffers": [
+                      "tensor-0",
+                      "tensor-1",
+                      "tensor-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 384
+                  }
+                ]
+              }
+            }
           }
         ],
         "idealloc": [
           {
             "python": "3.15.3",
-            "status": "unsupported",
-            "reason": "idealloc requires positive unit-aligned single-interval buffers without fixed offsets or aliases",
-            "planning_ns": 220600,
-            "host_kib": 26272,
-            "child_kib": 0
+            "status": "checked",
+            "placement": [
+              {
+                "id": "tensor-0",
+                "pool": "1",
+                "offset": 0
+              },
+              {
+                "id": "tensor-1",
+                "pool": "1",
+                "offset": 128
+              },
+              {
+                "id": "tensor-2",
+                "pool": "1",
+                "offset": 256
+              },
+              {
+                "id": "tensor-3",
+                "pool": "1",
+                "offset": 128
+              },
+              {
+                "id": "tensor-4",
+                "pool": "1",
+                "offset": 0
+              }
+            ],
+            "heights": {
+              "1": 384
+            },
+            "planning_ns": 8024601,
+            "host_kib": 28732,
+            "child_kib": 27680,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "1b4f1c9e8a76cdc762064f5913c61f62776b6501899db252dce66686091d3716",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "1": 384
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Caller tensor bounds and lifetimes are sound.",
+                "The suite already applied input/output policy.",
+                "ExecuTorch interface 3b60683923245cf472b7323426920e15623ba361."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "1": 384
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "1",
+                    "tick": 3,
+                    "buffers": [
+                      "tensor-0",
+                      "tensor-1",
+                      "tensor-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 384
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "status": "checked",
+            "placement": [
+              {
+                "id": "tensor-0",
+                "pool": "1",
+                "offset": 0
+              },
+              {
+                "id": "tensor-1",
+                "pool": "1",
+                "offset": 128
+              },
+              {
+                "id": "tensor-2",
+                "pool": "1",
+                "offset": 256
+              },
+              {
+                "id": "tensor-3",
+                "pool": "1",
+                "offset": 128
+              },
+              {
+                "id": "tensor-4",
+                "pool": "1",
+                "offset": 0
+              }
+            ],
+            "heights": {
+              "1": 384
+            },
+            "planning_ns": 7404801,
+            "host_kib": 28732,
+            "child_kib": 28112,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "1b4f1c9e8a76cdc762064f5913c61f62776b6501899db252dce66686091d3716",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "1": 384
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Caller tensor bounds and lifetimes are sound.",
+                "The suite already applied input/output policy.",
+                "ExecuTorch interface 3b60683923245cf472b7323426920e15623ba361."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "1": 384
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "1",
+                    "tick": 3,
+                    "buffers": [
+                      "tensor-0",
+                      "tensor-1",
+                      "tensor-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 384
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "status": "checked",
+            "placement": [
+              {
+                "id": "tensor-0",
+                "pool": "1",
+                "offset": 0
+              },
+              {
+                "id": "tensor-1",
+                "pool": "1",
+                "offset": 128
+              },
+              {
+                "id": "tensor-2",
+                "pool": "1",
+                "offset": 256
+              },
+              {
+                "id": "tensor-3",
+                "pool": "1",
+                "offset": 128
+              },
+              {
+                "id": "tensor-4",
+                "pool": "1",
+                "offset": 0
+              }
+            ],
+            "heights": {
+              "1": 384
+            },
+            "planning_ns": 7207400,
+            "host_kib": 28732,
+            "child_kib": 28732,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "1b4f1c9e8a76cdc762064f5913c61f62776b6501899db252dce66686091d3716",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "1": 384
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Caller tensor bounds and lifetimes are sound.",
+                "The suite already applied input/output policy.",
+                "ExecuTorch interface 3b60683923245cf472b7323426920e15623ba361."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "1": 384
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "1",
+                    "tick": 3,
+                    "buffers": [
+                      "tensor-0",
+                      "tensor-1",
+                      "tensor-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 384
+                  }
+                ]
+              }
+            }
           }
         ]
       }
@@ -734,8 +1772,8 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "search_work": 8,
-            "selected": "exact",
+            "search_work": 1,
+            "selected": "two-stack",
             "status": "checked",
             "placement": [
               {
@@ -762,9 +1800,53 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 10589603,
-            "host_kib": 27612,
-            "child_kib": 0
+            "planning_ns": 14937301,
+            "host_kib": 28732,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "edecf71a10ed1e53c112b21ec1474e203bb622929a61cf17fdc904d96c162f15",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 128
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 128
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-1",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 128
+                  }
+                ]
+              }
+            }
           }
         ],
         "MiniMalloc": [
@@ -797,9 +1879,53 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 2417100,
-            "host_kib": 29040,
-            "child_kib": 0
+            "planning_ns": 3015100,
+            "host_kib": 29968,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "edecf71a10ed1e53c112b21ec1474e203bb622929a61cf17fdc904d96c162f15",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 128
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 128
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-1",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 128
+                  }
+                ]
+              }
+            }
           }
         ],
         "ExecuTorch": [
@@ -833,9 +1959,53 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 733100,
-            "host_kib": 487080,
-            "child_kib": 178876
+            "planning_ns": 843200,
+            "host_kib": 487208,
+            "child_kib": 178672,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "edecf71a10ed1e53c112b21ec1474e203bb622929a61cf17fdc904d96c162f15",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 128
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 128
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-1",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 128
+                  }
+                ]
+              }
+            }
           }
         ],
         "TFLite Micro": [
@@ -867,19 +2037,283 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 9783002,
-            "host_kib": 26400,
-            "child_kib": 26144
+            "planning_ns": 12468901,
+            "host_kib": 28732,
+            "child_kib": 28532,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "edecf71a10ed1e53c112b21ec1474e203bb622929a61cf17fdc904d96c162f15",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 128
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 128
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-1",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 128
+                  }
+                ]
+              }
+            }
           }
         ],
         "idealloc": [
           {
             "python": "3.15.3",
-            "status": "unsupported",
-            "reason": "idealloc requires positive unit-aligned single-interval buffers without fixed offsets or aliases",
-            "planning_ns": 42700,
-            "host_kib": 26400,
-            "child_kib": 0
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 64
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 64
+              }
+            ],
+            "heights": {
+              "arena": 128
+            },
+            "planning_ns": 7079400,
+            "host_kib": 28732,
+            "child_kib": 27864,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "edecf71a10ed1e53c112b21ec1474e203bb622929a61cf17fdc904d96c162f15",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 128
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 128
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-1",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 128
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 64
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 64
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 0
+              }
+            ],
+            "heights": {
+              "arena": 128
+            },
+            "planning_ns": 6948201,
+            "host_kib": 28732,
+            "child_kib": 28112,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "edecf71a10ed1e53c112b21ec1474e203bb622929a61cf17fdc904d96c162f15",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 128
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 128
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-1",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 128
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 64
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 64
+              }
+            ],
+            "heights": {
+              "arena": 128
+            },
+            "planning_ns": 7433300,
+            "host_kib": 28732,
+            "child_kib": 28396,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "edecf71a10ed1e53c112b21ec1474e203bb622929a61cf17fdc904d96c162f15",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 128
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 128
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-1",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 128
+                  }
+                ]
+              }
+            }
           }
         ]
       }
@@ -895,7 +2329,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "search_work": 4,
+            "search_work": 1,
             "selected": "greedy",
             "status": "checked",
             "placement": [
@@ -923,9 +2357,53 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 9822102,
-            "host_kib": 28608,
-            "child_kib": 0
+            "planning_ns": 15014501,
+            "host_kib": 28732,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "a507fc5dcdf6f1ed171aafa537b263dadb1aedc74f669063b703c6b7343d888a",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 32
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 32
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 1,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-1"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 32
+                  }
+                ]
+              }
+            }
           }
         ],
         "MiniMalloc": [
@@ -958,9 +2436,53 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 2473200,
-            "host_kib": 30616,
-            "child_kib": 0
+            "planning_ns": 2333300,
+            "host_kib": 30660,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "a507fc5dcdf6f1ed171aafa537b263dadb1aedc74f669063b703c6b7343d888a",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 32
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 32
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 1,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-1"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 32
+                  }
+                ]
+              }
+            }
           }
         ],
         "ExecuTorch": [
@@ -994,9 +2516,53 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 716800,
-            "host_kib": 487364,
-            "child_kib": 178868
+            "planning_ns": 806400,
+            "host_kib": 487332,
+            "child_kib": 178880,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "a507fc5dcdf6f1ed171aafa537b263dadb1aedc74f669063b703c6b7343d888a",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 32
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 32
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 1,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-1"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 32
+                  }
+                ]
+              }
+            }
           }
         ],
         "TFLite Micro": [
@@ -1028,19 +2594,283 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 5093301,
-            "host_kib": 26400,
-            "child_kib": 25312
+            "planning_ns": 9696901,
+            "host_kib": 28732,
+            "child_kib": 28528,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "a507fc5dcdf6f1ed171aafa537b263dadb1aedc74f669063b703c6b7343d888a",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 32
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 32
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 1,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-1"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 32
+                  }
+                ]
+              }
+            }
           }
         ],
         "idealloc": [
           {
             "python": "3.15.3",
-            "status": "unsupported",
-            "reason": "idealloc requires positive unit-aligned single-interval buffers without fixed offsets or aliases",
-            "planning_ns": 55600,
-            "host_kib": 26940,
-            "child_kib": 0
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 16
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 16
+              }
+            ],
+            "heights": {
+              "arena": 32
+            },
+            "planning_ns": 7253201,
+            "host_kib": 28732,
+            "child_kib": 26676,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "a507fc5dcdf6f1ed171aafa537b263dadb1aedc74f669063b703c6b7343d888a",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 32
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 32
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 1,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-1"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 32
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 16
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 16
+              }
+            ],
+            "heights": {
+              "arena": 32
+            },
+            "planning_ns": 7742401,
+            "host_kib": 28732,
+            "child_kib": 28040,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "a507fc5dcdf6f1ed171aafa537b263dadb1aedc74f669063b703c6b7343d888a",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 32
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 32
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 1,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-1"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 32
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 16
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 16
+              }
+            ],
+            "heights": {
+              "arena": 32
+            },
+            "planning_ns": 6975400,
+            "host_kib": 28732,
+            "child_kib": 27732,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "a507fc5dcdf6f1ed171aafa537b263dadb1aedc74f669063b703c6b7343d888a",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 32
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 32
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 1,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-1"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 32
+                  }
+                ]
+              }
+            }
           }
         ]
       }
@@ -1056,7 +2886,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "search_work": 4,
+            "search_work": 1,
             "selected": "greedy",
             "status": "checked",
             "placement": [
@@ -1089,9 +2919,53 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 11361603,
-            "host_kib": 27976,
-            "child_kib": 0
+            "planning_ns": 10747801,
+            "host_kib": 28732,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "cec894bd5f2745ef3df49706b125432d109d2db65a1147f0c580c387374ae4c4",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 5968
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 5968
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 5968
+                  }
+                ]
+              }
+            }
           }
         ],
         "MiniMalloc": [
@@ -1129,9 +3003,53 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 1517300,
-            "host_kib": 30480,
-            "child_kib": 0
+            "planning_ns": 2284901,
+            "host_kib": 30728,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "cec894bd5f2745ef3df49706b125432d109d2db65a1147f0c580c387374ae4c4",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 5968
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 5968
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 5968
+                  }
+                ]
+              }
+            }
           }
         ],
         "ExecuTorch": [
@@ -1170,9 +3088,53 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 1413201,
+            "planning_ns": 2396900,
             "host_kib": 487172,
-            "child_kib": 178728
+            "child_kib": 178672,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "cec894bd5f2745ef3df49706b125432d109d2db65a1147f0c580c387374ae4c4",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 5968
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 5968
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 5968
+                  }
+                ]
+              }
+            }
           }
         ],
         "TFLite Micro": [
@@ -1209,19 +3171,298 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 8845702,
-            "host_kib": 26400,
-            "child_kib": 25300
+            "planning_ns": 8667401,
+            "host_kib": 28732,
+            "child_kib": 28380,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "cec894bd5f2745ef3df49706b125432d109d2db65a1147f0c580c387374ae4c4",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 5968
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 5968
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 5968
+                  }
+                ]
+              }
+            }
           }
         ],
         "idealloc": [
           {
             "python": "3.15.3",
-            "status": "unsupported",
-            "reason": "idealloc requires positive unit-aligned single-interval buffers without fixed offsets or aliases",
-            "planning_ns": 118600,
-            "host_kib": 27332,
-            "child_kib": 0
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 4000
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 4000
+              },
+              {
+                "id": "buffer-4",
+                "pool": "arena",
+                "offset": 0
+              }
+            ],
+            "heights": {
+              "arena": 5968
+            },
+            "planning_ns": 6990801,
+            "host_kib": 28732,
+            "child_kib": 27212,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "cec894bd5f2745ef3df49706b125432d109d2db65a1147f0c580c387374ae4c4",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 5968
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 5968
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 5968
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 4000
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 4000
+              },
+              {
+                "id": "buffer-4",
+                "pool": "arena",
+                "offset": 0
+              }
+            ],
+            "heights": {
+              "arena": 5968
+            },
+            "planning_ns": 7135300,
+            "host_kib": 28732,
+            "child_kib": 28092,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "cec894bd5f2745ef3df49706b125432d109d2db65a1147f0c580c387374ae4c4",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 5968
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 5968
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 5968
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 4000
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 4000
+              },
+              {
+                "id": "buffer-4",
+                "pool": "arena",
+                "offset": 0
+              }
+            ],
+            "heights": {
+              "arena": 5968
+            },
+            "planning_ns": 8085801,
+            "host_kib": 28732,
+            "child_kib": 27572,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "cec894bd5f2745ef3df49706b125432d109d2db65a1147f0c580c387374ae4c4",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 5968
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 5968
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 2,
+                    "buffers": [
+                      "buffer-0",
+                      "buffer-2"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 5968
+                  }
+                ]
+              }
+            }
           }
         ]
       }
@@ -1237,29 +3478,29 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "search_work": 1000,
-            "selected": "greedy",
+            "search_work": 1,
+            "selected": "two-stack",
             "status": "checked",
             "placement": [
               {
                 "id": "buffer-0",
                 "pool": "arena",
-                "offset": 2304
+                "offset": 0
               },
               {
                 "id": "buffer-1",
                 "pool": "arena",
-                "offset": 0
+                "offset": 55280
               },
               {
                 "id": "buffer-2",
                 "pool": "arena",
-                "offset": 16
+                "offset": 0
               },
               {
                 "id": "buffer-3",
                 "pool": "arena",
-                "offset": 0
+                "offset": 36864
               },
               {
                 "id": "buffer-4",
@@ -1269,7 +3510,7 @@
               {
                 "id": "buffer-5",
                 "pool": "arena",
-                "offset": 4608
+                "offset": 50688
               },
               {
                 "id": "buffer-6",
@@ -1279,135 +3520,179 @@
               {
                 "id": "buffer-7",
                 "pool": "arena",
-                "offset": 4608
+                "offset": 50688
               },
               {
                 "id": "buffer-8",
                 "pool": "arena",
-                "offset": 2304
+                "offset": 0
               },
               {
                 "id": "buffer-9",
                 "pool": "arena",
-                "offset": 0
+                "offset": 52992
               },
               {
                 "id": "buffer-10",
                 "pool": "arena",
-                "offset": 2304
+                "offset": 0
               },
               {
                 "id": "buffer-11",
                 "pool": "arena",
-                "offset": 0
+                "offset": 52992
               },
               {
                 "id": "buffer-12",
                 "pool": "arena",
-                "offset": 36864
+                "offset": 0
               },
               {
                 "id": "buffer-13",
                 "pool": "arena",
-                "offset": 0
+                "offset": 18432
               },
               {
                 "id": "buffer-14",
                 "pool": "arena",
-                "offset": 36864
+                "offset": 0
               },
               {
                 "id": "buffer-15",
                 "pool": "arena",
-                "offset": 0
+                "offset": 36864
               },
               {
                 "id": "buffer-16",
                 "pool": "arena",
-                "offset": 18432
+                "offset": 0
               },
               {
                 "id": "buffer-17",
                 "pool": "arena",
-                "offset": 0
+                "offset": 36864
               },
               {
                 "id": "buffer-18",
                 "pool": "arena",
-                "offset": 18432
+                "offset": 0
               },
               {
                 "id": "buffer-19",
                 "pool": "arena",
-                "offset": 0
+                "offset": 46080
               },
               {
                 "id": "buffer-20",
                 "pool": "arena",
-                "offset": 9216
+                "offset": 0
               },
               {
                 "id": "buffer-21",
                 "pool": "arena",
-                "offset": 0
+                "offset": 46080
               },
               {
                 "id": "buffer-22",
                 "pool": "arena",
-                "offset": 9216
+                "offset": 0
               },
               {
                 "id": "buffer-23",
                 "pool": "arena",
-                "offset": 0
+                "offset": 50688
               },
               {
                 "id": "buffer-24",
                 "pool": "arena",
-                "offset": 4608
+                "offset": 0
               },
               {
                 "id": "buffer-25",
                 "pool": "arena",
-                "offset": 0
+                "offset": 50688
               },
               {
                 "id": "buffer-26",
                 "pool": "arena",
-                "offset": 4608
+                "offset": 0
               },
               {
                 "id": "buffer-27",
                 "pool": "arena",
-                "offset": 0
+                "offset": 50688
               },
               {
                 "id": "buffer-28",
                 "pool": "arena",
-                "offset": 4608
+                "offset": 0
               },
               {
                 "id": "buffer-29",
                 "pool": "arena",
-                "offset": 9216
+                "offset": 50688
               },
               {
                 "id": "buffer-30",
                 "pool": "arena",
-                "offset": 0
+                "offset": 16
               },
               {
                 "id": "buffer-31",
                 "pool": "arena",
-                "offset": 18432
+                "offset": 0
               }
             ],
             "heights": {
               "arena": 55296
             },
-            "planning_ns": 19834605,
-            "host_kib": 27324,
-            "child_kib": 0
+            "planning_ns": 14791102,
+            "host_kib": 28784,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "0cb463efebb8c26e1a3a59999e0415ceb0e09458685a79a9bdc0f1f3692f83a2",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 55296
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 55296
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 3,
+                    "buffers": [
+                      "buffer-12",
+                      "buffer-13"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 55296
+                  }
+                ]
+              }
+            }
           }
         ],
         "MiniMalloc": [
@@ -1580,9 +3865,53 @@
             "heights": {
               "arena": 55296
             },
-            "planning_ns": 3659201,
-            "host_kib": 30732,
-            "child_kib": 0
+            "planning_ns": 4616200,
+            "host_kib": 31000,
+            "child_kib": 0,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "0cb463efebb8c26e1a3a59999e0415ceb0e09458685a79a9bdc0f1f3692f83a2",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 55296
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 55296
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 3,
+                    "buffers": [
+                      "buffer-12",
+                      "buffer-13"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 55296
+                  }
+                ]
+              }
+            }
           }
         ],
         "ExecuTorch": [
@@ -1592,9 +3921,9 @@
             "executorch": "1.5.1",
             "status": "rejected",
             "reason": "invalid placement: capacity: buffer-14",
-            "planning_ns": 2264101,
-            "host_kib": 487448,
-            "child_kib": 178896
+            "planning_ns": 4172501,
+            "host_kib": 487512,
+            "child_kib": 178916
           }
         ],
         "TFLite Micro": [
@@ -1766,19 +4095,703 @@
             "heights": {
               "arena": 55296
             },
-            "planning_ns": 10045503,
-            "host_kib": 27600,
-            "child_kib": 27472
+            "planning_ns": 9022501,
+            "host_kib": 28732,
+            "child_kib": 27408,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "0cb463efebb8c26e1a3a59999e0415ceb0e09458685a79a9bdc0f1f3692f83a2",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 55296
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 55296
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 3,
+                    "buffers": [
+                      "buffer-12",
+                      "buffer-13"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 55296
+                  }
+                ]
+              }
+            }
           }
         ],
         "idealloc": [
           {
             "python": "3.15.3",
-            "status": "unsupported",
-            "reason": "idealloc requires positive unit-aligned single-interval buffers without fixed offsets or aliases",
-            "planning_ns": 279000,
-            "host_kib": 26796,
-            "child_kib": 0
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 256
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-4",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-5",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-6",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-7",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-8",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-9",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-10",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-11",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-12",
+                "pool": "arena",
+                "offset": 36864
+              },
+              {
+                "id": "buffer-13",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-14",
+                "pool": "arena",
+                "offset": 36864
+              },
+              {
+                "id": "buffer-15",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-16",
+                "pool": "arena",
+                "offset": 18432
+              },
+              {
+                "id": "buffer-17",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-18",
+                "pool": "arena",
+                "offset": 18432
+              },
+              {
+                "id": "buffer-19",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-20",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-21",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-22",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-23",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-24",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-25",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-26",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-27",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-28",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-29",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-30",
+                "pool": "arena",
+                "offset": 16
+              },
+              {
+                "id": "buffer-31",
+                "pool": "arena",
+                "offset": 18432
+              }
+            ],
+            "heights": {
+              "arena": 55296
+            },
+            "planning_ns": 7997901,
+            "host_kib": 28732,
+            "child_kib": 28652,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "0cb463efebb8c26e1a3a59999e0415ceb0e09458685a79a9bdc0f1f3692f83a2",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 55296
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 55296
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 3,
+                    "buffers": [
+                      "buffer-12",
+                      "buffer-13"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 55296
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 256
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-4",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-5",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-6",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-7",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-8",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-9",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-10",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-11",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-12",
+                "pool": "arena",
+                "offset": 36864
+              },
+              {
+                "id": "buffer-13",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-14",
+                "pool": "arena",
+                "offset": 36864
+              },
+              {
+                "id": "buffer-15",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-16",
+                "pool": "arena",
+                "offset": 18432
+              },
+              {
+                "id": "buffer-17",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-18",
+                "pool": "arena",
+                "offset": 18432
+              },
+              {
+                "id": "buffer-19",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-20",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-21",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-22",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-23",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-24",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-25",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-26",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-27",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-28",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-29",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-30",
+                "pool": "arena",
+                "offset": 16
+              },
+              {
+                "id": "buffer-31",
+                "pool": "arena",
+                "offset": 18432
+              }
+            ],
+            "heights": {
+              "arena": 55296
+            },
+            "planning_ns": 8987000,
+            "host_kib": 28732,
+            "child_kib": 28652,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "0cb463efebb8c26e1a3a59999e0415ceb0e09458685a79a9bdc0f1f3692f83a2",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 55296
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 55296
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 3,
+                    "buffers": [
+                      "buffer-12",
+                      "buffer-13"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 55296
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 16
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-4",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-5",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-6",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-7",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-8",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-9",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-10",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-11",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-12",
+                "pool": "arena",
+                "offset": 36864
+              },
+              {
+                "id": "buffer-13",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-14",
+                "pool": "arena",
+                "offset": 36864
+              },
+              {
+                "id": "buffer-15",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-16",
+                "pool": "arena",
+                "offset": 18432
+              },
+              {
+                "id": "buffer-17",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-18",
+                "pool": "arena",
+                "offset": 18432
+              },
+              {
+                "id": "buffer-19",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-20",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-21",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-22",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-23",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-24",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-25",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-26",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-27",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-28",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-29",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-30",
+                "pool": "arena",
+                "offset": 16
+              },
+              {
+                "id": "buffer-31",
+                "pool": "arena",
+                "offset": 18432
+              }
+            ],
+            "heights": {
+              "arena": 55296
+            },
+            "planning_ns": 8138301,
+            "host_kib": 28732,
+            "child_kib": 28040,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "0cb463efebb8c26e1a3a59999e0415ceb0e09458685a79a9bdc0f1f3692f83a2",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 55296
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 55296
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 3,
+                    "buffers": [
+                      "buffer-12",
+                      "buffer-13"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 55296
+                  }
+                ]
+              }
+            }
           }
         ]
       }

@@ -25,3 +25,9 @@ LRAT driver, encoding and proof, and their tests derive from FreeHold at
 cdeaaf6de2a090e1ac71315d62079b8abfced3b7. ArenaPlan adapts the Python
 interfaces for caller-provided native tools. External solvers, checkers and
 their dependencies are not distributed here.
+
+benchmarks/challenge.json includes the eleven challenging benchmark inputs
+from Google MiniMalloc, Copyright 2023 Google LLC, under Apache-2.0.
+Each CSV is represented as an array of lines with byte alignment recorded
+separately. The measured layouts and run metadata were added by ArenaPlan.
+https://github.com/google/minimalloc/tree/9f5cf810fec4494df473c23cffd0567989e81b69/benchmarks/challenging

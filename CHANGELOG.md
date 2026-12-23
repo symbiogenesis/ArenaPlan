@@ -14,6 +14,8 @@
   retains per-pool protection by default. The optional
   `--allow-pool-regression` flag permits growth for a smaller total.
   CLI options now require full names to prevent accidental opt-ins.
+* [Benchmarks](docs/benchmarks.md) now include the full MiniMalloc
+  challenging suite and offline replay of the README comparison.
 
 ## 0.1.0 (2026-12-22)
 

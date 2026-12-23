@@ -122,7 +122,7 @@ def trial(method: str, raw: dict, options: dict) -> dict:
 
 def measure(options: dict, repetitions: int) -> dict:
     files = [ROOT / "arenaplan" / f"{name}.py" for name in
-             ("core", "_search", "structure", "_intervals", "_stacks", "idealloc", "adapters")]
+             ("core", "_search", "_contour", "structure", "_intervals", "_stacks", "idealloc", "adapters")]
     files.extend([*sorted(HERE.glob("*.py")), HERE / "tflm_run.cpp", HERE / "models.cpp"])
     sources = {str(p.relative_to(ROOT).as_posix()): _sha(p) for p in files}
     tools = {"MiniMalloc": adapters.MINIMALLOC_COMMIT, "ExecuTorch": adapters.EXECUTORCH_COMMIT,
@@ -148,6 +148,11 @@ def measure(options: dict, repetitions: int) -> dict:
                 runs = [trial(method, raw, options[method])]
                 if method == "idealloc" and runs[0]["status"] != "unsupported":
                     runs.extend(trial(method, raw, options[method]) for _ in range(repetitions - 1))
+            for run in runs:
+                if run["status"] == "checked":
+                    proof = ap.certify_placement(instance, run["placement"], work_budget=0)
+                    if proof["status"] == "checked optimal":
+                        run["optimality"] = proof
             case["runs"][method] = runs
         report["cases"].append(case)
     return report
@@ -170,6 +175,12 @@ def render(report: dict) -> str:
             runs = case["runs"][method]
             for number, run in enumerate(runs, 1):
                 title = method if len(runs) == 1 else f"{method} {number}"
+                if "optimality" in run:
+                    result = {"placement": run.get("placement"), "evidence": run["optimality"]}
+                    replay = ap.verify_evidence(instance, result, work_budget=0)
+                    if (run["status"] != "checked" or replay["status"] != "checked optimal"
+                            or replay["objective"]["mode"] != "global"):
+                        raise ValueError("optimality proof did not replay at full capacity")
                 if run["status"] != "checked":
                     lines.append(f"| {label} | {title} | {run['status']} | — | — | — | — | — |")
                     continue

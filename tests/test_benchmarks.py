@@ -38,9 +38,13 @@ class TestBenchmarks(unittest.TestCase):
         for case in report["cases"]:
             runs = case["runs"]
             self.assertEqual(runs["ArenaPlan"][0]["status"], "checked")
+            self.assertEqual(runs["ArenaPlan"][0]["optimality"]["replay_work"], 0)
             if runs["idealloc"][0]["status"] == "checked":
                 self.assertEqual(len(runs["idealloc"]), 3)
         case = report["cases"][0]
+        with patch.dict(case["runs"]["ArenaPlan"][0], optimality={}):
+            with self.assertRaisesRegex(ValueError, "optimality proof"):
+                compare.render(report)
         case["runs"]["ArenaPlan"][0]["heights"]["scratch"] += 1
         with self.assertRaisesRegex(ValueError, "heights"):
             compare.render(report)

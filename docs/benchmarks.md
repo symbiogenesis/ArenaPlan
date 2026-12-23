@@ -1,21 +1,99 @@
 # Planner comparison
 
-[Full results](../benchmarks/results.md) show every measured run, including
-planning time, peak resident memory and refusals. The
-[retained JSON](../benchmarks/results.json) includes placements, instance
-digests, source and tool identities, budgets and diagnostics. Rebuild the
-table offline from the checkout with Python 3.12 or newer.
+The [README comparison](../README.md#benchmarks) covers seven small
+traces and the full eleven-case MiniMalloc challenging suite. Both
+sets use one pool and fixed lifetimes. We used the cases while
+developing the algorithms. A minimum is a property of a particular
+instance. The comparison cannot establish an overall planner ranking,
+target performance or savings on a composed FreeHold workload.
+
+From a checkout with Python 3.12 or newer, replay all three sets of
+measurements offline. The first command also reruns all 18 ArenaPlan
+solves, checks the resulting extents and replays the optimality claims.
+Omit `--rerun` to verify only the saved results.
 
 ```sh
+python -m benchmarks.scorecard --rerun
+python -m benchmarks.challenge table benchmarks/challenge.json
+python -m benchmarks.other_planners table benchmarks/other_planners.json
 python -m benchmarks.compare table benchmarks/results.json
 ```
 
-The [renderer](../benchmarks/compare.py) checks each recorded placement,
-recomputes the original heights and the lower bound, and refuses changed
-inputs or inconsistent heights. Timings and tool identities are observations
-of the original run. A fresh measurement can vary.
+The [scorecard](../benchmarks/scorecard.py) rechecks the original inputs,
+placements, heights and lower bounds. The Python checker proves optimality
+when legal offsets attain an independently computed lower bound. The same
+test applies to all planners. It needs no Cartesian enumeration on the 17
+proven ArenaPlan cases. The [Rocq placement model](placement-proof.md)
+has a separate scope. Timings, tool identities and missing layouts are
+observations of one run. A fresh measurement can vary.
 
-## ArenaPlan results in bytes
+## MiniMalloc challenging suite
+
+Each [upstream CSV](https://github.com/google/minimalloc/tree/9f5cf810fec4494df473c23cffd0567989e81b69/benchmarks/challenging)
+specifies positive byte sizes and half-open lifetimes. Each case has
+1,024 KiB capacity and one-byte alignment. The
+[retained run](../benchmarks/challenge.json) embeds the 11 CSVs, their
+SHA-256 pins, returned offsets, proof receipts, elapsed times and solver
+identities. The [driver](../benchmarks/challenge.py) checks both input
+translations and validates successful layouts through both MiniMalloc
+and ArenaPlan. No planner receives an incumbent or another solver's output.
+
+All sizes below are in KiB. A dash in the minimize column means the
+binding returned no solution within its run. It does not distinguish
+refusal from timeout. Work counts deterministic ArenaPlan search steps.
+
+| Case | Buffers | Live peak | ArenaPlan | MiniMalloc fit | MiniMalloc minimize | Work |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 154 | 1,024 | 1,024 | 1,024 | 1,024 | 12 |
+| B | 170 | 1,024 | 1,024 | 1,024 | 1,024 | 20 |
+| C | 203 | 1,015 | 1,015 | 1,023 | 1,015 | 33 |
+| D | 213 | 963 | 963 | 1,024 | — | 137 |
+| E | 215 | 1,024 | 1,024 | 1,024 | — | 422 |
+| F | 296 | 1,024 | 1,024 | 1,024 | 1,024 | 144 |
+| G | 308 | 1,024 | 1,024 | 1,024 | 1,024 | 190 |
+| H | 316 | 1,024 | 1,024 | 1,024 | 1,024 | 709 |
+| I | 374 | 1,024 | 1,024 | 1,024 | 1,024 | 170 |
+| J | 409 | 966 | 1,000 | 1,024 | — | 100,000 |
+| K | 454 | 1,024 | 1,024 | 1,024 | 1,024 | 84 |
+
+On **J**, the only unresolved ArenaPlan case, the true minimum is
+between 966 and 1,000 KiB inclusive. The remaining 34 KiB may include
+avoidable gaps. Taking MiniMalloc's smaller result from either mode
+gives nine proven minima and two larger layouts (D and J).
+
+ArenaPlan ran `solve(auto=True)` with a 100,000-step budget and no
+native candidates. MiniMalloc ran once for feasibility and once for
+capacity minimization, each with its own five-second limit. Median
+wall time over the eleven public solve calls was 35.7 ms for ArenaPlan,
+1,633.3 ms for MiniMalloc fit and 2,331.5 ms for MiniMalloc minimize,
+including its three non-results. These calls ran sequentially in the
+same Python 3.15.3 process on the ARM64 host described below. The clock
+excludes input translation, separate validation and certification.
+One observation per case and different stopping rules limit timing
+comparisons. MiniMalloc was faster on the seven small traces.
+
+### Planners without a capacity parameter
+
+TFLite Micro and ExecuTorch used their greedy planners. The idealloc
+bridge ran three independent one-iteration trials per input. These
+generators receive sizes and lifetimes without a capacity parameter.
+The [runner](../benchmarks/other_planners.py) checks their offsets
+under a loose ceiling equal to the sum of sizes to measure the actual
+extent. It counts a fit only if the layout passes the original 1 MiB
+limit. [All 55 returned layouts](../benchmarks/other_planners.json)
+exceeded it. Their measured extents ranged from 1,298,432 to 1,478,656
+bytes for TFLite Micro, 1,336,320 to 1,899,520 for ExecuTorch and
+1,291,264 to 1,478,656 for idealloc. This describes those configurations.
+Longer stochastic runs or different heuristics could change the results.
+
+## Seven smaller traces
+
+[Full results](../benchmarks/results.md) show each measured run, including
+planning time, peak resident memory and refusals. The
+[retained JSON](../benchmarks/results.json) includes placements, instance
+digests, source and tool identities, budgets and diagnostics.
+
+### ArenaPlan results in bytes
 
 | Trace | Original | Selected | Saved | Lower bound |
 | --- | ---: | ---: | ---: | ---: |
@@ -27,9 +105,9 @@ of the original run. A fresh measurement can vary.
 | Micro speech quantized | 5,968 | 5,968 | 0 | 5,968 |
 | Person detection | 55,296 | 55,296 | 0 | 55,296 |
 
-Each trace uses one pool. All five planners matched the bound on the
-pipeline and audio block. On the other five inputs idealloc declined
-16-byte alignment. ExecuTorch's greedy layout for the person detection
+Each trace uses one pool. The [idealloc bridge](adapters.md#idealloc)
+uses 16-byte units on the five aligned traces and restores byte offsets
+before validation. ExecuTorch's greedy layout for the person detection
 trace placed buffer 14 beyond the declared capacity. This comparison
 rejected that layout. Other accepted results reached the same bound.
 The four inference model baselines already match it.
@@ -46,8 +124,8 @@ The **gap** is the selected total minus a lower bound. That bound adds
 reserved bytes to the maximum simultaneous live bytes. Distinct live
 buffers require disjoint storage. The sweep combines changes at a shared
 endpoint so adjacent lifetimes can reuse bytes. If aliases are present
-this measurement reports an unknown bound. These comparisons do not issue
-an ArenaPlan optimality certificate.
+this measurement reports an unknown bound. Successful lower-bound
+certificates are saved outside the measured planning time.
 
 ## Workloads and execution
 
@@ -121,7 +199,19 @@ with the same [bridge source](../arenaplan/native/idealloc/bridge.rs)
 and an integration-specific dependency lock. Its executable digest is
 recorded. A fresh upstream lock build can have a different digest.
 
-Each trial starts a new process with a 60-second wall timeout. The clock
+To remeasure the challenging suite, use the same environments. The first
+command accepts a pinned checkout at `build/minimalloc-src` by default.
+The second reads the embedded data or the same checkout with `--source`.
+
+```sh
+build/minimalloc/env/bin/python -m benchmarks.challenge measure build/challenge.json
+build/minimalloc/env/bin/python -m benchmarks.other_planners measure build/other_planners.json \
+  --source build/minimalloc-src --executorch-python build/exir/bin/python \
+  --tflm build/integration/tflm --idealloc "$BRIDGE" --idealloc-sha256 "$BRIDGE_SHA256"
+```
+
+For the seven smaller traces and the three capacity-unaware generators
+on A–K, each trial starts a new process with a 60-second wall timeout. The clock
 covers translation, planning and checking after framework imports. It
 includes launching external binaries, hashing the idealloc executable
 and any lazy imports during planning. **RSS** is the Linux worker process
@@ -132,7 +222,7 @@ sample per deterministic method and three independent one-iteration
 idealloc runs illustrate the cost of these particular paths. They do
 not establish a general speed ranking.
 
-ArenaPlan uses `solve(auto=True, work_budget=1000)` without native tools.
+On the seven smaller traces ArenaPlan uses `solve(auto=True, work_budget=1000)` without native tools.
 MiniMalloc requests capacity minimization with a five-second limit.
 A MiniMalloc refusal can also mean a solver timeout. TFLite Micro's
 driver has five seconds. The idealloc process uses a single Rayon thread

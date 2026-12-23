@@ -9,6 +9,41 @@ bounded service scratch space. The Python library and CLI need only the
 standard library at runtime. The target can consume the resulting offsets
 without running Python or a solver.
 
+## Benchmarks
+
+**18 layouts checked. 17 proven to use the fewest possible bytes.**
+ArenaPlan fit all 11 cases in
+[Google MiniMalloc's challenging suite](https://github.com/google/minimalloc/tree/9f5cf810fec4494df473c23cffd0567989e81b69/benchmarks/challenging)
+in 1 MiB each, using Python alone. The other seven traces cover a
+pipeline, audio processing, an ExecuTorch graph and four inference models.
+
+| Planner | 7 traces at minimum | A–K fit in 1 MiB | A–K at minimum |
+| --- | ---: | ---: | ---: |
+| ArenaPlan | 7/7 | 11/11 | 10/11 |
+| MiniMalloc minimize | 7/7 | 8/11 | 8/11 |
+| MiniMalloc fit | — | 11/11 | 8/11 |
+| TFLite Micro | 7/7 | 0/11 | 0/11 |
+| ExecuTorch | 6/7 | 0/11 | 0/11 |
+| idealloc (3 trials per input) | 21/21 | 0/33 | 0/33 |
+
+**Minimum** means a legal layout matches the bytes required simultaneously.
+The checker replays that argument for every planner. Taking the better of
+MiniMalloc's two runs per case gives 9 minima on A–K. On D, ArenaPlan
+used 963 KiB versus MiniMalloc's 1,024 KiB. On J, ArenaPlan used
+1,000 KiB against a 966 KiB lower bound. That 34 KiB gap remains open.
+
+These results cover fixed, single-pool traces used during development.
+ArenaPlan had 100,000 search steps on A–K. Each MiniMalloc mode had
+five seconds per case. The other three planners received no capacity
+parameter. We checked the sizes they returned against the same limit.
+[See every case, timing, refusal and run setting](docs/benchmarks.md).
+
+Replay the results and rerun ArenaPlan on all 18 inputs offline from a checkout.
+
+```sh
+python -m benchmarks.scorecard --rerun
+```
+
 ## Try it
 
 With Python 3.12 or newer, run directly from a checkout.
