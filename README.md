@@ -46,6 +46,15 @@ Replay the results and rerun ArenaPlan on all 18 inputs offline from a checkout.
 python -m benchmarks.scorecard --rerun
 ```
 
+Two additional suites cover larger tilings and explicit conflicts.
+ArenaPlan reached the checked minimum on all 25 [OmniMalloc
+tilings and pinwheels](docs/omnimalloc.md). On 213 [PyPTO captures](docs/pypto.md),
+it proved 179 layouts optimal and proved that 34 could not fit at the
+recorded capacities. This comparison preserves hard constraints and
+measures pool bytes only. It excludes synchronization penalties.
+The [two-pool experiment](docs/benchmarks.md#additional-workloads)
+measures the effect of the new automatic strategies separately.
+
 ## Try it
 
 With Python 3.12 or newer, run directly from a checkout.
