@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Replay retained decisions without importing optional frameworks."""
 
+import csv
 import json
 import subprocess
 import unittest
@@ -11,6 +12,18 @@ from benchmarks import audio, compare
 
 
 class TestBenchmarks(unittest.TestCase):
+    def test_allocation_comparison_covers_the_same_workers_as_the_scorecard(self):
+        small = json.loads((compare.HERE / "results.json").read_bytes())
+        hard = json.loads((compare.HERE / "challenge.json").read_bytes())
+        expected = [(c["name"], c["runs"]["ArenaPlan"][0]["worker_kib"]) for c in small["cases"]]
+        expected.extend((c["csv"][0], c["runs"]["ArenaPlan"]["worker_kib"]) for c in hard["cases"])
+        with (compare.HERE / "allocations.csv").open(encoding="utf-8", newline="") as stream:
+            for row, (name, peak) in zip(csv.DictReader(stream), expected, strict=True):
+                self.assertEqual(row["case"], name)
+                self.assertEqual(int(row["current_worker_kib"]), peak)
+                for field in ("previous_worker_kib", "previous_peak_bytes", "current_peak_bytes"):
+                    self.assertGreater(int(row[field]), 0)
+
     def test_measured_audio_trace_and_runtime_equivalence(self):
         record = json.loads((compare.HERE / "audio.json").read_bytes())
         self.assertEqual(audio.trace(), record)

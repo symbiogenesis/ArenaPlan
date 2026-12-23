@@ -42,6 +42,17 @@ Only returned layouts contribute to the arena range. Worker and child
 RSS are separate maxima over the same attempts. A dash means the worker
 recorded no child peak.
 
+The worker column uses Linux `VmHWM` from `/proc/self/status` after
+planning. This measures the worker executable, including the interpreter
+and imports. The JSON also retains the previous `host_kib` measurement
+from `getrusage(RUSAGE_SELF)`. That counter can include the launcher's
+resident memory before the fresh interpreter starts. For example, in
+a local check with a 48 MiB allocation in the launcher, a fresh Python
+process reported 65,144 KiB via `getrusage` and 15,312 KiB via `VmHWM`.
+All planners were remeasured with the same counters. Compare worker RSS
+within this run. For an ArenaPlan comparison across revisions, see
+[Python allocations](#python-allocations).
+
 | Planner | What one unit of work means |
 | --- | --- |
 | ArenaPlan | A [search step](planning.md#selecting-candidates-and-budgeting-work) can cover a whole greedy pass, a contour placement, a repair decision or an exact search extension. Preprocessing, two-stack recognition and checking are outside this count. |
@@ -53,6 +64,50 @@ Comparing work counts across algorithms can be misleading. For example,
 on the seven small traces ArenaPlan charged one step for its initial
 greedy pass. The separately bounded two-stack candidate supplied the
 selected layouts for Hello World float and person detection.
+
+## Python allocations
+
+The [allocation probe](../benchmarks/allocations.py) measures the peak
+number of bytes simultaneously tracked by Python's `tracemalloc`. It
+runs a warm-up solve on each parsed input, collects garbage, then
+traces one more `solve(auto=True)` and the worker's `pool_heights` check.
+Replay and the independent comparison to peak live demand run after
+tracing stops. This excludes interpreter startup, initial imports and
+native memory outside the traced Python allocators. Tracing overhead
+is excluded from the wall-time comparison.
+
+On the same ARM64 Linux host with CPython 3.15.3, [all 18 peaks](../benchmarks/allocations.csv)
+fell from [revision 59485f5](https://github.com/symbiogenesis/ArenaPlan/commit/59485f5).
+All selected offsets, search work counts and optimality receipts matched.
+
+| Suite | Previous median bytes | Current median bytes | Previous max bytes | Current max bytes |
+| --- | ---: | ---: | ---: | ---: |
+| A–K | 892,919 | 389,679 | 1,517,244 | 574,607 |
+| 7 traces | 23,172 | 14,005 | 99,308 | 50,160 |
+
+Run the same probe on both source trees from the repository root.
+
+```sh
+python -m benchmarks.allocations
+mkdir -p build/alloc-before
+git archive 59485f5 arenaplan benchmarks examples | tar -x -C build/alloc-before
+(cd build/alloc-before && PYTHONPATH=. python ../../benchmarks/allocations.py)
+```
+
+The [per-input data](../benchmarks/allocations.csv) also include a
+separate worker RSS comparison. We reran ArenaPlan at 59485f5 using
+its original worker with only the [`_worker_peak` reader](../benchmarks/compare.py)
+added immediately after the two `getrusage` calls. Each input used
+one fresh `compare.trial` process with the same budgets as the scorecard.
+On A–K, the maximum `VmHWM` fell from 30,068 to 23,068 KiB. On the
+smaller traces it fell from 28,788 to 22,180 KiB. This includes the
+benefit of keeping unused adapters and launcher modules out of the worker.
+
+For comparison, the legacy `host_kib` peaks on this run were 32,360 KiB
+for A–K and 28,692 KiB for the smaller traces. These exceed the previous
+32,044 KiB and 27,492 KiB peaks. They include the launcher effect
+described above. The [scorecard](../benchmarks/scorecard.py) uses
+the same worker-only counter for every planner.
 
 ## Additional workloads
 
@@ -121,7 +176,7 @@ checker verifies both the live set and the offsets against the original
 409 buffers. Taking MiniMalloc's smaller result from either mode gives
 nine proven minima and two larger layouts (D and J).
 
-J took 1,249.72 ms. Its 93,725 steps comprised one greedy attempt, two
+J took 637.56 ms. Its 93,725 steps comprised one greedy attempt, two
 512-step packing passes, 27,225 steps moving individual blocks and
 65,475 steps building and repairing a second order. The other ten cases
 reached their minima within 709 steps each.
@@ -136,17 +191,17 @@ All columns use the same [timing boundaries](#reproduce-the-measurements).
 
 | Case | ArenaPlan | MiniMalloc fit | MiniMalloc minimize | TFLite Micro | ExecuTorch | idealloc |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| A | 12 / 65.12 | 114,659 / 2,613.52 | 114,679 / 2,757.60 | 11.34 | 9.48 | 13.58 |
-| B | 20 / 36.70 | 101,625 / 1,972.27 | 101,645 / 2,039.18 | 10.10 | 10.70 | 13.39 |
-| C | 33 / 34.67 | 29,605 / 408.39 | 780 / 57.97 | 10.33 | 12.16 | 14.20 |
-| D | 137 / 40.54 | 10,457 / 1,547.42 | 30,378 / 5,001.00 | 11.86 | 15.70 | 14.63 |
-| E | 422 / 46.03 | 153,368 / 1,908.27 | 326,996 / 5,000.78 | 12.38 | 11.41 | 13.25 |
-| F | 144 / 44.87 | 50,659 / 2,588.88 | 50,679 / 2,563.68 | 11.40 | 15.18 | 16.20 |
-| G | 190 / 53.72 | 4,581 / 587.90 | 4,601 / 604.45 | 12.79 | 16.10 | 19.56 |
-| H | 709 / 58.92 | 4,826 / 865.87 | 4,846 / 869.03 | 13.57 | 18.24 | 16.97 |
-| I | 170 / 49.55 | 13,006 / 2,068.12 | 13,026 / 2,247.26 | 15.05 | 22.48 | 18.06 |
-| J | 93,725 / 1,249.72 | 1,193 / 581.50 | 16,475 / 5,001.73 | 14.49 | 29.72 | 19.78 |
-| K | 84 / 63.55 | 7,648 / 294.40 | 7,668 / 338.40 | 12.90 | 27.91 | 21.05 |
+| A | 12 / 3.30 | 114,659 / 2,837.42 | 114,679 / 2,786.43 | 15.03 | 9.37 | 13.09 |
+| B | 20 / 4.33 | 101,625 / 2,025.45 | 101,645 / 2,096.39 | 11.44 | 10.55 | 13.31 |
+| C | 33 / 3.90 | 29,605 / 422.42 | 780 / 52.51 | 12.58 | 10.98 | 13.48 |
+| D | 137 / 3.95 | 10,457 / 1,724.65 | 29,593 / 5,001.14 | 11.22 | 19.51 | 12.42 |
+| E | 422 / 5.11 | 153,368 / 1,955.25 | 317,972 / 5,000.97 | 7.77 | 11.64 | 11.64 |
+| F | 144 / 5.67 | 50,659 / 2,684.44 | 50,679 / 2,661.29 | 10.54 | 14.66 | 12.85 |
+| G | 190 / 15.44 | 4,581 / 602.28 | 4,601 / 600.67 | 10.27 | 15.51 | 12.68 |
+| H | 709 / 13.58 | 4,826 / 933.14 | 4,846 / 913.14 | 14.23 | 13.50 | 13.48 |
+| I | 170 / 9.24 | 13,006 / 2,161.63 | 13,026 / 2,313.53 | 9.45 | 21.98 | 15.87 |
+| J | 93,725 / 637.56 | 1,193 / 598.99 | 15,434 / 5,001.43 | 13.99 | 32.38 | 18.13 |
+| K | 84 / 13.67 | 7,648 / 301.15 | 7,668 / 361.88 | 11.94 | 25.32 | 15.74 |
 
 On J, MiniMalloc fit returned a layout sooner than ArenaPlan and used
 58 KiB more. MiniMalloc minimize returned no layout on D, E or J.
@@ -300,10 +355,18 @@ in `planning_ns` in `results.json` and `other_planners.json`, and in
 `worker_ns` in `challenge.json`. The latter retains its original
 `planning_ns` field for the public solve call alone.
 
-Linux reports peak resident memory in KiB. The worker peak includes the
-interpreter and imported libraries. The child peak is the largest for a
-terminated child, including any framework helpers. These peaks can occur
-at different times. Other systems may omit RSS.
+The built-in search and contour code now load with `import arenaplan`.
+That moves their import cost outside the solve timer. Workers load
+optional adapters only for the methods that use them. The measurement
+does not predict the latency of launching a command line process.
+
+Linux reports peak resident memory in KiB. The scorecard uses
+`worker_kib` for all methods and falls back to `host_kib` for older
+reports without `VmHWM`. It rejects a mixture of both conventions.
+`child_kib` is the largest `getrusage(RUSAGE_CHILDREN)` peak for a
+terminated child, including framework helpers and potentially inherited
+pages. The worker and child peaks can occur at different times.
+Other systems may omit RSS.
 
 ArenaPlan uses `solve(auto=True)` without native tools and budgets 1,000
 steps per smaller trace and 100,000 per A–K input. Each MiniMalloc mode

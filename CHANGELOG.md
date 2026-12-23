@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+* Reduced [planning time and peak Python allocations](docs/benchmarks.md#python-allocations)
+  on the 18 comparison inputs. The planner reuses a validated snapshot
+  internally, defers domain construction for single intervals and
+  updates affected paths during contour repair. Public calls still
+  revalidate inputs, and candidate callbacks receive separate snapshots.
+* Linux worker measurements now distinguish the peak of the worker
+  executable from memory inherited from its launcher. The reports retain
+  both counters alongside the separate child peak.
 * The [README benchmarks](README.md#benchmarks) compare arena sizes,
   work counts, wall times and peak memory in fresh worker processes.
   Both MiniMalloc modes now run on all 18 inputs. Offline replay with

@@ -14,9 +14,15 @@ without running Python or a solver.
 **ArenaPlan reached the proven minimum on all 18 inputs using Python alone.**
 Across [Google MiniMalloc's challenging suite A–K](https://github.com/google/minimalloc/tree/9f5cf810fec4494df473c23cffd0567989e81b69/benchmarks/challenging)
 (154–454 buffers), ArenaPlan used a median of **144 search steps** and
-took a median of **49.55 ms**. The [seven smaller traces](benchmarks/results.md)
-(3–32 buffers) each took one search step. They cover a pipeline, audio
-processing, an ExecuTorch graph and four inference models.
+took a median of **5.67 ms**. The [seven smaller traces](benchmarks/results.md)
+(3–32 buffers) each took one search step. Their median time was **0.30 ms**.
+They cover a pipeline, audio processing, an ExecuTorch graph and four
+inference models.
+
+ArenaPlan recorded the lowest median wall time and peak worker RSS in
+both suites. **Worst-case wall time on A–K remains higher** than the
+three greedy or single-iteration planners. None of their A–K layouts
+fit in 1 MiB.
 
 ### Memory needed on the target
 
@@ -43,18 +49,18 @@ show the highest peak resident set size (RSS) across attempts.
 
 | Suite | Planner | Work | Wall time (ms) | Worker (MiB) | Child (MiB) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| A–K | ArenaPlan | 144 (93,725) steps | 49.55 (1,249.72) | 31.3 | — |
-| A–K | MiniMalloc minimize | 16,475 (326,996) backtracks | 2,247.26 (5,001.73) | 33.1 | — |
-| A–K | MiniMalloc fit | 13,006 (153,368) backtracks | 1,547.42 (2,613.52) | 33.8 | — |
-| A–K | TFLite Micro | 296 (454) placements | 12.38 (15.05) | 30.3 | 27.6 |
-| A–K | ExecuTorch | 296 (454) placements | 15.70 (29.72) | 479.9 | 175.0 |
-| A–K | idealloc | 1 iteration | 16.20 (21.55) | 30.4 | 27.6 |
-| 7 traces | ArenaPlan | 1 step | 6.84 (10.87) | 26.8 | — |
-| 7 traces | MiniMalloc minimize | 8 (15) backtracks | 2.28 (3.17) | 29.9 | — |
-| 7 traces | MiniMalloc fit | 0 backtracks | 2.39 (2.66) | 29.9 | — |
-| 7 traces | TFLite Micro | 5 (32) placements | 7.64 (10.65) | 27.2 | 27.2 |
-| 7 traces | ExecuTorch | 5 (32) placements | 0.74 (1.91) | 475.9 | 174.7 |
-| 7 traces | idealloc | 1 iteration | 7.15 (9.58) | 27.2 | 26.7 |
+| A–K | ArenaPlan | 144 (93,725) steps | 5.67 (637.56) | 22.5 | — |
+| A–K | MiniMalloc minimize | 15,434 (317,972) backtracks | 2,313.53 (5,001.43) | 33.0 | — |
+| A–K | MiniMalloc fit | 13,006 (153,368) backtracks | 1,724.65 (2,837.42) | 34.9 | — |
+| A–K | TFLite Micro | 296 (454) placements | 11.44 (15.03) | 23.2 | 22.8 |
+| A–K | ExecuTorch | 296 (454) placements | 14.66 (32.38) | 480.3 | 175.0 |
+| A–K | idealloc | 1 iteration | 13.29 (20.26) | 25.6 | 25.0 |
+| 7 traces | ArenaPlan | 1 step | 0.30 (0.81) | 21.7 | — |
+| 7 traces | MiniMalloc minimize | 8 (15) backtracks | 3.22 (4.04) | 30.2 | — |
+| 7 traces | MiniMalloc fit | 0 backtracks | 2.84 (6.36) | 29.8 | — |
+| 7 traces | TFLite Micro | 5 (32) placements | 8.71 (10.08) | 22.5 | 22.3 |
+| 7 traces | ExecuTorch | 5 (32) placements | 0.73 (1.95) | 476.2 | 174.5 |
+| 7 traces | idealloc | 1 iteration | 7.76 (20.69) | 24.8 | 24.2 |
 
 **Work** uses [different units for each algorithm](docs/benchmarks.md#reading-the-scorecard).
 One ArenaPlan step can cover a full greedy pass. The search limit was
@@ -65,14 +71,23 @@ requests one iteration per trial.
 
 **Wall time** covers translation, planning and checking after framework
 imports on a Snapdragon X2 Elite Extreme running ARM64 Linux under WSL2.
-It includes unsuccessful attempts. **Worker** includes Python and imported
-libraries. **Child** is the largest child process peak, if any. The peaks
+It includes unsuccessful attempts. ArenaPlan now loads its built-in
+search engine at import time, before this clock starts.
+**Worker** uses Linux `VmHWM`, including Python and imported libraries.
+The [measurement notes](docs/benchmarks.md#reading-the-scorecard)
+explain why the old counter could include the launcher's memory.
+**Child** is the largest child process peak, if any. The peaks
 can occur at different times and should not be added. The target uses
 precomputed offsets and needs no planner process.
 
+Using the same worker counter on the [previous revision](docs/benchmarks.md#python-allocations),
+the peaks were 29.4 MiB on A–K and 28.1 MiB on the smaller traces.
+Peak traced Python allocations fell on all 18 inputs. The largest A–K
+peak fell by **62%** and the largest small-trace peak by **49%**.
+
 On [case J](docs/benchmarks.md#work-and-wall-time-by-case), MiniMalloc fit
-placed 409 buffers in **1,024 KiB in 581.50 ms**. ArenaPlan used
-**966 KiB in 1,249.72 ms** after 93,725 steps. Twenty buffers need all
+placed 409 buffers in **1,024 KiB in 598.99 ms**. ArenaPlan used
+**966 KiB in 637.56 ms** after 93,725 steps. Twenty buffers need all
 966 KiB at the same tick. MiniMalloc minimize returned no layout on D, E
 or J. Taking the better of both modes gives nine minima on A–K. The three
 planners without a capacity parameter exceeded 1 MiB on every A–K trial.
