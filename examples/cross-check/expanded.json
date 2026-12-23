@@ -1,0 +1,51 @@
+[
+  {
+    "instance": {
+      "name": "multiple-pools",
+      "pools": [{"id": "a", "capacity": 4}, {"id": "b", "capacity": 4}],
+      "buffers": [
+        {"id": "x", "size": 4, "intervals": [[0, 2]], "allowed_pools": ["a"]},
+        {"id": "y", "size": 4, "intervals": [[0, 2]], "allowed_pools": ["a", "b"]}
+      ]
+    },
+    "accepted": {
+      "distinct": [{"id": "x", "pool": "a", "offset": 0}, {"id": "y", "pool": "b", "offset": 0}]
+    },
+    "rejected": {
+      "collision": [{"id": "x", "pool": "a", "offset": 0}, {"id": "y", "pool": "a", "offset": 0}]
+    }
+  },
+  {
+    "instance": {
+      "name": "reservation",
+      "pools": [{"id": "a", "capacity": 6, "reserved": [[2, 4]]}],
+      "buffers": [
+        {"id": "x", "size": 2, "intervals": [[0, 2]], "allowed_pools": ["a"]}
+      ]
+    },
+    "accepted": {
+      "before": [{"id": "x", "pool": "a", "offset": 0}],
+      "after": [{"id": "x", "pool": "a", "offset": 4}]
+    },
+    "rejected": {
+      "one-byte": [{"id": "x", "pool": "a", "offset": 3}]
+    }
+  },
+  {
+    "instance": {
+      "name": "multiple-intervals",
+      "pools": [{"id": "a", "capacity": 4}],
+      "buffers": [
+        {"id": "x", "size": 2, "intervals": [[0, 1], [3, 4]], "allowed_pools": ["a"]},
+        {"id": "gap", "size": 2, "intervals": [[1, 3]], "allowed_pools": ["a"]},
+        {"id": "late", "size": 2, "intervals": [[3, 4]], "allowed_pools": ["a"]}
+      ]
+    },
+    "accepted": {
+      "gap-reuse": [{"id": "x", "pool": "a", "offset": 0}, {"id": "gap", "pool": "a", "offset": 0}, {"id": "late", "pool": "a", "offset": 2}]
+    },
+    "rejected": {
+      "second-interval": [{"id": "x", "pool": "a", "offset": 0}, {"id": "gap", "pool": "a", "offset": 0}, {"id": "late", "pool": "a", "offset": 0}]
+    }
+  }
+]

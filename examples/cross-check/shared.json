@@ -1,0 +1,71 @@
+[
+  {
+    "instance": {
+      "name": "adjacent",
+      "pools": [{"id": "a", "capacity": 8}],
+      "buffers": [
+        {"id": "x", "size": 4, "alignment": 2, "intervals": [[0, 2]], "allowed_pools": ["a"]},
+        {"id": "y", "size": 4, "alignment": 2, "intervals": [[2, 4]], "allowed_pools": ["a"]}
+      ]
+    },
+    "accepted": {
+      "reuse": [{"id": "y", "pool": "a", "offset": 0}, {"id": "x", "pool": "a", "offset": 0}]
+    },
+    "rejected": {
+      "misaligned": [{"id": "x", "pool": "a", "offset": 0}, {"id": "y", "pool": "a", "offset": 1}],
+      "negative": [{"id": "x", "pool": "a", "offset": -2}, {"id": "y", "pool": "a", "offset": 0}],
+      "overrun": [{"id": "x", "pool": "a", "offset": 0}, {"id": "y", "pool": "a", "offset": 6}]
+    }
+  },
+  {
+    "instance": {
+      "name": "extended-endpoint",
+      "pools": [{"id": "a", "capacity": 8}],
+      "buffers": [
+        {"id": "x", "size": 4, "alignment": 2, "intervals": [[0, 3]], "allowed_pools": ["a"]},
+        {"id": "y", "size": 4, "alignment": 2, "intervals": [[2, 4]], "allowed_pools": ["a"]}
+      ]
+    },
+    "accepted": {
+      "separate": [{"id": "x", "pool": "a", "offset": 0}, {"id": "y", "pool": "a", "offset": 4}]
+    },
+    "rejected": {
+      "reuse": [{"id": "x", "pool": "a", "offset": 0}, {"id": "y", "pool": "a", "offset": 0}]
+    }
+  },
+  {
+    "instance": {
+      "name": "conflict",
+      "pools": [{"id": "a", "capacity": 8}],
+      "buffers": [
+        {"id": "x", "size": 4, "alignment": 2, "intervals": [[0, 2]], "allowed_pools": ["a"]},
+        {"id": "y", "size": 4, "alignment": 2, "intervals": [[2, 4]], "allowed_pools": ["a"]}
+      ],
+      "conflicts": [["y", "x"]]
+    },
+    "accepted": {
+      "separate": [{"id": "x", "pool": "a", "offset": 0}, {"id": "y", "pool": "a", "offset": 4}]
+    },
+    "rejected": {
+      "reuse": [{"id": "x", "pool": "a", "offset": 0}, {"id": "y", "pool": "a", "offset": 0}]
+    }
+  },
+  {
+    "instance": {
+      "name": "view",
+      "pools": [{"id": "a", "capacity": 6}],
+      "buffers": [
+        {"id": "x", "size": 6, "intervals": [[0, 2]], "allowed_pools": ["a"]},
+        {"id": "v", "size": 2, "alias_of": "x", "alias_offset": 2, "intervals": [[1, 4]], "allowed_pools": ["a"]},
+        {"id": "y", "size": 2, "intervals": [[2, 5]], "allowed_pools": ["a"]}
+      ]
+    },
+    "accepted": {
+      "partial-reuse": [{"id": "x", "pool": "a", "offset": 0}, {"id": "v", "pool": "a", "offset": 2}, {"id": "y", "pool": "a", "offset": 0}]
+    },
+    "rejected": {
+      "wrong-offset": [{"id": "x", "pool": "a", "offset": 0}, {"id": "v", "pool": "a", "offset": 3}, {"id": "y", "pool": "a", "offset": 0}],
+      "live-view": [{"id": "x", "pool": "a", "offset": 0}, {"id": "v", "pool": "a", "offset": 2}, {"id": "y", "pool": "a", "offset": 2}]
+    }
+  }
+]
