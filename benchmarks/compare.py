@@ -17,7 +17,10 @@ from arenaplan import adapters, idealloc
 
 ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / "benchmarks"
-METHODS = ("ArenaPlan", "MiniMalloc", "ExecuTorch", "TFLite Micro", "idealloc")
+METHODS = ("ArenaPlan", "MiniMalloc", "MiniMalloc fit", "ExecuTorch", "TFLite Micro", "idealloc")
+WORK = {"ArenaPlan": ("search_work", "steps"), "MiniMalloc": ("backtracks", "backtracks"),
+        "MiniMalloc fit": ("backtracks", "backtracks"), "TFLite Micro": ("greedy_placements", "placements"),
+        "ExecuTorch": ("greedy_placements", "placements"), "idealloc": ("iterations", "iterations")}
 SCHEMA = "arenaplan-comparison-v1"
 BUDGET = 1000
 TIMEOUT = 60
@@ -63,12 +66,22 @@ def _measure(method: str, instance: ap.Instance, options: dict) -> dict:
 
         adapters.executorch_algorithm()
         info.update(torch=version("torch"), executorch=version("executorch"))
-    elif method == "MiniMalloc":
+    elif method in ("MiniMalloc", "MiniMalloc fit"):
         import minimalloc as mm
 
-        from benchmarks.minimalloc_run import candidate
+        from benchmarks import minimalloc_run
 
         info.update(extension_sha256=_sha(Path(mm._minimalloc.__file__)))
+
+        def candidate(model):
+            problem = minimalloc_run._problem(model, mm)
+            solver = minimalloc_run._solver(mm, minimize=method != "MiniMalloc fit")
+            start = time.perf_counter_ns()
+            solution = solver.solve(problem)
+            info.update(solve_ns=time.perf_counter_ns() - start, backtracks=solver.get_backtracks())
+            if solution is None:  # The binding conflates refusal and timeout.
+                return None
+            return minimalloc_run._checked(model, mm, problem, solution)
     elif method == "TFLite Micro":
         from functools import partial
 
@@ -78,18 +91,29 @@ def _measure(method: str, instance: ap.Instance, options: dict) -> dict:
     elif method == "idealloc":
         candidate = idealloc.IdeallocCandidate(Path(options["executable"]), options["sha256"],
                                                Path(options["tmp"]), timeout=15, iterations=1)
-    else:
+        info.update(iterations=candidate.iterations)
+    elif method == "ArenaPlan":
         def candidate(model):
-            solved = ap.solve(model, auto=True, work_budget=BUDGET)
-            info.update(search_work=solved["evidence"]["search_work"],
+            start = time.perf_counter_ns()
+            solved = ap.solve(model, auto=True, work_budget=options.get("work_budget", BUDGET))
+            info.update(solve_ns=time.perf_counter_ns() - start, search_work=solved["evidence"]["search_work"],
                         selected=solved["evidence"]["selected_candidate"])
+            if solved["placement"] is None and solved["evidence"]["status"] != "unknown":
+                raise RuntimeError("unexpected ArenaPlan claim without a placement")
             return solved["placement"]
+    else:
+        raise ValueError(f"unknown planner: {method}")
 
     started = time.perf_counter_ns()
     try:
         rows = candidate(instance)
-        heights = ap.pool_heights(instance, rows)
-        info.update(status="checked", placement=rows, heights=heights)
+        if rows is None:
+            info.update(status="unknown" if method == "ArenaPlan" else "no result")
+        else:
+            if method in ("ExecuTorch", "TFLite Micro"):
+                info.update(greedy_placements=len(rows))
+            heights = ap.pool_heights(instance, rows)
+            info.update(status="checked", placement=rows, heights=heights)
     except ap.UnsupportedError as error:
         info.update(status="unsupported", reason=str(error))
     except (subprocess.TimeoutExpired, TimeoutError):
@@ -121,8 +145,7 @@ def trial(method: str, raw: dict, options: dict) -> dict:
 
 
 def measure(options: dict, repetitions: int) -> dict:
-    files = [ROOT / "arenaplan" / f"{name}.py" for name in
-             ("core", "_search", "_contour", "structure", "_intervals", "_stacks", "idealloc", "adapters")]
+    files = sorted((ROOT / "arenaplan").glob("*.py"))
     files.extend([*sorted(HERE.glob("*.py")), HERE / "tflm_run.cpp", HERE / "models.cpp"])
     sources = {str(p.relative_to(ROOT).as_posix()): _sha(p) for p in files}
     tools = {"MiniMalloc": adapters.MINIMALLOC_COMMIT, "ExecuTorch": adapters.EXECUTORCH_COMMIT,
@@ -142,10 +165,11 @@ def measure(options: dict, repetitions: int) -> dict:
         case = {"name": label, "instance_digest": ap.instance_digest(instance),
                 "original": ap.pool_heights(instance, baseline), "lower_bound": live_bound(instance), "runs": {}}
         for method in METHODS:
-            if method not in options:
+            key = "MiniMalloc" if method == "MiniMalloc fit" else method
+            if key not in options:
                 runs = [{"status": "not configured"}]
             else:
-                runs = [trial(method, raw, options[method])]
+                runs = [trial(method, raw, options[key])]
                 if method == "idealloc" and runs[0]["status"] != "unsupported":
                     runs.extend(trial(method, raw, options[method]) for _ in range(repetitions - 1))
             for run in runs:
@@ -162,8 +186,8 @@ def render(report: dict) -> str:
     """Recheck each retained placement and the baseline and bound before rendering."""
     if report["schema"] != SCHEMA:
         raise ValueError("unsupported measurements")
-    lines = ["| Trace | Planner | Pool bytes | Saved | Gap | ms | RSS KiB | Child KiB |",
-             "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"]
+    lines = ["| Trace | Planner | Pool bytes | Saved | Gap | Work | Wall ms | RSS KiB | Child KiB |",
+             "| --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: |"]
     for (label, raw, baseline), case in zip(corpus(), report["cases"], strict=True):
         instance = ap.parse_instance(raw)
         original = ap.pool_heights(instance, baseline)
@@ -172,9 +196,17 @@ def render(report: dict) -> str:
                 or original != case["original"] or bound != case["lower_bound"]):
             raise ValueError("measurement inputs have changed")
         for method in METHODS:
+            if method == "MiniMalloc fit" and method not in case["runs"]:
+                continue  # Older reports measured only minimization.
             runs = case["runs"][method]
             for number, run in enumerate(runs, 1):
-                title = method if len(runs) == 1 else f"{method} {number}"
+                title = "MiniMalloc minimize" if method == "MiniMalloc" else method
+                if len(runs) > 1:
+                    title += f" {number}"
+                field, unit = WORK[method]
+                work = "—" if field not in run else f"{run[field]} {unit.removesuffix('s') if run[field] == 1 else unit}"
+                ms = f"{run['planning_ns'] / 1_000_000:.3f}" if "planning_ns" in run else "—"
+                costs = f"{work} | {ms} | {run.get('host_kib', '—')} | {run.get('child_kib') or '—'} |"
                 if "optimality" in run:
                     result = {"placement": run.get("placement"), "evidence": run["optimality"]}
                     replay = ap.verify_evidence(instance, result, work_budget=0)
@@ -182,7 +214,7 @@ def render(report: dict) -> str:
                             or replay["objective"]["mode"] != "global"):
                         raise ValueError("optimality proof did not replay at full capacity")
                 if run["status"] != "checked":
-                    lines.append(f"| {label} | {title} | {run['status']} | — | — | — | — | — |")
+                    lines.append(f"| {label} | {title} | {run['status']} | — | — | {costs}")
                     continue
                 heights = ap.pool_heights(instance, run["placement"])
                 if heights != run["heights"] or (bound is not None and sum(heights.values()) < bound):
@@ -190,9 +222,7 @@ def render(report: dict) -> str:
                 pools = ", ".join(f"{k}={v}" for k, v in heights.items())
                 gain = sum(original.values()) - sum(heights.values())
                 gap = sum(heights.values()) - bound if bound is not None else "unknown"
-                ms = run["planning_ns"] / 1_000_000
-                lines.append(f"| {label} | {title} | {pools} | {gain} | {gap} | {ms:.3f} | "
-                             f"{run.get('host_kib', '—')} | {run.get('child_kib') or '—'} |")
+                lines.append(f"| {label} | {title} | {pools} | {gain} | {gap} | {costs}")
     return "\n".join(lines) + "\n"
 
 
