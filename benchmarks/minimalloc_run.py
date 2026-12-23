@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ def _problem(instance: core.Instance, mm: Any) -> adapters.MiniProblem:
     for b in instance.buffers:
         span = mm.Interval(b.intervals[0][0], b.intervals[-1][1])
         gaps = [mm.Gap(mm.Interval(end, start), None)
-                for (_, end), (start, _) in zip(b.intervals, b.intervals[1:])]
+                for (_, end), (start, _) in pairwise(b.intervals)]
         buffers.append(mm.Buffer(b.id, span, b.size, b.alignment, gaps, b.fixed_offset, None))
     return mm.Problem(buffers, instance.pools[0].capacity)
 
