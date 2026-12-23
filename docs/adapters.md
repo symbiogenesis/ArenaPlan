@@ -85,6 +85,13 @@ reusable arena and rejects malformed plans. It exercises the planner
 interface only. Model inference, persistent runtime allocation and
 whole-device memory are outside the demonstration.
 
+## SuperMalloc
+
+The [optional Python candidate](omnimalloc.md#use-as-a-candidate) uses
+OmniMalloc 1.0.0 on single-pool problems with one interval per buffer.
+It checks byte units, identities and capacities and loads the native
+module only on explicit invocation.
+
 ## idealloc
 
 The [Rust bridge](../arenaplan/native/idealloc/bridge.rs) calls the external

@@ -95,7 +95,9 @@ still checks the physical mapping, owner, timing and admission.
 ## Selecting candidates and budgeting work
 
 `plan` checks the supplied baseline before it calls any producer. Without
-optional work it keeps that layout. File candidates and callbacks run
+optional work it keeps that layout. Both Python functions accept
+`candidates=` for explicit proposals, including the optional
+[SuperMalloc adapter](omnimalloc.md#use-as-a-candidate). Candidates run
 in order. Positive search budgets start with one deterministic greedy
 attempt. [Gap selection and branch-and-bound](search.md) work on roots
 and their direct views together. Every proposal must pass the ordinary

@@ -9,6 +9,9 @@
 * Bounded weighted clique search strengthens demand bounds. The checker
   can prove [infeasibility from excess demand](docs/planning.md#certification-and-replay)
   and validates saved demand witnesses without repeating discovery.
+* Python `solve` accepts explicit candidates. The optional
+  [SuperMalloc adapter](docs/omnimalloc.md) works with both `plan` and
+  `solve`.
 * [Automatic search](docs/search.md) can pack compressed interval blocks,
   repair bottlenecks and stop when the byte bound is met. Mixed alignments
   inform exact branching. A time sweep accelerates placement checks.

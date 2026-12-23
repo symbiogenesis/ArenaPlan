@@ -819,14 +819,15 @@ def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate
 
 def solve(instance: Instance, *, mode: str = "global", pool_limits: object = None,
           work_budget: int = 100000, certify: bool = False, replay_budget: int = 100000,
-          auto: bool = False, idealloc: Candidate | None = None) -> dict[str, Any]:
-    """Search full capacities or explicitly limited extents without freezing a first fit."""
+          auto: bool = False, idealloc: Candidate | None = None,
+          candidates: Iterable[Candidate] = ()) -> dict[str, Any]:
+    """Search full capacities or explicit limits. Optional callbacks bound their own resources."""
     instance = _snapshot(instance)
     _number(work_budget, "work_budget")
     _number(replay_budget, "replay_budget")
     if mode not in ("global", "limited") or (mode == "limited") != (pool_limits is not None):
         raise PlannerError("solve requires global mode or limited mode with explicit pool_limits")
-    return _optimize(instance, mode, _limits(instance, pool_limits), None, (),
+    return _optimize(instance, mode, _limits(instance, pool_limits), None, candidates,
                      work_budget, certify, replay_budget, auto, idealloc)
 
 
