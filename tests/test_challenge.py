@@ -10,8 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import arenaplan as ap
 from arenaplan import adapters
-from benchmarks import challenge
+from benchmarks import challenge, compare
 from tests.test_adapters import Solution, mini_module
 
 # Nonzero time origin and reuse at a shared endpoint, as in the upstream CSVs.
@@ -53,13 +54,17 @@ class TestChallenge(unittest.TestCase):
         def solver(params):
             modes.append((params.minimize_capacity, params.timeout))
             answer = None if params.minimize_capacity else Solution([0, 0, 2], 4)
-            return SimpleNamespace(solve=lambda problem: answer)
+            return SimpleNamespace(solve=lambda problem: answer, get_backtracks=lambda: 23 if answer is None else 0)
 
         mm.Solver = solver
-        with patch.dict(sys.modules, {"minimalloc": mm}):
+
+        def trial(method, raw, options):
+            return compare._measure(method, ap.parse_instance(raw), options)
+
+        with patch.dict(sys.modules, {"minimalloc": mm}), patch.object(compare, "trial", trial):
             report = challenge.measure(self.source)
         self.assertEqual(modes, [(False, 5), (True, 5)])
-        self.assertEqual(mm.validate.call_count, 2)  # Both successful placements.
+        self.assertEqual(mm.validate.call_count, 3)  # Worker checks native result, parent checks both.
         return json.loads(json.dumps(report))
 
     def test_embedded_csv_offsets_and_zero_work_proofs(self):
@@ -67,6 +72,10 @@ class TestChallenge(unittest.TestCase):
         case, = report["cases"]
         self.assertEqual(case["peak_bytes"], 4)
         self.assertEqual(case["runs"]["MiniMalloc fit"]["offsets"], [0, 0, 2])
+        self.assertEqual(case["runs"]["MiniMalloc fit"]["backtracks"], 0)
+        self.assertEqual(case["runs"]["MiniMalloc min"]["backtracks"], 23)
+        for run in case["runs"].values():
+            self.assertGreaterEqual(run["worker_ns"], run["planning_ns"])
         table = challenge.render(report, self.source)
         self.assertIn("| A | 3 | 4 | 4 (optimal) | 4 (optimal) | no result |", table)
         self.path.write_bytes(CSV.replace(b"0,5,", b"0,6,"))

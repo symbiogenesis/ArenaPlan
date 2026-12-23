@@ -24,22 +24,25 @@
   "sources_sha256": {
     "arenaplan/__init__.py": "d4ef32e611c5f5afff628cda5eb9526a6cf261738b5e30dc0606a49c952acc2f",
     "arenaplan/__main__.py": "41be573b9638a8bf22ad7954a579e6f47827e0627994c10dc71bd0dc853ef208",
-    "arenaplan/_contour.py": "50d19d68321de6a4583876ed04a051f0bd9e6bcb8bad39613ba23d7f2f0df2e1",
+    "arenaplan/_clique.py": "c26893a8a0ecd6d4b8c2da5055ccb267b45157da16368bd5907e073743da8333",
+    "arenaplan/_contour.py": "e950a46d4d6b1bcb269acbb2cbba511ef97aef1f821eaefd57fa23cf62280ba5",
     "arenaplan/_corpus.py": "cbe4fd1611b36aa0d7a099db4d97f5c132370f3026639bf062d5609b73ab0c68",
     "arenaplan/_intervals.py": "de664492146e055a8a7ee65aedf0e40e0cddcd9325fdbde9f1f5efc095e7afde",
     "arenaplan/_native_cli.py": "e447847a42aa385cbeec6ab33b422552472b24f4cfdf84552bdb86dcfcb82d3c",
-    "arenaplan/_search.py": "0312819ca6427a61c58b18218068cbfb8d2a698e26290ab040f9d165835cc8ca",
+    "arenaplan/_portfolio.py": "35afd30c72a78bdd2ad3754ea1393bcd5f5d546f65cabf393b69ff7ebe4d8af6",
+    "arenaplan/_search.py": "f9266d18e4d06e988197c97a2f111659e71e75a6b7bf0a1eb158e90eccedfbac",
     "arenaplan/_stacks.py": "16526bfd34ab38039b00d583cebabe3b8399d1bf7200b82ac78eccca4d77ec6c",
     "arenaplan/adapters.py": "c767132922e4b644b1605d887395e77ab5473ad966df19d751697e4485d3594a",
     "arenaplan/certificates.py": "fbc7a06420968ff5c511702e6c4fc34ae676aedd925cda20235ce4ba80b5f530",
-    "arenaplan/cli.py": "883c7eca9ea874ff19863f33de5f4a6068fb94666113869de1e6076583784dfb",
+    "arenaplan/cli.py": "04b834fe5d98a2ed4d3a345f1bfd102ce20d3c793fd090bb3564f3427564910d",
     "arenaplan/contracts.py": "1a75bd4bf011db758e1868552e812c8b6671339a7865de13f797f3e8c7157ea0",
-    "arenaplan/core.py": "664f376eebb58bacea7d6a52f5cd0ebcefae2b15b152240c8e8d95539a2ce35d",
+    "arenaplan/core.py": "22455c0af00cf2f8391389e9c065ef752b4f77e376985c34abc627a9ab56e297",
     "arenaplan/idealloc.py": "cbf6f977e2ae74445fcd6532a813391d675e46321f6f85a33fae8df363708ed0",
     "arenaplan/resources.py": "74c75613c7ec2f9bff0004201bdde335eaccb8bc1eabdac6c298232633a43b38",
     "arenaplan/structure.py": "6ce85c2e6a622bd1ec934be8c95b7513ee2245e5ecef5f9328bab3e82d6229dc",
-    "benchmarks/challenge.py": "35038371906b49014fbde4f246ef9b6263efe4bb50645939de266fd5a7320eb3",
-    "benchmarks/compare.py": "d61f706f2197edff00ee0f99a0056f09dcd92740b4f80d8fdf1b9d29e5c0be87",
+    "arenaplan/supermalloc.py": "e87f09aba799b8c6a48c14984879d06c04cd3849db95fe60861428d39e3b566b",
+    "benchmarks/challenge.py": "311db11a31984b3481c022b06cfc05b6ad2fcebfa2962f5d245603715e51c153",
+    "benchmarks/compare.py": "1d75a142f189d9aa06ddc0aa3ff7eabe924683c5552d8796568b9bb289123a9d",
     "benchmarks/minimalloc_run.py": "d9ae1e0522437ff7903799168add1b98471fe0b412314aad1d9b4b550dea2d58"
   },
   "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
@@ -209,7 +212,10 @@
       "peak_bytes": 1048576,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 53776906,
+          "planning_ns": 41040796,
+          "worker_ns": 42554796,
+          "host_kib": 30688,
+          "child_kib": 0,
           "search_work": 12,
           "selected_candidate": "contour",
           "optimality": {
@@ -427,7 +433,11 @@
           "height": 1048576
         },
         "MiniMalloc fit": {
-          "planning_ns": 2997144137,
+          "planning_ns": 2687541220,
+          "worker_ns": 2691224918,
+          "host_kib": 31072,
+          "child_kib": 0,
+          "backtracks": 114659,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -643,7 +653,11 @@
           "height": 1048576
         },
         "MiniMalloc min": {
-          "planning_ns": 2965840934,
+          "planning_ns": 2808668840,
+          "worker_ns": 2812734738,
+          "host_kib": 31072,
+          "child_kib": 0,
+          "backtracks": 114679,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -1041,7 +1055,10 @@
       "peak_bytes": 1048576,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 26269403,
+          "planning_ns": 28429088,
+          "worker_ns": 30118788,
+          "host_kib": 31072,
+          "child_kib": 0,
           "search_work": 20,
           "selected_candidate": "contour",
           "optimality": {
@@ -1278,7 +1295,11 @@
           "height": 1048576
         },
         "MiniMalloc fit": {
-          "planning_ns": 2253949619,
+          "planning_ns": 2115387726,
+          "worker_ns": 2121152224,
+          "host_kib": 31200,
+          "child_kib": 0,
+          "backtracks": 101625,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -1513,7 +1534,11 @@
           "height": 1048576
         },
         "MiniMalloc min": {
-          "planning_ns": 2141358546,
+          "planning_ns": 2059468744,
+          "worker_ns": 2063862640,
+          "host_kib": 31200,
+          "child_kib": 0,
+          "backtracks": 101645,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -1963,7 +1988,10 @@
       "peak_bytes": 1039360,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 19903803,
+          "planning_ns": 35197660,
+          "worker_ns": 37161258,
+          "host_kib": 31200,
+          "child_kib": 0,
           "search_work": 33,
           "selected_candidate": "contour",
           "optimality": {
@@ -2259,7 +2287,11 @@
           "height": 1039360
         },
         "MiniMalloc fit": {
-          "planning_ns": 390915963,
+          "planning_ns": 403701237,
+          "worker_ns": 409971130,
+          "host_kib": 31328,
+          "child_kib": 0,
+          "backtracks": 29605,
           "status": "checked feasible",
           "offsets": [
             161792,
@@ -2469,7 +2501,11 @@
           "height": 1047552
         },
         "MiniMalloc min": {
-          "planning_ns": 49078508,
+          "planning_ns": 50001242,
+          "worker_ns": 54823537,
+          "host_kib": 31456,
+          "child_kib": 0,
+          "backtracks": 780,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -2988,7 +3024,10 @@
       "peak_bytes": 986112,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 26469804,
+          "planning_ns": 38214656,
+          "worker_ns": 40337654,
+          "host_kib": 31456,
+          "child_kib": 0,
           "search_work": 137,
           "selected_candidate": "contour",
           "optimality": {
@@ -3321,7 +3360,11 @@
           "height": 986112
         },
         "MiniMalloc fit": {
-          "planning_ns": 1725314879,
+          "planning_ns": 1658575898,
+          "worker_ns": 1663990292,
+          "host_kib": 31456,
+          "child_kib": 0,
+          "backtracks": 10457,
           "status": "checked feasible",
           "offsets": [
             672768,
@@ -3541,7 +3584,11 @@
           "height": 1048576
         },
         "MiniMalloc min": {
-          "planning_ns": 5000423684,
+          "planning_ns": 5001197121,
+          "worker_ns": 5001456720,
+          "host_kib": 31456,
+          "child_kib": 0,
+          "backtracks": 30119,
           "status": "no result",
           "offsets": null,
           "height": null
@@ -3774,7 +3821,10 @@
       "peak_bytes": 1048576,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 27006094,
+          "planning_ns": 43096139,
+          "worker_ns": 45236031,
+          "host_kib": 31456,
+          "child_kib": 0,
           "search_work": 422,
           "selected_candidate": "contour",
           "optimality": {
@@ -4052,7 +4102,11 @@
           "height": 1048576
         },
         "MiniMalloc fit": {
-          "planning_ns": 2113261991,
+          "planning_ns": 1907139078,
+          "worker_ns": 1912363859,
+          "host_kib": 31456,
+          "child_kib": 0,
+          "backtracks": 153368,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -4328,7 +4382,11 @@
           "height": 1048576
         },
         "MiniMalloc min": {
-          "planning_ns": 5000185082,
+          "planning_ns": 5000186218,
+          "worker_ns": 5000461717,
+          "host_kib": 31456,
+          "child_kib": 0,
+          "backtracks": 304992,
           "status": "no result",
           "offsets": null,
           "height": null
@@ -4642,7 +4700,10 @@
       "peak_bytes": 1048576,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 40030302,
+          "planning_ns": 41881068,
+          "worker_ns": 44788072,
+          "host_kib": 31584,
+          "child_kib": 0,
           "search_work": 144,
           "selected_candidate": "contour",
           "optimality": {
@@ -5003,7 +5064,11 @@
           "height": 1048576
         },
         "MiniMalloc fit": {
-          "planning_ns": 2976839364,
+          "planning_ns": 2731058715,
+          "worker_ns": 2738741327,
+          "host_kib": 31840,
+          "child_kib": 0,
+          "backtracks": 50659,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -5362,7 +5427,11 @@
           "height": 1048576
         },
         "MiniMalloc min": {
-          "planning_ns": 2922416261,
+          "planning_ns": 2617514131,
+          "worker_ns": 2624887043,
+          "host_kib": 31840,
+          "child_kib": 0,
+          "backtracks": 50679,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -6041,7 +6110,10 @@
       "peak_bytes": 1048576,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 66140196,
+          "planning_ns": 51432783,
+          "worker_ns": 54522488,
+          "host_kib": 31840,
+          "child_kib": 0,
           "search_work": 190,
           "selected_candidate": "contour",
           "optimality": {
@@ -6415,7 +6487,11 @@
           "height": 1048576
         },
         "MiniMalloc fit": {
-          "planning_ns": 663451354,
+          "planning_ns": 591895450,
+          "worker_ns": 599626655,
+          "host_kib": 31840,
+          "child_kib": 0,
+          "backtracks": 4581,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -6787,7 +6863,11 @@
           "height": 1048576
         },
         "MiniMalloc min": {
-          "planning_ns": 692532652,
+          "planning_ns": 605117811,
+          "worker_ns": 613257216,
+          "host_kib": 32296,
+          "child_kib": 0,
+          "backtracks": 4601,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -7487,7 +7567,10 @@
       "peak_bytes": 1048576,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 62921896,
+          "planning_ns": 69049347,
+          "worker_ns": 71952949,
+          "host_kib": 31968,
+          "child_kib": 0,
           "search_work": 709,
           "selected_candidate": "contour",
           "optimality": {
@@ -7867,7 +7950,11 @@
           "height": 1048576
         },
         "MiniMalloc fit": {
-          "planning_ns": 1017284630,
+          "planning_ns": 911044118,
+          "worker_ns": 918318223,
+          "host_kib": 31968,
+          "child_kib": 0,
+          "backtracks": 4826,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -8245,7 +8332,11 @@
           "height": 1048576
         },
         "MiniMalloc min": {
-          "planning_ns": 1006209231,
+          "planning_ns": 935285334,
+          "worker_ns": 943313140,
+          "host_kib": 31968,
+          "child_kib": 0,
+          "backtracks": 4846,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -9009,7 +9100,10 @@
       "peak_bytes": 1048576,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 41495897,
+          "planning_ns": 47046032,
+          "worker_ns": 50671434,
+          "host_kib": 31968,
+          "child_kib": 0,
           "search_work": 170,
           "selected_candidate": "contour",
           "optimality": {
@@ -9457,7 +9551,11 @@
           "height": 1048576
         },
         "MiniMalloc fit": {
-          "planning_ns": 2594576922,
+          "planning_ns": 2193550988,
+          "worker_ns": 2202741195,
+          "host_kib": 32804,
+          "child_kib": 0,
+          "backtracks": 13006,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -9903,7 +10001,11 @@
           "height": 1048576
         },
         "MiniMalloc min": {
-          "planning_ns": 2527820489,
+          "planning_ns": 2293115954,
+          "worker_ns": 2302120787,
+          "host_kib": 32224,
+          "child_kib": 0,
+          "backtracks": 13026,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -10770,7 +10872,10 @@
       "peak_bytes": 989184,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 1394147203,
+          "planning_ns": 1283424332,
+          "worker_ns": 1287299346,
+          "host_kib": 32224,
+          "child_kib": 0,
           "search_work": 93725,
           "selected_candidate": "contour",
           "optimality": {
@@ -11248,7 +11353,11 @@
           "height": 989184
         },
         "MiniMalloc fit": {
-          "planning_ns": 614876802,
+          "planning_ns": 566482245,
+          "worker_ns": 577545185,
+          "host_kib": 34716,
+          "child_kib": 0,
+          "backtracks": 1193,
           "status": "checked feasible",
           "offsets": [
             428032,
@@ -11664,7 +11773,11 @@
           "height": 1048576
         },
         "MiniMalloc min": {
-          "planning_ns": 5001028213,
+          "planning_ns": 5001088577,
+          "worker_ns": 5001755979,
+          "host_kib": 34064,
+          "child_kib": 0,
+          "backtracks": 15297,
           "status": "no result",
           "offsets": null,
           "height": null
@@ -12136,7 +12249,10 @@
       "peak_bytes": 1048576,
       "runs": {
         "ArenaPlan": {
-          "planning_ns": 55629067,
+          "planning_ns": 71394815,
+          "worker_ns": 75668216,
+          "host_kib": 32608,
+          "child_kib": 0,
           "search_work": 84,
           "selected_candidate": "contour",
           "optimality": {
@@ -12658,7 +12774,11 @@
           "height": 1048576
         },
         "MiniMalloc fit": {
-          "planning_ns": 327076349,
+          "planning_ns": 287951964,
+          "worker_ns": 298553366,
+          "host_kib": 32608,
+          "child_kib": 0,
+          "backtracks": 7648,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",
@@ -13178,7 +13298,11 @@
           "height": 1048576
         },
         "MiniMalloc min": {
-          "planning_ns": 391160999,
+          "planning_ns": 356089378,
+          "worker_ns": 366825880,
+          "host_kib": 32608,
+          "child_kib": 0,
+          "backtracks": 7668,
           "optimality": {
             "status": "checked optimal",
             "claim_version": "arenaplan-claim-v2",

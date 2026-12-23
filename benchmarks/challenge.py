@@ -13,12 +13,12 @@ import hashlib
 import json
 import os
 import platform
-import time
+from dataclasses import asdict
 from pathlib import Path
 
 import arenaplan as ap
 from arenaplan import adapters
-from benchmarks import minimalloc_run
+from benchmarks import compare, minimalloc_run
 from benchmarks.compare import ROOT, _sha, live_bound
 
 CAPACITY = 1 << 20
@@ -66,33 +66,24 @@ def _input(label: str, data: bytes) -> tuple[ap.Instance, dict]:
 
 
 def _run(method: str, instance: ap.Instance, mm, problem) -> dict:
-    # Time one public solve call. Translation, cross-checking and the separate
-    # certificate request are outside the clock for both planners.
+    # A fresh worker gives each planner its own RSS peak. Keep the original
+    # solve-only clock alongside the common translation-through-check clock.
+    worker = "MiniMalloc" if method == "MiniMalloc min" else method
+    result = compare.trial(worker, asdict(instance), {"work_budget": SETTINGS["search_budget"]})
+    if result["status"] not in ("checked", "unknown" if method == "ArenaPlan" else "no result"):
+        raise RuntimeError(f"{instance.name} {method}: {result}")
+    run = {"planning_ns": result["solve_ns"], "worker_ns": result["planning_ns"]}
+    run.update({key: result[key] for key in ("host_kib", "child_kib") if key in result})
     if method == "ArenaPlan":
-        start = time.perf_counter_ns()
-        result = ap.solve(instance, auto=True)
-        elapsed = time.perf_counter_ns() - start
-        rows, evidence = result["placement"], result["evidence"]
-        if evidence["search_budget"] != SETTINGS["search_budget"]:
-            raise RuntimeError("ArenaPlan default work budget changed")
-        run = {"planning_ns": elapsed, "search_work": evidence["search_work"],
-               "selected_candidate": evidence["selected_candidate"]}
-        if rows is None:
-            if evidence["status"] != "unknown":
-                raise RuntimeError("unexpected ArenaPlan claim without a placement")
-            return dict(run, status="unknown", offsets=None, height=None)
-        height = ap.pool_heights(instance, rows)["arena"]
-        by_id = {r["id"]: r["offset"] for r in rows}
-        solution = mm.Solution([by_id[b.id] for b in instance.buffers], height)
+        run.update(search_work=result["search_work"], selected_candidate=result["selected"])
     else:
-        solver = minimalloc_run._solver(mm, SETTINGS["minimize_capacity"][method])
-        start = time.perf_counter_ns()
-        solution = solver.solve(problem)
-        run = {"planning_ns": time.perf_counter_ns() - start}
-        if solution is None:  # The binding conflates solver refusal and timeout.
-            return dict(run, status="no result", offsets=None, height=None)
+        run.update(backtracks=result["backtracks"])
+    if result["status"] != "checked":
+        return dict(run, status=result["status"], offsets=None, height=None)
 
     # Validate every solution with both implementations on the original input.
+    by_id = {r["id"]: r["offset"] for r in result["placement"]}
+    solution = mm.Solution([by_id[b.id] for b in instance.buffers], result["heights"]["arena"])
     rows = minimalloc_run._checked(instance, mm, problem, solution)
     proof = ap.certify_placement(instance, rows, work_budget=0)
     if proof["status"] == "checked optimal":
