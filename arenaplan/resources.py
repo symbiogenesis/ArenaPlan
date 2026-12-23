@@ -215,7 +215,11 @@ def emit_resource_certificate(raw: object, *, max_work: int = 1000000) -> str:
     consumes the text. Hashes bind its normalized source/report; the finite facts
     do not prove that source extraction or the supplied timing bounds are sound.
     """
-    report = analyze_resources(raw, max_work=max_work)
+    return _render_certificate(analyze_resources(raw, max_work=max_work))
+
+
+def _render_certificate(report: dict[str, Any]) -> str:
+    """Render only the fresh analysis produced by the library or CLI entry point."""
     if report["errors"]:
         raise ResourceError("cannot certify a refused resource contract")
     lines = ["(* SPDX-License-Identifier: Apache-2.0 *)",

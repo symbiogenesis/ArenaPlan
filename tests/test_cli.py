@@ -191,9 +191,12 @@ class TestCli(unittest.TestCase):
                    "CLI metadata must preserve the independently replayable resource report")
             ensure(report["input_sha256"][str(budget)] == hashlib.sha256(budget.read_bytes()).hexdigest(),
                    "resource evidence binds the complete contract, backing and event costs")
-            code, proof = invoke(["resource-proof", "--resource-budget", str(budget)])
+            with patch.object(resources, "analyze_resources", wraps=resources.analyze_resources) as analyze:
+                code, proof = invoke(["resource-proof", "--resource-budget", str(budget)])
+                analyze.assert_called_once()
             ensure(code == 0 and "MemoryPlannerResources" in proof["rocq_source"],
                    "the proof action emits the actual resource-model replay source")
+            self.assertEqual(proof["rocq_source"], resources.emit_resource_certificate(raw))
             raw["reserved_bytes"] = dict.fromkeys(raw["reserved_bytes"], 0)
             budget.write_text(json.dumps(raw), encoding="utf-8")
             code, report = invoke(["resources", "--resource-budget", str(budget)])

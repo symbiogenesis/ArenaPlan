@@ -141,7 +141,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         report = resources.analyze_resources(raw, max_work=replay_budget)
         result = {"resource_contract": report, "status": report["status"], "errors": report["errors"]}
         if args.action == "resource-proof" and not report["errors"]:
-            result["rocq_source"] = resources.emit_resource_certificate(raw, max_work=replay_budget)
+            result["rocq_source"] = resources._render_certificate(report)
         return result
     if args.action == "contracts":
         raw = read_json(args.contract, inputs) if args.contract else contracts.demo_contract()
