@@ -248,3 +248,38 @@ class TestCore(unittest.TestCase):
                "empty Cartesian domains must be excluded before exponential pool enumeration")
         ensure(memory.certify_placement(instance, None, work_budget=0)["status"] == "checked infeasible",
                "structurally empty domains need no tuple-search budget")
+
+    def test_strict_baseline_claim_and_standalone_replay(self) -> None:
+        instance = memory.parse_instance(_raw([_buffer("0", 1)], 1))
+        plan = memory.plan(instance, _placement(0), certify=True)
+
+        def refused(report: object) -> None:
+            self.assertIn(memory.verify_evidence(instance, report)["status"], ("unknown", "unsupported"))
+
+        fields = ("baseline_placement", "baseline_pool_heights", "non_regression")
+        for key in (*fields, "claim_version", "checker_version", "pool_heights", "objective", "certificate"):
+            edited = deepcopy(plan)
+            del edited["evidence"][key]
+            refused(edited)
+        for field in ("pool_heights", "baseline_pool_heights", "pool_limits"):
+            for value in ({"a": True}, {"a": 1.0}, {}, {"a": 1, "b": 0}, None):
+                edited = deepcopy(plan)
+                target = edited["evidence"]["objective"] if field == "pool_limits" else edited["evidence"]
+                target[field] = value
+                refused(edited)
+        for key in ("non_regression", "baseline_placement"):
+            edited = deepcopy(plan)
+            edited["evidence"][key] = False
+            refused(edited)
+        edited = deepcopy(plan)
+        for key in fields:
+            del edited["evidence"][key]
+        refused(edited)
+        for path in (("objective", "mode"), ("certification", "checker_version"),
+                     ("certification", "objective", "mode")):
+            edited = deepcopy(plan)
+            item = edited["evidence"]
+            for key in path[:-1]:
+                item = item[key]
+            item[path[-1]] = "bogus"
+            refused(edited)

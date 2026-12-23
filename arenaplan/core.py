@@ -19,7 +19,10 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 MAX_INTEGER = (1 << 63) - 1
-CHECKER_VERSION = "portable-memory-checker-v1"
+CHECKER_VERSION = "portable-memory-checker-v2"
+CLAIM_VERSION = "arenaplan-claim-v2"
+_NON_REGRESSION = "selected pool heights <= checked retained baseline in every pool"
+_BASELINE_FIELDS = {"baseline_placement", "baseline_pool_heights", "non_regression"}
 MODEL = "fixed-byte-extents-half-open-unions-direct-aliases-v1"
 
 
@@ -401,10 +404,12 @@ def _search_candidates(instance: Instance, limits: dict[str, int]) -> Iterator[P
 
 
 def _receipt(instance: Instance, status: str, placement: Placement | None,
-             limits: dict[str, int], **extra: object) -> dict[str, Any]:
-    return {"status": status, "instance_digest": instance_digest(instance),
+             limits: dict[str, int], *, mode: str | None = None, **extra: object) -> dict[str, Any]:
+    if mode is None:
+        mode = "global" if limits == _limits(instance, None) else "limited"
+    return {"status": status, "claim_version": CLAIM_VERSION, "instance_digest": instance_digest(instance),
             "model": MODEL, "checker_version": CHECKER_VERSION,
-            "objective": {"metric": "sum-pool-extents-in-bytes", "pool_limits": limits,
+            "objective": {"metric": "sum-pool-extents-in-bytes", "pool_limits": dict(limits), "mode": mode,
                           "scope": "legal layouts satisfying the stated componentwise pool limits",
                           "includes": "buffer extents, alignment holes, reserved regions",
                           "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"},
@@ -471,43 +476,116 @@ def certify_placement(instance: Instance, placement: Placement | None, *,
                     certificate={"method": "complete-cartesian-replay", "strict_objective_bound": bound})
 
 
+def _baseline(placement: Placement, heights: dict[str, int]) -> dict[str, Any]:
+    return {"baseline_placement": placement, "baseline_pool_heights": dict(heights),
+            "non_regression": _NON_REGRESSION}
+
+
+def _same_json(left: object, right: object) -> bool:
+    # Numeric equality alone identifies true, 1 and 1.0 in Python.
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(_same_json(v, right[k]) for k, v in left.items())
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(_same_json(a, b) for a, b in zip(left, right, strict=True))
+    return left == right
+
+
 def verify_evidence(instance: Instance, result: object, *, work_budget: int = 100000) -> dict[str, Any]:
-    """Replay a serialized result without accepting its digest, heights or status on trust."""
+    """Recheck the claim and its scope. A digest cannot authenticate a producer."""
     instance = _snapshot(instance)
-    data = _mapping(result, "result")
+    budget = _number(work_budget, "work_budget")
+    try:
+        return _verify(instance, _mapping(result, "result"), budget)
+    except (PlannerError, TypeError, KeyError) as error:
+        return {"status": "unknown", "findings": [f"malformed evidence: {error}"]}
+
+
+def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, Any]:
     evidence = _mapping(data.get("evidence"), "evidence")
+    legacy = evidence.get("checker_version") == "portable-memory-checker-v1" and "claim_version" not in evidence
+    if evidence.get("model") != MODEL or not (legacy or (
+            evidence.get("checker_version") == CHECKER_VERSION and evidence.get("claim_version") == CLAIM_VERSION)):
+        return {"status": "unsupported", "findings": ["claim, checker or model version mismatch"]}
     if evidence.get("instance_digest") != instance_digest(instance):
-        return {"status": "unknown", "findings": ["instance digest mismatch"]}
-    if evidence.get("checker_version") != CHECKER_VERSION or evidence.get("model") != MODEL:
-        return {"status": "unsupported", "findings": ["checker or model version mismatch"]}
-    placement = data.get("placement")
-    objective = _mapping(evidence.get("objective"), "objective")
-    limits = _limits(instance, objective.get("pool_limits"))
-    if objective != _receipt(instance, "unknown", None, limits)["objective"]:
-        return {"status": "unsupported", "findings": ["objective mismatch"]}
+        raise PlannerError("instance digest mismatch")
     status = evidence.get("status")
-    if status not in {"checked feasible", "checked optimal", "checked infeasible"}:
-        return {"status": "unknown", "findings": ["result makes no checked claim"]}
-    if status == "checked infeasible" and placement is not None:
-        return {"status": "unknown", "findings": ["infeasible result carries a placement"]}
-    if status != "checked infeasible":
-        findings = check_placement(instance, placement)
-        if findings:
-            return {"status": "unknown", "findings": findings}
+    if status not in ("checked feasible", "checked optimal", "checked infeasible"):
+        raise PlannerError("result makes no checked claim")
+    placement = data["placement"]
+    objective = _mapping(evidence.get("objective"), "objective")
+    # Never interpret a missing or null limit map as full capacities during replay.
+    limits = _limits(instance, _mapping(objective.get("pool_limits"), "pool_limits"))
+    capacities = _limits(instance, None)
+    if legacy:
+        # v1 planner reports (including solve) retained their first layout.
+        retained = bool((_BASELINE_FIELDS | {"search_budget", "baseline_search_work"}) & evidence.keys())
+        mode = "baseline" if retained else ("global" if limits == capacities else "limited")
+    else:
+        mode = objective.get("mode")
+    if mode not in ("baseline", "global", "limited") or (mode == "global" and limits != capacities):
+        raise PlannerError("invalid objective mode or global limits")
+    expected = _receipt(instance, status, None, limits, mode=mode)
+    if legacy:
+        expected["objective"].pop("mode")
+    if objective != expected["objective"]:
+        return {"status": "unsupported", "findings": ["objective mismatch"]}
+    for key in ("assumptions", "proof_endpoint"):
+        if evidence.get(key) != expected[key]:
+            raise PlannerError(f"{key} mismatch")
+
+    scope = {}
+    if mode == "baseline":
+        if status == "checked infeasible" or evidence.get("non_regression") != _NON_REGRESSION:
+            raise PlannerError("invalid baseline non-regression claim")
+        baseline = evidence.get("baseline_placement")
+        heights = pool_heights(instance, baseline)
+        if heights != limits or not _same_json(heights, evidence.get("baseline_pool_heights")):
+            raise PlannerError("baseline height or limit mismatch")
+        scope = _baseline(_ordered(instance, baseline), heights)
+    elif _BASELINE_FIELDS & evidence.keys():
+        raise PlannerError("standalone result carries baseline fields")
+
+    if status == "checked infeasible":
+        if "certification" in evidence or placement is not None or evidence["pool_heights"] is not None:
+            raise PlannerError("infeasible result carries a placement or heights")
+    else:
         heights = pool_heights(instance, placement)
-        if heights != evidence.get("pool_heights") or any(h > limits[p] for p, h in heights.items()):
-            return {"status": "unknown", "findings": ["height or pool-limit mismatch"]}
-        if "baseline_placement" in evidence:
-            baseline = evidence["baseline_placement"]
-            findings = check_placement(instance, baseline)
-            if findings:
-                return {"status": "unknown", "findings": ["baseline: " + f for f in findings]}
-            baseline_heights = pool_heights(instance, baseline)
-            if baseline_heights != evidence.get("baseline_pool_heights") or baseline_heights != limits:
-                return {"status": "unknown", "findings": ["baseline height mismatch"]}
+        if not _same_json(heights, evidence.get("pool_heights")) or any(h > limits[p] for p, h in heights.items()):
+            raise PlannerError("height or pool-limit mismatch")
+    if "certification" in evidence:
+        # A nested attempt records the same witness under the same numerical
+        # limits. Validate its binding without performing a second enumeration.
+        attempt = _mapping(evidence["certification"], "certification")
+        nested_status = "checked optimal" if status == "checked optimal" else "unknown"
+        header = _receipt(instance, nested_status, None, limits)
+        header["pool_heights"] = heights
+        if legacy:
+            header.pop("claim_version")
+            header["checker_version"] = evidence["checker_version"]
+            header["objective"].pop("mode")
+        if (any(not _same_json(attempt.get(k), v) for k, v in header.items())
+                or _BASELINE_FIELDS & attempt.keys()
+                or ("certificate" in attempt) != ("certificate" in evidence)
+                or not _same_json(attempt.get("certificate"), evidence.get("certificate"))):
+            raise PlannerError("inconsistent certification")
     if status == "checked feasible":
-        return _receipt(instance, status, placement, limits)
-    return certify_placement(instance, placement, pool_limits=limits, work_budget=work_budget)
+        if "certificate" in evidence:
+            raise PlannerError("feasibility result carries an exact certificate")
+        return _receipt(instance, status, placement, limits, mode=mode, **scope)
+
+    _mapping(evidence.get("certificate"), "certificate")
+    checked = certify_placement(instance, placement, pool_limits=limits, work_budget=budget)
+    if checked["status"] == status and not _same_json(checked["certificate"], evidence["certificate"]):
+        raise PlannerError("certificate mismatch")
+    checked["objective"]["mode"] = mode
+    checked.update(scope)
+    if placement is not None and checked["status"] == "unknown":
+        # The requested optimum remains unverified. Keep the checked witness
+        # separately so consumers cannot confuse this with a successful replay.
+        checked["feasible_placement"] = _ordered(instance, placement)
+    return checked
 
 
 def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate] = (),
@@ -563,7 +641,7 @@ def plan(instance: Instance, baseline: object, *, candidates: Iterable[Candidate
             work += 1
             if not check_placement(instance, candidate):
                 consider(candidate, f"search-{work}")
-    evidence = _receipt(instance, "checked feasible", selected, limits,
+    evidence = _receipt(instance, "checked feasible", selected, limits, mode="baseline",
                         baseline_pool_heights=limits, baseline_placement=retained,
                         search_work=work, search_budget=work_budget, rejected=rejected,
                         non_regression="selected pool heights <= checked retained baseline in every pool")
