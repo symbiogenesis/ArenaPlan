@@ -489,6 +489,7 @@ def certify(instance: planner.Instance, candidate: object, backend: Backend, *,
                 if retained is None:
                     result["placement"] = result["counterexample"]
                     base_evidence["status"] = "checked feasible"
+                    base_evidence["pool_heights"] = planner.pool_heights(instance, result["placement"])
                 return result
             if solved.returncode != 20 or "s UNSATISFIABLE" not in solved.stdout.splitlines():
                 base_evidence["reason"] = "producer stopped without a certificate; infeasibility is unknown"
@@ -567,9 +568,10 @@ def _replay(instance: planner.Instance, report: object, backend: Backend, *,
     limits = Limits(**{name: min(_number(recorded[name], name, 1), _number(cap, name, 1))
                        for name, cap in asdict(limits).items()})
     timeout = min(_number(evidence["timeout_seconds"], "timeout_seconds", 1), _number(timeout, "timeout", 1))
-    candidate = report.get("placement")
-    if evidence["status"] == "checked infeasible" and candidate is not None:
-        raise CertificateError("infeasibility receipt carries a placement")
+    candidate = report["placement"]
+    if evidence["status"] == "checked infeasible" and (
+            candidate is not None or evidence.get("pool_heights") is not None):
+        raise CertificateError("infeasibility receipt carries a placement or pool heights")
     if evidence["status"] == "checked optimal" and candidate is None:
         raise CertificateError("optimality receipt is missing its feasible witness")
     findings = planner.check_placement(instance, candidate) if candidate is not None else []

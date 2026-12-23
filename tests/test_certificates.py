@@ -316,13 +316,17 @@ class TestBackend(unittest.TestCase):
 
     def test_sat_counterexample_and_rejected_model(self) -> None:
         incumbent = [{"id": "x", "pool": "a", "offset": 1}]
-        query = cert.encode(self.instance, objective_bound=1)
-        model = cert.assignment_for_placement(self.instance, query, self.placement)
-        output = "s SATISFIABLE\nv " + " ".join(map(str, model)) + " 0\n"
+        def witness(bound: int | None) -> str:
+            query = cert.encode(self.instance, objective_bound=bound)
+            model = cert.assignment_for_placement(self.instance, query, self.placement)
+            return "s SATISFIABLE\nv " + " ".join(map(str, model)) + " 0\n"
+
         self.native.side_effect = [subprocess.CompletedProcess([], 10, stdout, "")
-                                   for stdout in (output, "s SATISFIABLE\nv 0\n")]
+                                   for stdout in (witness(1), witness(None), "s SATISFIABLE\nv 0\n")]
         report = cert.certify(self.instance, incumbent, self.backend)
         self.assertEqual(report["counterexample"], self.placement)
+        feasible = cert.certify(self.instance, None, self.backend)
+        self.assertEqual(feasible["evidence"]["pool_heights"], {"a": 1})
         self.assertEqual(report["placement"], incumbent)
         rejected = cert.certify(self.instance, incumbent, self.backend)
         self.assertNotIn("counterexample", rejected)
@@ -335,6 +339,11 @@ class TestBackend(unittest.TestCase):
         self.assertIsNone(result["placement"])
         self.assertEqual(result["evidence"]["status"], "checked infeasible")
         self.assertEqual(cert.replay(impossible, result, self.backend)["evidence"]["status"], "checked infeasible")
+        with self.assertRaises(cert.CertificateError):
+            cert.replay(impossible, {"evidence": result["evidence"]}, self.backend)
+        result["evidence"]["pool_heights"] = {"a": 1}
+        with self.assertRaises(cert.CertificateError):
+            cert.replay(impossible, result, self.backend)
 
     def test_rejection_and_timeout_keep_feasible_incumbent(self) -> None:
         self.native.side_effect = [
@@ -365,7 +374,9 @@ class TestBackend(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("prlimit"), "requires the Linux prlimit utility")
     def test_native_process_limits_and_status(self) -> None:
-        command = [sys.executable, "-c", "print('fixture'); raise SystemExit(20)"]
+        # A cold interpreter can write bytecode larger than the fixture's
+        # output limit before it reaches the command (SIGXFSZ on Linux).
+        command = [sys.executable, "-I", "-S", "-B", "-c", "print('fixture'); raise SystemExit(20)"]
         result = cert.run_process(command, self.output, "process.log", timeout=5, file_limit=1024)
         self.assertEqual(result.returncode, 20)
         self.assertEqual(result.stdout, "fixture\n")
