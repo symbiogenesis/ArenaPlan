@@ -131,6 +131,8 @@ Every proposed replacement goes through the placement and limit checks.
 
 The ideas draw on [TVM's conflict ordering](https://apache.googlesource.com/tvm/%2B/fb43fc85774b4d1e65a8ce7451fb09d00e648c45/src/tir/usmp/algo/greedy.cc)
 and [Vela's blocker search](https://github.com/nxp-imx/ethos-u-vela/blob/lf-6.18.20_2.0.0/ethosu/vela/hillclimb_allocation.py).
+See the [two-pool experiment](benchmarks.md#additional-workloads) for
+the contribution of ordering and repair separately.
 
 ## Branch and bound
 

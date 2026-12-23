@@ -27,6 +27,28 @@ proven ArenaPlan cases. The [Rocq placement model](placement-proof.md)
 has a separate scope. Timings, tool identities and missing layouts are
 observations of one run. A fresh measurement can vary.
 
+## Additional workloads
+
+Run `python -m benchmarks.portfolio` to isolate the extra orders and
+repair on 200 synthetic cases. Each uses 40 buffers with mixed alignments
+and pool restrictions, two 10,000-byte pools and 1,000 search steps.
+The [driver](../benchmarks/portfolio.py) uses seed 1, starts from scratch
+and independently checks every result. The control keeps the initial
+greedy pass and exact search. Each variant spends any remaining steps
+on the same exact search.
+
+| Enabled strategies | Smaller than control | Equal | Larger | Sum of bytes | Aggregate saving |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control | — | — | — | 102,556 | — |
+| Three extra orders | 131 | 69 | 0 | 99,495 | 2.985% |
+| Extra orders and blocker repair | 195 | 5 | 0 | 96,044 | 6.350% |
+
+The figures sum the two heights across all cases. The mean of individual
+percentage savings with repair was 6.268%. A repack can cost more CPU
+time than a single exact extension. The experiment measures layouts at
+fixed decision budgets. Other inputs can favor spending more steps on
+exact search.
+
 ## MiniMalloc challenging suite
 
 Each [upstream CSV](https://github.com/google/minimalloc/tree/9f5cf810fec4494df473c23cffd0567989e81b69/benchmarks/challenging)
