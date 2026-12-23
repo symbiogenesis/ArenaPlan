@@ -90,7 +90,8 @@ whole-device memory are outside the demonstration.
 The [optional Python candidate](omnimalloc.md#use-as-a-candidate) uses
 OmniMalloc 1.0.0 on single-pool problems with one interval per buffer.
 It checks byte units, identities and capacities and loads the native
-module only on explicit invocation.
+module only on explicit invocation. The [comparison](omnimalloc.md)
+runs each native trial in a separate process.
 
 ## idealloc
 

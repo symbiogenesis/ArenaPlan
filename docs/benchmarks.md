@@ -29,6 +29,10 @@ observations of one run. A fresh measurement can vary.
 
 ## Additional workloads
 
+* [OmniMalloc and SuperMalloc](omnimalloc.md) adds 21 pinwheels and four
+  tilings with checked constructions. The comparison includes A–K again.
+  Count only the 25 generated cases as new inputs.
+
 Run `python -m benchmarks.portfolio` to isolate the extra orders and
 repair on 200 synthetic cases. Each uses 40 buffers with mixed alignments
 and pool restrictions, two 10,000-byte pools and 1,000 search steps.

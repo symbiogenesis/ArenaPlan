@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the optional SuperMalloc benchmark with no external package."""
 
+import json
+import subprocess
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
@@ -8,6 +10,7 @@ from unittest.mock import Mock, patch
 
 import arenaplan as ap
 from arenaplan import supermalloc
+from benchmarks import omnimalloc_run as omni
 
 
 def small():
@@ -72,3 +75,76 @@ class TestAdapter(unittest.TestCase):
                 supermalloc.candidate(replace(i, **edit))
         with patch.object(supermalloc, "version", return_value="0.9.0"), self.assertRaises(ap.UnsupportedError):
             supermalloc.candidate(i)
+
+    def test_failed_worker_and_wall_timeout(self):
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("worker", 60)):
+            self.assertEqual(omni._external(small(), 6, 5), {"status": "timeout"})
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess("worker", 2, b"", b"exit")):
+            self.assertEqual(omni._external(small(), 1, 5)["status"], "failed")
+
+
+class TestCorpus(unittest.TestCase):
+    def test_replay_saved_comparison_offline(self):
+        report = json.loads(omni.INPUTS.with_name("omnimalloc.json").read_bytes())
+        with patch.object(supermalloc, "_native", side_effect=AssertionError("unexpected native call")):
+            table = omni.render(report)
+        self.assertIn("ArenaPlan fit 36/36 and reached 36/36 checked optima.", table)
+        for n in (1, 6):
+            self.assertIn(f"SuperMalloc {n}T fit ", table)
+
+    def test_all_generated_cases_reach_the_checked_peak(self):
+        for label, inst in omni.inputs().items():
+            if len(label) == 1:  # A–K have their own scorecard regression.
+                continue
+            with self.subTest(label=label):
+                result = ap.solve(inst, auto=True, certify=True, replay_budget=0)
+                self.assertEqual(ap.verify_evidence(inst, result, work_budget=0)["status"], "checked optimal")
+                self.assertEqual(ap.pool_heights(inst, result["placement"]), {"arena": omni.challenge.CAPACITY})
+
+    def test_all_pinned_inputs_and_checked_constructions(self):
+        corpus = omni.inputs()
+        self.assertEqual(len(corpus), 36)
+        self.assertEqual(len(corpus["pinwheel-513-44"].buffers), 513)
+        self.assertEqual(len(corpus["tiling-512-42"].buffers), 512)
+        self.assertEqual(len(corpus["J"].buffers), 409)
+        self.assertTrue(all(b.fixed_offset is None for i in corpus.values() for b in i.buffers))
+        with patch.object(omni, "INPUTS_SHA256", "corrupt"), self.assertRaisesRegex(ValueError, "digest"):
+            omni.inputs("holdout")
+        with self.assertRaisesRegex(ValueError, "construction"):
+            omni._generated("wrong capacity", [[0, 1, 1, 0]])
+
+    def test_measure_replay_and_reject_inconsistent_records(self):
+        self.enterContext(patch.object(omni, "inputs", return_value={"small": small()}))
+        identity = {"version": omni.VERSION, "allocator_sha256": omni.SUPER_SHA256}
+        trials = [{"planning_ns": 1, "offsets": offsets, "omnimalloc": identity}
+                  for offsets in ([0, 0, 4], [0, 4, 8])]
+        with patch.object(omni, "_require_version"), patch.object(omni, "_external", side_effect=trials):
+            report = json.loads(json.dumps(omni.measure(threads=(1, 6))))
+        table = omni.render(report)
+        self.assertIn("SuperMalloc 1T | 8 | optimal", table)
+        self.assertIn("SuperMalloc 6T | 12 | over", table)
+        self.assertIn("ArenaPlan fit 1/1", table)
+        case, = report["cases"]
+        run = case["runs"]["SuperMalloc 1T"]
+        for changes in [dict(status="over"), dict(offsets=[0, 4]), dict(offsets=[0, 0, 0]),
+                        dict(height=8.0), dict(planning_ns=-1), dict(omnimalloc={"version": "1.0.1"}),
+                        dict(omnimalloc={"version": omni.VERSION, "allocator_sha256": "changed"})]:
+            with self.subTest(changes=changes), patch.dict(run, changes), self.assertRaises(ValueError):
+                omni.render(report)
+        with patch.dict(case, peak=7), self.assertRaises(ValueError):
+            omni.render(report)
+        with patch.dict(case["runs"]["ArenaPlan"], search_work=100001), self.assertRaises(ValueError):
+            omni.render(report)
+        with patch.dict(report["settings"], threads=[1, 1]), self.assertRaises(ValueError):
+            omni.render(report)
+        with patch.dict(case["runs"], extra={}), self.assertRaises(ValueError):
+            omni.render(report)
+
+    def test_no_solver_work_is_not_a_refutation(self):
+        with patch.object(omni, "inputs", return_value={"small": small()}):
+            report = omni.measure(budget=0)
+            self.assertIn("unknown", omni.render(report))
+            run = report["cases"][0]["runs"]["ArenaPlan"]
+            for edit in [dict(height=8), dict(status="optimal"), dict(status="infeasible")]:
+                with patch.dict(run, edit), self.assertRaises(ValueError):
+                    omni.render(report)
