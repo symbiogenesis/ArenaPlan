@@ -68,6 +68,20 @@ class TestSchemas(unittest.TestCase):
 
 @unittest.skipUnless(Draft202012Validator, "optional Draft 2020-12 validation requires jsonschema")
 class TestDraft202012(unittest.TestCase):
+    def test_overflow_requires_exactly_one_witness(self):
+        validator = Draft202012Validator(SCHEMAS["evidence"])
+        instance = ap.parse_instance(load("examples/instance.json"))
+        result = ap.solve(instance, mode="limited", pool_limits={"scratch": 0}, replay_budget=0)
+        validator.validate(result)
+        certificate = result["evidence"]["certificate"]
+        self.assertEqual(certificate["method"], "independent-demand-overflow")
+        witness, = certificate["witnesses"]
+        for rows in ([], [witness, witness]):
+            certificate["witnesses"] = rows
+            self.assertFalse(validator.is_valid(result))
+        certificate.update(method="independent-demand-lower-bound", witnesses=[witness])
+        self.assertFalse(validator.is_valid(result))
+
     def test_schemas_and_inputs(self):
         for schema in SCHEMAS.values():
             Draft202012Validator.check_schema(schema)

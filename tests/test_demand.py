@@ -132,6 +132,12 @@ class TestDemand(unittest.TestCase):
         proof = ap.certify_placement(inst, placement, work_budget=0)
         witness, = proof["certificate"]["witnesses"]
         self.assertEqual((witness["buffers"], witness["lower_bound"]), (["B", "C", "D"], 12))
+        with patch.object(_clique, "improve", side_effect=AssertionError("rediscovery during replay")):
+            saved = {"placement": placement, "evidence": proof}
+            self.assertEqual(ap.verify_evidence(inst, saved, work_budget=0), proof)
+            for names in (["A", "C", "D"], ["B", "B", "D"], ["B", "unknown", "D"]):
+                with patch.dict(witness, buffers=names):
+                    self.assertEqual(ap.verify_evidence(inst, saved)["status"], "unknown")
         # Even a corrupt discovery helper cannot produce an unchecked bound.
         with patch.object(_clique, "improve", return_value=["A", "C", "D"]):
             self.assertEqual(_search._load(list(inst.buffers), set(inst.conflicts)), 10)
@@ -163,6 +169,40 @@ class TestDemand(unittest.TestCase):
             self.assertEqual(_search._load(roots, conflicts), optimum)
             with patch.object(_clique, "_NODES", 1):
                 self.assertLessEqual(_search._load(roots, conflicts), optimum)
+
+    def test_demand_overflow_and_strict_limits(self):
+        pools = [{"id": "a", "capacity": 6, "reserved": [[1, 2]]}, {"id": "b", "capacity": 5}]
+        for allowed, size, limits, expected_pool in [
+            (["a"], 2, {"a": 4, "b": 5}, "a"),
+            (["a", "b"], 5, {"a": 6, "b": 4}, None),
+        ]:
+            inst = _instance([_buffer(k, size, [[7, 8]], allowed) for k in "xy"], pools=pools)
+            with patch("arenaplan.core._domains", side_effect=AssertionError("unexpected enumeration")):
+                plan = ap.solve(inst, mode="limited", pool_limits=limits, auto=True, replay_budget=0)
+                self.assertEqual(plan["evidence"]["status"], "checked infeasible")
+                proof = plan["evidence"]["certificate"]
+                self.assertEqual(proof["method"], "independent-demand-overflow")
+                witness, = proof["witnesses"]
+                self.assertEqual(witness["pool"], expected_pool)
+                self.assertEqual(ap.verify_evidence(inst, plan, work_budget=0)["status"], "checked infeasible")
+                for k, v in (("buffers", ["x"]), ("tick", 8), ("lower_bound", 1), ("reserved_bytes", True)):
+                    with patch.dict(witness, {k: v}):
+                        self.assertEqual(ap.verify_evidence(inst, plan)["status"], "unknown")
+                with patch.dict(plan["evidence"]["objective"], pool_limits={"a": 6, "b": 5}):
+                    self.assertEqual(ap.verify_evidence(inst, plan)["status"], "unknown")
+        # No overflow at equality. A fixed location can independently force an overrun.
+        inst = _instance([_buffer("x", 4), _buffer("y", 4)], [["x", "y"]])
+        self.assertEqual(ap.certify_placement(inst, None, work_budget=0)["status"], "unknown")
+        fixed = _instance([_buffer("x", 1, fixed_offset=8)])
+        nofit = ap.solve(fixed, work_budget=1, replay_budget=0)
+        self.assertEqual(ap.verify_evidence(fixed, nofit, work_budget=0)["status"], "checked infeasible")
+
+    def test_old_infeasibility_replay_still_counts_tuples(self):
+        inst = _instance([_buffer(name, 1) for name in "xy"], [["x", "y"]], [{"id": "a", "capacity": 1}])
+        plan = ap.solve(inst, auto=True, replay_budget=0)
+        plan["evidence"]["certificate"] = {"method": "complete-cartesian-replay", "strict_objective_bound": None}
+        self.assertEqual(ap.verify_evidence(inst, plan, work_budget=0)["status"], "unknown")
+        self.assertEqual(ap.verify_evidence(inst, plan, work_budget=1)["status"], "checked infeasible")
 
     def test_tampering_and_older_replay_method(self):
         instance = _instance([_buffer("x", 1, [[0, 1]]), _buffer("y", 1, [[0, 1]])])

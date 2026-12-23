@@ -320,11 +320,9 @@ def check_placement(instance: Instance, placement: object) -> list[str]:
             lrow, rrow = by_id[left.id], by_id[right.id]
             if lrow["pool"] != rrow["pool"]:
                 continue
-            coexist = tuple(sorted((left.id, right.id))) in conflicts or any(
-                max(ls, rs) < min(le, re)
-                for ls, le in left.intervals for rs, re in right.intervals)
-            if coexist and max(lrow["offset"], rrow["offset"]) < min(
-                    lrow["offset"] + left.size, rrow["offset"] + right.size):
+            if (max(lrow["offset"], rrow["offset"]) < min(
+                    lrow["offset"] + left.size, rrow["offset"] + right.size)
+                    and _coexist(left, right, conflicts)):
                 errors.append(f"overlap: {left.id}/{right.id}")
     return errors
 
@@ -518,8 +516,10 @@ def _disjoint_roots(roots: list[Buffer], conflicts: set[tuple[str, str]],
     return tick, active
 
 
-def _lower_bound_certificate(instance: Instance, heights: dict[str, int]) -> dict[str, Any] | None:
-    """Certify equality with a lower bound on the sum of pool extents."""
+def _lower_bound_certificate(instance: Instance, heights: dict[str, int],
+                             replay: dict[str, Any] | None = None, *,
+                             overflow: bool = False) -> dict[str, Any] | None:
+    """Meet a placement's heights or strictly exceed a declared ceiling."""
     lower = {p.id: max((end for _, end in p.reserved), default=0) for p in instance.pools}
     forced: dict[str, list[Buffer]] = {p.id: [] for p in instance.pools}
     roots: list[Buffer] = []
@@ -535,33 +535,60 @@ def _lower_bound_certificate(instance: Instance, heights: dict[str, int]) -> dic
             roots.append(b)
             if pool is not None:
                 forced[pool].append(b)
-    if lower == heights:
+    if not overflow and lower == heights:
         return {"method": "independent-forced-extent-lower-bound", "pool_lower_bounds": lower}
 
     conflicts = set(instance.conflicts)
     reserved = {p.id: sum(end - start for start, end in p.reserved) for p in instance.pools}
+    # Replay the saved witnesses directly. A future change to discovery
+    # order or budget must not invalidate a valid proof.
+    saved = {}
+    if replay is not None:
+        for entry in _sequence(replay.get("witnesses"), "witnesses"):
+            row = _mapping(entry, "demand witness")
+            saved[row["pool"]] = row
 
     def witness(pool: str | None, members: list[Buffer], reserved_bytes: int, floor: int,
                 target: int) -> dict[str, Any]:
-        if floor == target:
+        required = target + 1 if overflow else target
+        if replay is not None:
+            tick = saved[pool]["tick"]
+            selected = _check_demand(members, conflicts, tick, saved[pool]["buffers"])
+        elif floor >= required:
             tick, selected = None, []
         else:
-            tick, selected = _disjoint_roots(members, conflicts, target - reserved_bytes)
+            tick, selected = _disjoint_roots(members, conflicts, required - reserved_bytes)
         return {"pool": pool, "tick": tick, "buffers": [b.id for b in selected],
                 "reserved_bytes": reserved_bytes, "lower_bound": max(floor, reserved_bytes + sum(b.size for b in selected))}
+
+    # One overloaded pool, or more unavoidable demand than all ceilings
+    # together, rules out a fit. Equality alone can never prove overflow.
+    if overflow:
+        for pool, members in forced.items():
+            if replay is None or pool in saved:
+                row = witness(pool, members, reserved[pool], lower[pool], heights[pool])
+                if row["lower_bound"] > heights[pool]:
+                    return {"method": "independent-demand-overflow", "witnesses": [row]}
+        if len(instance.pools) > 1 and (replay is None or None in saved):
+            total = sum(heights.values())
+            row = witness(None, roots, sum(reserved.values()), 0, total)
+            if row["lower_bound"] > total:
+                return {"method": "independent-demand-overflow", "witnesses": [row]}
+        return None
 
     # Each pool may peak at a different tick. Never infer a forced pool
     # from the candidate assignment. All reservations are disjoint from
     # every buffer, but their largest endpoint may include usable holes.
-    witnesses = []
-    for pool, members in forced.items():
-        row = witness(pool, members, reserved[pool], lower[pool], heights[pool])
-        if row["lower_bound"] != heights[pool]:
-            break
-        witnesses.append(row)
-    else:
-        return {"method": "independent-demand-lower-bound", "witnesses": witnesses}
-    if len(instance.pools) > 1:
+    if None not in saved:
+        witnesses = []
+        for pool, members in forced.items():
+            row = witness(pool, members, reserved[pool], lower[pool], heights[pool])
+            if row["lower_bound"] != heights[pool]:
+                break
+            witnesses.append(row)
+        else:
+            return {"method": "independent-demand-lower-bound", "witnesses": witnesses}
+    if len(instance.pools) > 1 and (replay is None or None in saved):
         # A single clique can span pools. Its bytes plus the reserved bytes
         # bound the sum, even when every root may move between pools.
         total = sum(heights.values())
@@ -600,11 +627,11 @@ def _certify_checked(instance: Instance, placement: Placement | None, heights: d
     # A saved Cartesian claim retains its original replay method and budget
     # semantics even when a newer lower bound would now prove the same optimum.
     if method != "complete-cartesian-replay":
-        if heights is not None:
-            certificate = _lower_bound_certificate(instance, heights)
-            if certificate is not None:
-                return _receipt(instance, "checked optimal", placement, limits, replay_work=0,
-                                certificate=certificate)
+        certificate = (_lower_bound_certificate(instance, heights) if heights is not None else
+                       _lower_bound_certificate(instance, limits, overflow=True))
+        if certificate is not None:
+            status = "checked optimal" if placement is not None else "checked infeasible"
+            return _receipt(instance, status, placement, limits, replay_work=0, certificate=certificate)
         if method is not None:
             raise PlannerError("certificate mismatch")
     bound = sum(heights.values()) if heights is not None else None
@@ -738,7 +765,17 @@ def _verify(instance: Instance, data: dict[str, Any], budget: int) -> dict[str, 
 
     certificate = _mapping(evidence.get("certificate"), "certificate")
     method = _text(certificate.get("method"), "certificate.method")
-    checked = _certify_checked(instance, placement, heights, limits, budget, method)
+    if method in ("independent-demand-lower-bound", "independent-demand-overflow"):
+        overflow = method == "independent-demand-overflow"
+        if overflow != (heights is None):
+            raise PlannerError("demand certificate and placement disagree")
+        verified = _lower_bound_certificate(instance, limits if overflow else heights,
+                                             certificate, overflow=overflow)
+        if verified is None:
+            raise PlannerError("insufficient demand bound")
+        checked = _receipt(instance, status, placement, limits, replay_work=0, certificate=verified)
+    else:
+        checked = _certify_checked(instance, placement, heights, limits, budget, method)
     if checked["status"] == status and not _same_json(checked["certificate"], evidence["certificate"]):
         raise PlannerError("certificate mismatch")
     checked["objective"]["mode"] = mode
@@ -888,7 +925,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
                    "candidates": attempts, "selected_candidate": winner, "rejected": rejected}
     if selected is None:
         if complete:
-            # Only the independent Cartesian implementation can certify no fit.
+            # Require a checked overflow witness or independent exhaustive replay.
             evidence = certify_placement(instance, None, pool_limits=limits, work_budget=replay_budget)
             evidence["objective"]["mode"] = mode
             evidence.update(diagnostics)

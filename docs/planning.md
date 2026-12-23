@@ -129,7 +129,7 @@ for eligibility, work, status, rejection details and proposed heights,
   resource consumption. Only run code you trust.
 * Search completion is diagnostic. A failed heuristic or interrupted
   search never establishes infeasibility. If exact search finishes without
-  a placement, `solve` asks independent Cartesian replay to rule out a fit.
+  a placement, `solve` asks the independent checker to rule out a fit.
 
 ## Certification and replay
 
@@ -143,8 +143,14 @@ pool. Different pools may peak at different ticks, but their witnesses
 can include only buffers forced into those pools. A single global witness
 may include movable buffers and bounds the sum over all pools.
 
-The checker reconstructs these witnesses from the original instance,
-independently of the solver. A found clique need not be the largest one.
+An infeasibility proof needs one witness whose demand **strictly exceeds**
+the relevant pool limit or the sum of all limits. Equality can prove
+optimality for a feasible layout and cannot rule out a fit.
+
+The checker validates the saved IDs against the original roots and pool
+restrictions and checks activity at the stated tick or every clique pair.
+It recomputes reservations and forced extents. Replay requires no repeat
+of the clique search. A found clique need not be the largest one.
 If the bound falls short, the gap is unresolved and the checker tries
 independent Cartesian replay. `--replay-budget` defaults to 100000 complete tuples.
 Replay does not reuse search pruning. A certification cutoff keeps

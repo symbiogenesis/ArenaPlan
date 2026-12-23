@@ -45,12 +45,15 @@ per declared pool. An optional `certification` records a separate attempt
 under the same numeric limits. A cutoff can leave the outer placement
 checked feasible while the exact claim stays unknown.
 
-The new `independent-demand-lower-bound` method carries the buffer IDs,
+The `independent-demand-lower-bound` method carries the buffer IDs,
 tick (or null for a clique), reserved byte count and bound for each
-witness. A null pool means the witness bounds the total. See the
+witness. A null pool means the witness bounds the total.
+`independent-demand-overflow` carries exactly one such witness for
+infeasibility. Its bound must strictly exceed the corresponding ceiling.
+The checker validates the supplied witnesses directly. See the
 [proof rules](planning.md#certification-and-replay). The current checker
 still replays earlier Cartesian claims using their original method.
-Older v2 readers may refuse the new method or the `total-only` mode.
+Older v2 readers may refuse the demand methods or the `total-only` mode.
 
 ## Replay an older result
 

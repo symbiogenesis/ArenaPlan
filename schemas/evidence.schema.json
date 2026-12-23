@@ -125,7 +125,20 @@
         "if": {"properties": {"status": {"const": "checked infeasible"}}},
         "then": {
           "properties": {
-            "certificate": {"$ref": "#/$defs/cartesian", "properties": {"strict_objective_bound": {"type": "null"}}}
+            "certificate": {
+              "oneOf": [
+                {"$ref": "#/$defs/cartesian", "properties": {"strict_objective_bound": {"type": "null"}}},
+                {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["method", "witnesses"],
+                  "properties": {
+                    "method": {"const": "independent-demand-overflow"},
+                    "witnesses": {"type": "array", "minItems": 1, "maxItems": 1,
+                                  "items": {"$ref": "#/$defs/demandWitness"}}
+                  }
+                }
+              ]
+            }
           }
         },
         "else": {
