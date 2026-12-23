@@ -77,10 +77,11 @@ def _mapping(value: object, label: str) -> dict[str, Any]:
 
 
 def _fields(row: dict[str, Any], required: set[str], optional: set[str], label: str) -> None:
-    if set(row) - required - optional:
-        raise UnsupportedError(f"{label}: unsupported fields {sorted(set(row) - required - optional)}")
-    if required - set(row):
-        raise PlannerError(f"{label}: missing fields {sorted(required - set(row))}")
+    keys = set(row)
+    if unsupported := keys - required - optional:
+        raise UnsupportedError(f"{label}: unsupported fields {sorted(unsupported)}")
+    if missing := required - keys:
+        raise PlannerError(f"{label}: missing fields {sorted(missing)}")
 
 
 def _sequence(value: object, label: str) -> list[Any] | tuple[Any, ...]:
@@ -145,7 +146,8 @@ def parse_instance(raw: object) -> Instance:
         identifier = _text(row["id"], "buffer.id")
         allowed = tuple(_text(p, "allowed_pools")
                         for p in _sequence(row["allowed_pools"], "allowed_pools"))
-        if not allowed or len(set(allowed)) != len(allowed) or not set(allowed) <= pool_ids:
+        allowed_ids = set(allowed)
+        if not allowed or len(allowed_ids) != len(allowed) or not allowed_ids <= pool_ids:
             raise PlannerError(f"{identifier}: allowed_pools must name unique known pools")
         fixed_pool = row.get("fixed_pool")
         if fixed_pool is not None and fixed_pool not in allowed:

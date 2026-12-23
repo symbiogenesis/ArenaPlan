@@ -185,9 +185,10 @@ def _minimalloc_csv_columns(header: str) -> tuple[list[str], list[str]]:
     original_columns = header.split(",")
     columns = [aliases.get(name, name) for name in original_columns]
     required = {"id", "lower", "upper", "size"}
-    if len(columns) != len(set(columns)) or not required <= set(columns):
+    names = set(columns)
+    if len(columns) != len(names) or not required <= names:
         raise UnsupportedAdapterError("duplicate or missing MiniMalloc CSV columns")
-    if set(columns) - required - {"alignment", "hint", "gaps", "offset"}:
+    if names - required - {"alignment", "hint", "gaps", "offset"}:
         raise UnsupportedAdapterError("unknown MiniMalloc CSV columns")
     return original_columns, columns
 

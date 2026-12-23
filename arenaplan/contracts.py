@@ -374,9 +374,9 @@ def _declarations(contract: dict[str, Any], limits: Limits) -> tuple[list[dict[s
         _nat(obj["size"], "object.size")
         _nat(obj.get("retained_limit", 1), "object.retained_limit")
         _nat(obj.get("alignment", 1), "object.alignment", 1)
-        allowed = [_name(p, "allowed pool")
-                   for p in _list(obj["allowed_pools"], "object.allowed_pools")]
-        if not allowed or len(set(allowed)) != len(allowed) or not set(allowed) <= pool_ids:
+        declared = _list(obj["allowed_pools"], "object.allowed_pools")
+        allowed = {_name(p, "allowed pool") for p in declared}
+        if not allowed or len(allowed) != len(declared) or not allowed <= pool_ids:
             raise ContractError("allowed_pools must uniquely name declared pools")
         if obj.get("fixed_pool") is not None and obj["fixed_pool"] not in allowed:
             raise ContractError("fixed_pool is not allowed")
@@ -414,8 +414,9 @@ def extract_contract(raw: object, *, max_paths: int = 4096, max_events: int = 10
     if contract["schema"] != SCHEMA:
         raise UnsupportedContractError("unsupported component contract schema")
     name = _name(contract["name"], "contract.name")
-    outcomes = [_name(o, "outcome") for o in _list(contract["outcomes"], "outcomes")]
-    if not outcomes or len(set(outcomes)) != len(outcomes) or not set(outcomes) <= OUTCOMES:
+    declared = _list(contract["outcomes"], "outcomes")
+    outcomes = {_name(o, "outcome") for o in declared}
+    if not outcomes or len(outcomes) != len(declared) or not outcomes <= OUTCOMES:
         raise ContractError("outcomes must uniquely name supported terminal outcomes")
     assumptions = [_name(a, "assumption")
                    for a in _list(contract.get("assumptions", []), "assumptions")]
@@ -475,7 +476,7 @@ def extract_contract(raw: object, *, max_paths: int = 4096, max_events: int = 10
                              "leases": leases, "peak_charged_bytes": peak_bytes,
                              "peak_post_release_bytes": peak_post_release,
                              "peak_retained_holders": peak_holders, "peak_device_obligations": peak_devices})
-    if {p["outcome"] for p in path_records} != set(outcomes):
+    if {p["outcome"] for p in path_records} != outcomes:
         raise ContractError("declared outcomes differ from the expanded terminal outcomes")
     if used != names:
         raise ContractError(f"objects never acquired in any declared path: {sorted(names - used)}")
