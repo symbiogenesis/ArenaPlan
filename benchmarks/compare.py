@@ -1,19 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Measure identical placement problems in fresh processes and render saved results."""
 
-import argparse
 import hashlib
 import json
 import os
 import platform
-import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 import arenaplan as ap
-from arenaplan import adapters, idealloc
 
 ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / "benchmarks"
@@ -62,6 +58,7 @@ def _measure(method: str, instance: ap.Instance, options: dict) -> dict:
     if method == "ExecuTorch":
         from importlib.metadata import version
 
+        from arenaplan import adapters
         from benchmarks.executorch_run import candidate
 
         adapters.executorch_algorithm()
@@ -89,6 +86,8 @@ def _measure(method: str, instance: ap.Instance, options: dict) -> dict:
 
         candidate = partial(tflm_run.candidate, executable=Path(options["executable"]))
     elif method == "idealloc":
+        from arenaplan import idealloc
+
         candidate = idealloc.IdeallocCandidate(Path(options["executable"]), options["sha256"],
                                                Path(options["tmp"]), timeout=15, iterations=1)
         info.update(iterations=candidate.iterations)
@@ -116,10 +115,17 @@ def _measure(method: str, instance: ap.Instance, options: dict) -> dict:
             info.update(status="checked", placement=rows, heights=heights)
     except ap.UnsupportedError as error:
         info.update(status="unsupported", reason=str(error))
-    except (subprocess.TimeoutExpired, TimeoutError):
+    except TimeoutError:
         info.update(status="timeout")
     except (ValueError, RuntimeError, OSError) as error:
         info.update(status="rejected", reason=str(error))
+    except Exception as error:
+        # Only the external adapters need the process launcher in a worker.
+        from subprocess import TimeoutExpired
+
+        if not isinstance(error, TimeoutExpired):
+            raise
+        info.update(status="timeout")
     info["planning_ns"] = time.perf_counter_ns() - started
     if sys.platform.startswith("linux"):
         import resource
@@ -131,6 +137,8 @@ def _measure(method: str, instance: ap.Instance, options: dict) -> dict:
 
 def trial(method: str, raw: dict, options: dict) -> dict:
     """An optional solver crash, timeout or refusal is never a successful row."""
+    import subprocess
+
     command = [options.get("python", sys.executable), "-B", "-m", "benchmarks.compare", "_worker"]
     source = json.dumps([method, raw, options]).encode()
     try:
@@ -145,6 +153,8 @@ def trial(method: str, raw: dict, options: dict) -> dict:
 
 
 def interface_revisions() -> dict[str, str]:
+    from arenaplan import adapters
+
     interfaces = json.loads((ROOT / "arenaplan/native/interfaces.json").read_bytes())
     return {"MiniMalloc": adapters.MINIMALLOC_COMMIT, "ExecuTorch": adapters.EXECUTORCH_COMMIT,
             "TFLite Micro": interfaces["tflite_micro"]["commit"],
@@ -237,6 +247,9 @@ def main() -> None:
         method, raw, options = json.load(sys.stdin)
         print(json.dumps(_measure(method, ap.parse_instance(raw), options)))
         return
+    import argparse
+    import tempfile
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["measure", "table"])
     parser.add_argument("file", type=Path, help="write fresh measurements or read retained JSON")
