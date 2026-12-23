@@ -253,7 +253,8 @@ def _expand(nodes: object, limits: Limits, budget: _ExpansionBudget,
                     raise UnsupportedContractError("finish.outcome: unsupported protocol outcome")
             else:
                 raise UnsupportedContractError(f"unsupported operation: {op}")
-            variants = [Path((copy.deepcopy(node),))]
+            # Paths only read events from the detached contract snapshot.
+            variants = [Path((node,))]
         paths = _join(paths, variants, limits, budget)
     return _guard(paths, limits, budget)
 
@@ -289,7 +290,7 @@ def _step(event: dict[str, Any], live: dict[str, Lease], tokens: dict[str, str],
             seen_tokens.add(token)
             tokens[token] = name
             lease.devices.add(token)
-        if op == "retain":
+        elif op == "retain":
             holder = event.get("holder")
             if holder in lease.retained:
                 raise ContractError(f"{name}: duplicate retained holder {holder}")
@@ -300,9 +301,9 @@ def _step(event: dict[str, Any], live: dict[str, Lease], tokens: dict[str, str],
             if "holder" in event:
                 seen_holders.add((name, event["holder"]))
             lease.retained.add(holder)
-        if op == "use" and "holder" in event and event["holder"] not in lease.retained:
+        elif op == "use" and "holder" in event and event["holder"] not in lease.retained:
             raise ContractError(f"{name}: use of absent or stale retained holder")
-        if op == "unique-use" and (not lease.held or lease.retained or lease.devices):
+        elif op == "unique-use" and (not lease.held or lease.retained or lease.devices):
             raise ContractError(f"{name}: in-place use requires unique lexical ownership and no device user")
     elif op == "release":
         if not lease.held:
@@ -382,7 +383,7 @@ def _declarations(contract: dict[str, Any], limits: Limits) -> tuple[list[dict[s
             raise ContractError("fixed_pool is not allowed")
         if obj.get("fixed_offset") is not None:
             _nat(obj["fixed_offset"], "object.fixed_offset")
-        objects.append(copy.deepcopy(obj))
+        objects.append(obj)
     slots = _nat(contract.get("slots", 1), "slots", 1)
     if len(objects) * slots > limits.max_objects or slots > limits.max_objects:
         raise UnsupportedContractError("expanded slot objects exceed max_objects")
@@ -492,7 +493,7 @@ def extract_contract(raw: object, *, max_paths: int = 4096, max_events: int = 10
         if pair_checks > limits.max_pair_checks:
             raise UnsupportedContractError("independent-slot coexistence exceeds max_pair_checks")
         expanded.update(_pair(f"{a}@{left_slot}", f"{b}@{right_slot}")
-                        for a, b in product(sorted(used), repeat=2))
+                        for a, b in product(used, repeat=2))
     instance: dict[str, Any] = {"name": name, "pools": pools, "buffers": buffers,
                               "conflicts": [list(pair) for pair in sorted(expanded)],
                               "assumptions": [*ASSUMPTIONS, *assumptions]}
