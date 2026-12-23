@@ -68,8 +68,9 @@ tie resolution subject to its budget.
 ## Branch and bound
 
 Exact search uses the same aligned gaps and lazily considers later legal
-addresses. Among similarly constrained families it tries those with more
-conflicting neighbors first. A partial assignment gives lower bounds on
+addresses. When alignment steps differ, it prioritizes fewer possible
+starts among families with the same fixed-offset and pool priority, then
+more conflicting neighbors and larger sizes. A partial assignment gives lower bounds on
 the final sum of heights.
 
 - Each pool must reach its last reservation, each assigned positive end

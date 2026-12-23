@@ -216,7 +216,17 @@ def _order(families: dict[str, _Family], edges: _Edges) -> list[_Family]:
         if any(_conflict(a, b, edges) for a in left.members for b in right.members):
             degree[left.root.id] += 1
             degree[right.root.id] += 1
-    return sorted(families.values(), key=lambda f: (_priority(f), -degree[f.root.id], -f.root.size))
+
+    def starts(family: _Family) -> int:
+        # Upper bound before exclusions. len(range(...)) can overflow for
+        # a zero-byte object at a pool's signed-64 capacity endpoint.
+        return sum(1 + (d.stop - 1 - d.start) // d.step for d in family.domains.values())
+
+    # Large alignment differences can make trying the largest object first
+    # require millions of offsets before its first legal neighbor fits.
+    mixed = len({d.step for f in families.values() for d in f.domains.values()}) > 1
+    return sorted(families.values(), key=lambda f: (
+        _priority(f), starts(f) if mixed else 0, -degree[f.root.id], -f.root.size))
 
 
 @dataclass

@@ -3,8 +3,8 @@
 ## Unreleased
 
 * [Automatic search](docs/search.md) can pack compressed interval blocks,
-  repair bottlenecks and stop when the byte bound is met.
-  A time sweep accelerates placement checks.
+  repair bottlenecks and stop when the byte bound is met. Mixed alignments
+  inform exact branching. A time sweep accelerates placement checks.
 * [Certification](docs/planning.md#certification-and-replay) can prove
   optimality from simultaneous demand and explicit conflicts without
   Cartesian enumeration. Contract replay now checks JSON number types.

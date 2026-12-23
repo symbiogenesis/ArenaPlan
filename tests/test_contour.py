@@ -41,6 +41,17 @@ class ContourTests(unittest.TestCase):
             self.assertFalse(evidence["search_complete"])
             self.assertEqual(pool_heights(instance, result["placement"]), {"p": 15 * unit})
 
+    def test_mixed_alignment_does_not_require_a_byte_scan(self):
+        unit = 1 << 20
+        instance = _trace([(0, 1, 12 * unit + 64), (0, 1, 8 * unit)])
+        x, y = instance.buffers
+        instance = replace(instance, buffers=(replace(x, alignment=64), replace(y, alignment=4096)))
+        for auto in (False, True):
+            result = solve(instance, work_budget=3, auto=auto)
+            self.assertEqual([row["offset"] for row in result["placement"]], [8 * unit, 0])
+            self.assertEqual(result["evidence"]["search_work"], 3)
+            self.assertFalse(check_placement(instance, result["placement"]))
+
     def test_scope_and_independent_rechecks(self):
         instance = _trace([(0, 1, 3), (1, 4, 3), (2, 3, 1)])
         first, *others = instance.buffers
