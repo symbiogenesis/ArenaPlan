@@ -63,9 +63,6 @@ def discover(roots: Sequence[Buffer], pool: Pool, floor: int, *,
     """Look beyond the raw peak. A lighter live set can need more padding."""
     if not roots or (target is not None and floor >= target):
         return None
-    unit = gcd(*(b.size for b in roots))
-    if not pool.reserved and all(b.fixed_offset is None and unit % b.alignment == 0 for b in roots):
-        return None
     groups = _live_sets(roots)
     if clique:
         groups.append((None, clique))

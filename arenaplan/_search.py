@@ -19,6 +19,7 @@ from .core import (
     Pool,
     _check_placement,
     _extents,
+    _needs_packing,
 )
 
 type _Location = tuple[str, int]
@@ -269,9 +270,12 @@ def _load(roots: list[Buffer] | tuple[Buffer, ...], edges: _Edges, pool: Pool | 
             lower = max(lower, sum(b.size for b in stronger))
             clique = stronger
     if pool is not None:
+        lower += sum(b - a for a, b in pool.reserved)
+        if not _needs_packing(roots, pool):
+            return lower
+
         from ._packing import discover
 
-        lower += sum(b - a for a, b in pool.reserved)
         witness = discover(roots, pool, lower, clique=clique)
         if witness is not None:
             lower = witness[0]

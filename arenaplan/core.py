@@ -592,6 +592,17 @@ def _disjoint_roots(roots: list[Buffer], conflicts: set[tuple[str, str]],
     return tick, active
 
 
+def _needs_packing(roots: list[Buffer] | tuple[Buffer, ...], pool: Pool) -> bool:
+    """Skip loading the packing solver when every order fits without padding."""
+    if not roots:
+        return False
+    if pool.reserved:
+        return True
+    # Every prefix sum is a multiple of the sizes' greatest common divisor.
+    unit = gcd(*(b.size for b in roots))
+    return any(b.fixed_offset is not None or unit % b.alignment != 0 for b in roots)
+
+
 def _aligned_extent(selected: list[Buffer], pool: Pool, packing: str) -> int:
     """Recompute a packing bound on already checked, mutually disjoint roots."""
     if packing == "grid-v1" and selected:
@@ -675,7 +686,8 @@ def _lower_bound_certificate(instance: Instance, heights: dict[str, int],
         else:
             tick, selected = _disjoint_roots(members, conflicts, required - reserved_bytes)
         bound = max(floor, reserved_bytes + sum(b.size for b in selected))
-        if pool is not None and replay is None and bound < required:
+        if (pool is not None and replay is None and bound < required
+                and _needs_packing(members, pools[pool])):
             from ._packing import discover
 
             proposal = discover(members, pools[pool], bound, target=required,

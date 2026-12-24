@@ -4,6 +4,7 @@
 import itertools
 import json
 import random
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -21,6 +22,28 @@ def case(specs, capacity, reserved=()):
 
 
 class PackingTests(unittest.TestCase):
+    def test_compatible_alignments_skip_packing_import(self):
+        model = case([(8, 2, None), (4, 4, None)], 16)
+        with patch.dict(sys.modules, {"arenaplan._packing": None}):
+            result = ap.solve(model, certify=True, replay_budget=0)
+            self.assertEqual(result["evidence"]["status"], "checked optimal")
+            # Leave a gap so certification must look beyond the live byte sum.
+            padded = [{"id": "0", "pool": "p", "offset": 0},
+                      {"id": "1", "pool": "p", "offset": 12}]
+            self.assertEqual(ap.certify_placement(model, padded, work_budget=0)["status"], "unknown")
+
+    def test_mixed_alignments_pins_and_reservations_still_strengthen_bounds(self):
+        for model in (
+            case([(2, 2, None), (3, 3, None)], 6),
+            case([(2, 1, 1), (2, 1, None)], 5),
+            case([(2, 1, None)], 4, [[1, 2]]),
+        ):
+            pool, = model.pools
+            with self.subTest(model=model):
+                self.assertEqual(_search._load(model.buffers, set(), pool), pool.capacity)
+                result = ap.solve(model, certify=True, replay_budget=0)
+                self.assertEqual(ap.verify_evidence(model, result, work_budget=0)["status"], "checked optimal")
+
     def test_grid_proves_both_outcomes_without_cartesian_replay(self):
         for capacity, status in ((39, "checked optimal"), (38, "checked infeasible")):
             model = case([(3, 4, None)] * 10, capacity)
