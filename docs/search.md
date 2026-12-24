@@ -97,7 +97,10 @@ group and 4,096 attempts overall, subject to the remaining budget.
    continue with any remaining budget.
 
 The contour keeps the count of unplaced blocks crossing each cut and
-reuses each block's lowest base across ticks at the same decision.
+caches each block's lowest base across decisions. A placement raises the
+floor only during its lifetime. The search updates blocks already live
+at the first tick and those starting later in that span. On rollback it
+recomputes affected bases the next time it needs them.
 During group repair, removal can shorten paths, so the search sweeps
 both ways after removing the group. Each insertion can only lengthen
 paths. The search propagates increases in each direction, using one bit

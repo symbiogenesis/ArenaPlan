@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* [Interval packing](docs/search.md#automatic-interval-packing) reuses
+  block heights across search steps and updates only overlapping blocks.
 * Search and certification now skip loading the [alignment bounds](docs/planning.md#certification-and-replay)
   when buffers can be packed in any order without padding. This reduces
   first-solve time on the [18 benchmark inputs](docs/benchmarks.md#scorecard).

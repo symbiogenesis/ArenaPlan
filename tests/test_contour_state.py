@@ -50,6 +50,15 @@ class ContourStateTests(unittest.TestCase):
         offsets = {"0": 8, "1": 0, "2": 6, "3": 2, "4": 6, "5": 2, "6": 8}
         self.assertEqual(_contour._pack(blocks, 11, 9, False), (offsets, 9))
 
+    def test_rollback_lowers_base_of_block_starting_inside_removed_span(self):
+        # Placing block 5 over [0, 3) raises block 3's base to 5 at tick 2.
+        # Undoing that branch must let block 3 start at byte 2 again.
+        spans = [(0, 5, 2), (4, 6, 3), (0, 2, 5), (2, 5, 4), (5, 6, 7), (0, 3, 3)]
+        blocks = [_contour._Block(*span, ((str(i), 0),)) for i, span in enumerate(spans)]
+        self.assertEqual(_contour._pack(blocks, 10, 7, False), (None, 7))
+        offsets = {"0": 0, "1": 7, "2": 2, "3": 2, "4": 0, "5": 7}
+        self.assertEqual(_contour._pack(blocks, 10, 8, False), (offsets, 8))
+
     def test_rank_scan_matches_each_overlapping_cut(self):
         order = [2, 3, 1, 0]
         below = [10, 6, 4, 9]

@@ -176,9 +176,11 @@ def _pack(blocks: list[_Block], capacity: int, budget: int,
     """Build upward from a lower contour. One tried block costs one unit."""
     count = max(b.end for b in blocks)
     live: list[list[int]] = [[] for _ in range(count)]
+    starts: list[list[int]] = [[] for _ in range(count)]
     # Number of remaining blocks straddling the cut just before each tick.
     across = [0] * count
     for i, b in enumerate(blocks):
+        starts[b.start].append(i)
         across[b.start] -= 1
         for tick in range(b.start, b.end):
             live[tick].append(i)
@@ -190,16 +192,17 @@ def _pack(blocks: list[_Block], capacity: int, budget: int,
     ceiling = [capacity - sum(blocks[i].size for i in ids) for ids in live]
     placed: dict[int, int] = {}
     work = 0
-    # A block can witness many ticks. Compute its current base at most
-    # once per visit, reusing the scratch space across recursive calls.
+    # Cache the maximum floor over each unplaced block's lifetime. A
+    # rollback can lower it, so mark affected bases for lazy recomputation.
     bases = [0] * len(blocks)
-    seen = [-1] * len(blocks)
 
     def restore(i: int) -> None:
         b = blocks[i]
         across[b.start] -= 1
         for t in range(b.start, b.end):
             live[t].append(i)
+            for j in live[t] if t == b.start else starts[t]:
+                bases[j] = -1
             across[t] += 1
             ceiling[t] -= b.size
 
@@ -232,19 +235,16 @@ def _pack(blocks: list[_Block], capacity: int, budget: int,
             return False
 
         # Every tick needs at least one possible bottommost block. An
-        # obstruction elsewhere in its lifetime can rule a block out. Use
-        # the placement counter as a cache stamp: only a placement can
-        # raise a floor, and all choices are collected before recursing.
+        # obstruction elsewhere in its lifetime can rule a block out.
         tick = left
         for t in range(left, right):
             bound = ceiling[t]
             if bound < ceiling[tick] or (reverse and bound == ceiling[tick] and len(live[t]) < len(live[tick])):
                 tick = t
             for i in live[t]:
-                if seen[i] != work:
+                if bases[i] < 0:
                     b = blocks[i]
                     bases[i] = max(floor[b.start:b.end])
-                    seen[i] = work
                 if bases[i] <= bound:
                     break
             else:
@@ -252,10 +252,12 @@ def _pack(blocks: list[_Block], capacity: int, budget: int,
         choices = []
         for i in live[tick]:
             b = blocks[i]
-            heights = floor[b.start:b.end]
-            base = bases[i] if seen[i] == work else max(heights)
+            if bases[i] < 0:
+                bases[i] = max(floor[b.start:b.end])
+            base = bases[i]
             # This tick has the lowest ceiling of the subproblem.
             if base <= ceiling[tick]:
+                heights = floor[b.start:b.end]
                 lost = base * len(heights) - sum(heights)
                 order = (-b.start, b.end) if reverse else (b.start, -b.end)
                 choices.append((lost, order, -b.size, i, base))
@@ -269,6 +271,12 @@ def _pack(blocks: list[_Block], capacity: int, budget: int,
                 floor[t] = end
                 ceiling[t] += b.size
                 live[t].remove(i)
+                # Each overlapping block is live at the first tick or
+                # starts later inside this span. Visit it just once.
+                # Already placed blocks get invalidated when restored.
+                for j in live[t] if t == b.start else starts[t]:
+                    if 0 <= bases[j] < end:
+                        bases[j] = end
             placed[i] = base
             work += 1
             if recurse(recurse, left, right):
