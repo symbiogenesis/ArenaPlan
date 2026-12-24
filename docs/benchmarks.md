@@ -55,23 +55,23 @@ counts vary. [Work units](#reading-the-scorecard) differ by planner.
 
 | Planner | Median (ms) | Max (ms) | Worker (MiB) | Child (MiB) | Work |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ArenaPlan | 5.67 | 637.56 | 22.5 | — | 144 (93,725) steps |
-| MiniMalloc minimize | 2,313.53 | 5,001.43 | 33.0 | — | 15,434 (317,972) backtracks |
-| MiniMalloc fit | 1,724.65 | 2,837.42 | 34.9 | — | 13,006 (153,368) backtracks |
-| TFLite Micro | 11.44 | 15.03 | 23.2 | 22.8 | 296 (454) placements |
-| ExecuTorch | 14.66 | 32.38 | 480.3 | 175.0 | 296 (454) placements |
-| idealloc | 13.29 | 20.26 | 25.6 | 25.0 | 1 iteration |
+| ArenaPlan | 6.54 | 677.17 | 22.6 | — | 144 (93,725) steps |
+| MiniMalloc minimize | 2,317.05 | 5,002.20 | 34.6 | — | 14,909 (315,678) backtracks |
+| MiniMalloc fit | 1,745.44 | 2,811.84 | 35.5 | — | 13,006 (153,368) backtracks |
+| TFLite Micro | 11.96 | 16.24 | 23.2 | 23.2 | 296 (454) placements |
+| ExecuTorch | 15.65 | 28.59 | 480.2 | 175.0 | 296 (454) placements |
+| idealloc | 13.82 | 27.25 | 25.8 | 24.9 | 1 iteration |
 
 #### Seven smaller traces (3–32 buffers)
 
 | Planner | Median (ms) | Max (ms) | Worker (MiB) | Child (MiB) | Work |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ArenaPlan | 0.30 | 0.81 | 21.7 | — | 1 step |
-| MiniMalloc minimize | 3.22 | 4.04 | 30.2 | — | 8 (15) backtracks |
-| MiniMalloc fit | 2.84 | 6.36 | 29.8 | — | 0 backtracks |
-| TFLite Micro | 8.71 | 10.08 | 22.5 | 22.3 | 5 (32) placements |
-| ExecuTorch | 0.73 | 1.95 | 476.2 | 174.5 | 5 (32) placements |
-| idealloc | 7.76 | 20.69 | 24.8 | 24.2 | 1 iteration |
+| ArenaPlan | 0.28 | 0.81 | 22.0 | — | 1 step |
+| MiniMalloc minimize | 2.18 | 3.79 | 30.3 | — | 8 (15) backtracks |
+| MiniMalloc fit | 1.98 | 5.89 | 30.0 | — | 0 backtracks |
+| TFLite Micro | 6.54 | 8.92 | 22.5 | 22.4 | 5 (32) placements |
+| ExecuTorch | 0.91 | 7.69 | 476.4 | 174.5 | 5 (32) placements |
+| idealloc | 8.38 | 11.89 | 25.0 | 24.4 | 1 iteration |
 
 ## Reading the scorecard
 
@@ -128,8 +128,8 @@ All selected offsets, search work counts and optimality receipts matched.
 
 | Suite | Previous median bytes | Current median bytes | Previous max bytes | Current max bytes |
 | --- | ---: | ---: | ---: | ---: |
-| A–K | 892,919 | 389,679 | 1,517,244 | 574,607 |
-| 7 traces | 23,172 | 14,005 | 99,308 | 50,160 |
+| A–K | 892,919 | 390,311 | 1,517,244 | 575,239 |
+| 7 traces | 23,172 | 14,589 | 99,308 | 50,744 |
 
 Run the same probe on both source trees from the repository root.
 
@@ -145,15 +145,14 @@ separate worker RSS comparison. We reran ArenaPlan at 59485f5 using
 its original worker with only the [`_worker_peak` reader](../benchmarks/compare.py)
 added immediately after the two `getrusage` calls. Each input used
 one fresh `compare.trial` process with the same budgets as the scorecard.
-On A–K, the maximum `VmHWM` fell from 30,068 to 23,068 KiB. On the
-smaller traces it fell from 28,788 to 22,180 KiB. This includes the
+On A–K, the maximum `VmHWM` fell from 30,068 to 23,180 KiB. On the
+smaller traces it fell from 28,788 to 22,508 KiB. This includes the
 benefit of keeping unused adapters and launcher modules out of the worker.
 
-For comparison, the legacy `host_kib` peaks on this run were 32,360 KiB
-for A–K and 28,692 KiB for the smaller traces. These exceed the previous
-32,044 KiB and 27,492 KiB peaks. They include the launcher effect
-described above. The [scorecard](../benchmarks/scorecard.py) uses
-the same worker-only counter for every planner.
+For comparison, the legacy `host_kib` peak rose from 32,044 to 32,136 KiB
+on A–K and from 27,492 to 28,464 KiB on the smaller traces. These peaks
+include the launcher effect described above. The [scorecard](../benchmarks/scorecard.py)
+uses the same worker-only counter for every planner.
 
 ## Additional workloads
 
@@ -226,7 +225,7 @@ checker verifies both the live set and the offsets against the original
 409 buffers. Taking MiniMalloc's smaller result from either mode gives
 nine proven minima and two larger layouts (D and J).
 
-J took 637.56 ms. Its 93,725 steps comprised one greedy attempt, two
+J took 677.17 ms. Its 93,725 steps comprised one greedy attempt, two
 512-step packing passes, 27,225 steps moving individual blocks and
 65,475 steps building and repairing a second order. The other ten cases
 reached their minima within 709 steps each.
@@ -241,17 +240,17 @@ All columns use the same [timing boundaries](#reproduce-the-measurements).
 
 | Case | ArenaPlan | MiniMalloc fit | MiniMalloc minimize | TFLite Micro | ExecuTorch | idealloc |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| A | 12 / 3.30 | 114,659 / 2,837.42 | 114,679 / 2,786.43 | 15.03 | 9.37 | 13.09 |
-| B | 20 / 4.33 | 101,625 / 2,025.45 | 101,645 / 2,096.39 | 11.44 | 10.55 | 13.31 |
-| C | 33 / 3.90 | 29,605 / 422.42 | 780 / 52.51 | 12.58 | 10.98 | 13.48 |
-| D | 137 / 3.95 | 10,457 / 1,724.65 | 29,593 / 5,001.14 | 11.22 | 19.51 | 12.42 |
-| E | 422 / 5.11 | 153,368 / 1,955.25 | 317,972 / 5,000.97 | 7.77 | 11.64 | 11.64 |
-| F | 144 / 5.67 | 50,659 / 2,684.44 | 50,679 / 2,661.29 | 10.54 | 14.66 | 12.85 |
-| G | 190 / 15.44 | 4,581 / 602.28 | 4,601 / 600.67 | 10.27 | 15.51 | 12.68 |
-| H | 709 / 13.58 | 4,826 / 933.14 | 4,846 / 913.14 | 14.23 | 13.50 | 13.48 |
-| I | 170 / 9.24 | 13,006 / 2,161.63 | 13,026 / 2,313.53 | 9.45 | 21.98 | 15.87 |
-| J | 93,725 / 637.56 | 1,193 / 598.99 | 15,434 / 5,001.43 | 13.99 | 32.38 | 18.13 |
-| K | 84 / 13.67 | 7,648 / 301.15 | 7,668 / 361.88 | 11.94 | 25.32 | 15.74 |
+| A | 12 / 2.15 | 114,659 / 2,790.17 | 114,679 / 2,863.47 | 12.35 | 9.74 | 12.33 |
+| B | 20 / 2.48 | 101,625 / 2,087.24 | 101,645 / 2,171.83 | 9.08 | 10.03 | 10.73 |
+| C | 33 / 4.05 | 29,605 / 392.83 | 780 / 51.00 | 6.77 | 11.19 | 11.69 |
+| D | 137 / 6.54 | 10,457 / 1,745.44 | 29,625 / 5,001.33 | 8.11 | 17.44 | 11.87 |
+| E | 422 / 5.29 | 153,368 / 1,993.26 | 315,678 / 5,000.70 | 8.55 | 11.21 | 11.67 |
+| F | 144 / 6.13 | 50,659 / 2,811.84 | 50,679 / 2,788.50 | 13.35 | 15.65 | 13.82 |
+| G | 190 / 7.84 | 4,581 / 647.57 | 4,601 / 646.46 | 14.73 | 15.63 | 13.45 |
+| H | 709 / 14.08 | 4,826 / 1,008.79 | 4,846 / 1,050.11 | 15.96 | 16.52 | 13.92 |
+| I | 170 / 13.17 | 13,006 / 2,402.42 | 13,026 / 2,317.05 | 11.96 | 23.58 | 15.53 |
+| J | 93,725 / 677.17 | 1,193 / 593.66 | 14,909 / 5,002.20 | 11.32 | 28.59 | 16.90 |
+| K | 84 / 9.22 | 7,648 / 325.61 | 7,668 / 388.12 | 16.24 | 22.59 | 16.58 |
 
 On J, MiniMalloc fit returned a layout sooner than ArenaPlan and used
 58 KiB more. MiniMalloc minimize returned no layout on D, E or J.
@@ -376,8 +375,10 @@ python -m benchmarks.compare measure build/measurements.json \
   --idealloc "$BRIDGE" --idealloc-sha256 "$BRIDGE_SHA256" --repetitions 3
 ```
 
-The recorded run used a Qualcomm Snapdragon X2 Elite Extreme X2E94100,
-16 visible WSL Linux ARM64 processors, CPython 3.15.3 except where noted
+We ran the benchmarks on 2026-12-23 from a Windows drive mounted in WSL.
+Each report records the source file hashes. The host used a Qualcomm
+Snapdragon X2 Elite Extreme X2E94100, 16 visible WSL Linux ARM64
+processors, CPython 3.15.3 except where noted
 above, and GCC 15.2.0 for MiniMalloc and TFLite Micro. The retained
 idealloc build used coreba `3b7eb67f234905ebccb90e252b220189770c9dcb`
 with the same [bridge source](../arenaplan/native/idealloc/bridge.rs)
@@ -405,10 +406,13 @@ in `planning_ns` in `results.json` and `other_planners.json`, and in
 `worker_ns` in `challenge.json`. The latter retains its original
 `planning_ns` field for the public solve call alone.
 
-The built-in search and contour code now load with `import arenaplan`.
-That moves their import cost outside the solve timer. Workers load
-optional adapters only for the methods that use them. The measurement
-does not predict the latency of launching a command line process.
+The built-in search and contour modules load with `import arenaplan`
+before the timer starts. ArenaPlan checks whether padding or obstacles
+could raise the lower bound before loading the [alignment bounds](../arenaplan/_packing.py).
+All 18 inputs skip that import. Each buffer size is a multiple of every
+alignment in its input, and none of the inputs has fixed offsets or
+reserved ranges. Workers load optional adapters only for the methods
+that use them.
 
 Linux reports peak resident memory in KiB. The scorecard uses
 `worker_kib` for all methods and falls back to `host_kib` for older

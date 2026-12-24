@@ -8,22 +8,23 @@ uses the offsets without needing Python.
 ## Benchmarks
 
 ArenaPlan found and verified the smallest possible layout for **all 18
-single-pool inputs**. Median planning time was **5.67 ms** on the 11
+single-pool inputs**. Median planning time was **6.54 ms** on the 11
 [MiniMalloc cases A–K](docs/benchmarks.md#minimalloc-challenging-suite)
-and **0.30 ms** on the [seven small traces](docs/benchmarks.md#seven-smaller-traces).
+and **0.28 ms** on the [seven small traces](docs/benchmarks.md#seven-smaller-traces).
 
 | Planner | Fits 1 MiB (A–K) | Optimal (A–K) | Median (A–K) | Optimal (small) | Median (small) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ArenaPlan | 11/11 | 11/11 | 5.67 ms | 7/7 | 0.30 ms |
-| MiniMalloc minimize | 8/11 | 8/11 | 2,313.53 ms | 7/7 | 3.22 ms |
-| MiniMalloc fit | 11/11 | 8/11 | 1,724.65 ms | 7/7 | 2.84 ms |
-| TFLite Micro | 0/11 | 0/11 | 11.44 ms | 7/7 | 8.71 ms |
-| ExecuTorch | 0/11 | 0/11 | 14.66 ms | 6/7 | 0.73 ms |
-| idealloc | 0/33 | 0/33 | 13.29 ms | 21/21 | 7.76 ms |
+| ArenaPlan | 11/11 | 11/11 | 6.54 ms | 7/7 | 0.28 ms |
+| MiniMalloc minimize | 8/11 | 8/11 | 2,317.05 ms | 7/7 | 2.18 ms |
+| MiniMalloc fit | 11/11 | 8/11 | 1,745.44 ms | 7/7 | 1.98 ms |
+| TFLite Micro | 0/11 | 0/11 | 11.96 ms | 7/7 | 6.54 ms |
+| ExecuTorch | 0/11 | 0/11 | 15.65 ms | 6/7 | 0.91 ms |
+| idealloc | 0/33 | 0/33 | 13.82 ms | 21/21 | 8.38 ms |
 
 **Optimal** counts runs that matched the peak number of bytes needed at
-once. Median times include failed attempts. Each planner ran once per
-input, except idealloc, which ran three times.
+once. Each planner ran once per input in a fresh process, except idealloc,
+which ran three times. Medians include failed attempts and imports made
+during planning.
 
 [Full results and methodology](docs/benchmarks.md#scorecard)
 
