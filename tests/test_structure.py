@@ -220,3 +220,21 @@ class TestStructure(unittest.TestCase):
         ensure(all(not row["eligible"] for row in limited["results"]), "corpus honors the same object limit")
         ensure("seconds" not in json.dumps(report) and "elapsed" not in json.dumps(report),
                "eligibility reporting contains no benchmark measurements")
+
+    def test_intervals_check_placement_sweep_and_overlap(self) -> None:
+        from arenaplan import _intervals
+
+        objects = tuple(
+            _intervals.Object(f"o{i}", "a", 2, 2, 1, i % 8, (i % 8) + 2,
+                              (i % 8) + 2, (i % 8) + 2, (i % 8) + 2, 0)
+            for i in range(20)
+        )
+        case = _intervals.Case("sweep", "test", "half-open",
+                               (_intervals.Arena("a", "owner", 64),), objects)
+        valid = [{"id": obj.id, "arena": "a", "base": i * 2} for i, obj in enumerate(objects)]
+        self.assertTrue(_intervals._disjoint(case, {r["id"]: r for r in valid}))
+        self.assertEqual(_intervals.check_placement(case, valid), [])
+        corrupt = [{"id": obj.id, "arena": "a", "base": 0} for obj in objects]
+        self.assertFalse(_intervals._disjoint(case, {r["id"]: r for r in corrupt}))
+        findings = _intervals.check_placement(case, corrupt)
+        self.assertIn("overlap: o0/o1 share bytes before safe reuse", findings)

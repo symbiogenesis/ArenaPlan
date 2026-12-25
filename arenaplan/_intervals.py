@@ -2,6 +2,7 @@
 # Adapted from FreeHold for ArenaPlan. See NOTICE for provenance.
 """Interval representation and independent checks for two-stack placement."""
 
+from bisect import bisect_left
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import combinations
@@ -70,6 +71,55 @@ def _integer(value: object, label: str, minimum: int = 0) -> int:
     return value
 
 
+def _disjoint_during_use(events: list[tuple[int, bool, int, int]]) -> bool:
+    """Sweep one arena in time. Release before acquire at equal ticks."""
+    events.sort()
+    active: list[tuple[int, int]] = []
+    for _, acquire, left, right in events:
+        i = bisect_left(active, (left,))
+        if not acquire:
+            active.pop(i)
+        elif (i and active[i - 1][1] > left) or (i < len(active) and active[i][0] < right):
+            return False
+        elif len(active) >= 128:
+            break
+        else:
+            active.insert(i, (left, right))
+    else:
+        return True
+    points = sorted({address for _, _, left, right in events for address in (left, right)})
+    width = 1 << (len(points) - 1).bit_length()
+    leaf = {address: width + i for i, address in enumerate(points)}
+    ends = [0] * (2 * width)
+    for _, acquire, left, right in events:
+        if acquire:
+            node = leaf[right]
+            while node > 1:
+                if node % 2 and ends[node - 1] > left:
+                    return False
+                node //= 2
+        node = leaf[left]
+        ends[node] = right if acquire else 0
+        while node > 1:
+            node //= 2
+            ends[node] = max(ends[2 * node], ends[2 * node + 1])
+    return True
+
+
+def _disjoint(case: Case, by_id: dict[str, dict[str, Any]]) -> bool:
+    """Fast success only. Fall back to pairwise checks on any overlap or error."""
+    events: dict[str, list[tuple[int, bool, int, int]]] = {}
+    for obj in case.objects:
+        if not obj.size or obj.start >= obj.reuse:
+            continue
+        start = by_id[obj.id]["base"]
+        end = start + obj.size
+        queue = events.setdefault(obj.arena, [])
+        queue.append((obj.start, True, start, end))
+        queue.append((obj.reuse, False, start, end))
+    return all(_disjoint_during_use(queue) for queue in events.values())
+
+
 def check_placement(case: Case, placement: object, *,
                     legal_base: LegalBase | None = None) -> list[str]:
     """Check only an offset certificate against the unchanged lifecycle contract.
@@ -119,6 +169,8 @@ def check_placement(case: Case, placement: object, *,
             refusal = legal_base(obj, row["base"])
             if refusal is not None:
                 errors.append(refusal)
+    if not errors and len(case.objects) >= 16 and _disjoint(case, by_id):
+        return []
     placed = (o for o in case.objects if o.id in by_id)
     for left, right in combinations(placed, 2):
         if left.arena != right.arena:
