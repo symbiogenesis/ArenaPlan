@@ -239,9 +239,9 @@ def main(argv: list[str] | None = None) -> int:
             code = 0 if evidence.get("status") in {"checked feasible", "checked optimal", "checked infeasible"} else 1
         else:
             code = 1 if result.get("errors") or evidence.get("findings") else 0
-    result["input_sha256"] = inputs
-    result["sources_sha256"] = source_identity()
     if args.json:
+        result["input_sha256"] = inputs
+        result["sources_sha256"] = source_identity()
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
         evidence = result.get("evidence", {})
