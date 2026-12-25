@@ -548,3 +548,28 @@ class TestCore(unittest.TestCase):
         mixed_by_id = {row["id"]: row for row in mixed_place}
         self.assertFalse(memory._disjoint(mixed_inst, mixed_by_id))
         self.assertEqual(memory.check_placement(mixed_inst, mixed_place), [])
+
+    def test_aligned_extent_matches_bruteforce_with_fixed_and_reserved(self) -> None:
+        pool = memory.Pool("a", 64, ((4, 7), (18, 20)))
+        selected = [
+            memory.Buffer("f0", 3, 2, ((0, 1),), ("a",), fixed_offset=10),
+            memory.Buffer("a0", 5, 4, ((0, 1),), ("a",)),
+            memory.Buffer("a1", 3, 8, ((0, 1),), ("a",)),
+            memory.Buffer("a2", 2, 1, ((0, 1),), ("a",)),
+        ]
+        free = [b for b in selected if b.fixed_offset is None]
+        fixed = [*pool.reserved, (10, 13)]
+        best = None
+        for perm in itertools.permutations(free):
+            end = 0
+            for b in perm:
+                start = end + (-end % b.alignment)
+                for left, right in sorted(fixed):
+                    if start + b.size <= left:
+                        break
+                    if start < right:
+                        start = right + (-right % b.alignment)
+                end = start + b.size
+            extent = max(end, max(e for _, e in fixed))
+            best = extent if best is None else min(best, extent)
+        self.assertEqual(memory._aligned_extent(selected, pool, "subset-v1"), best)

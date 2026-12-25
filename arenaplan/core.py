@@ -658,19 +658,27 @@ def _aligned_extent(selected: list[Buffer], pool: Pool, packing: str) -> int:
         else:
             blocks.append((b.fixed_offset, b.fixed_offset + b.size))
     blocks.sort()
+    sizes = [b.size for b in free]
+    aligns = [b.alignment for b in free]
+    full = (1 << len(free)) - 1
     ends = [None] * (1 << len(free))
     ends[0] = 0
     for mask, end in enumerate(ends):
-        for index, b in enumerate(free):
-            new = mask | (1 << index)
-            if new == mask:
-                continue
-            start = end
+        rem = full ^ mask
+        while rem:
+            bit = rem & -rem
+            rem ^= bit
+            index = bit.bit_length() - 1
+            size = sizes[index]
+            align = aligns[index]
+            start = end + (-end % align)
             for left, right in blocks:
-                start += -start % b.alignment
-                if start < right and start + b.size > left:
-                    start = right
-            after = start + (-start % b.alignment) + b.size
+                if start + size <= left:
+                    break
+                if start < right:
+                    start = right + (-right % align)
+            after = start + size
+            new = mask | bit
             if ends[new] is None or after < ends[new]:
                 ends[new] = after
     return max(ends[-1], max((e for _, e in blocks), default=0))
