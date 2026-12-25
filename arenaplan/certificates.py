@@ -426,29 +426,24 @@ class Backend:
         return cls(workspace=lambda: output, tools=tools, source_identity=source_identity)
 
 
-def certify(instance: planner.Instance, candidate: object, backend: Backend, *,
-            certificate_path: Path | None = None, pool_limits: dict[str, int] | None = None,
-            limits: Limits = DEFAULT_LIMITS, conflict_budget: int = 10000,
-            timeout: int = 30, input_sha256: dict[str, str] | None = None,
-            certificate_bytes: bytes | None = None) -> dict[str, Any]:
-    """Keep checked feasibility while asking the native LRAT checker about optimality.
-
-    None asks pure feasibility of the given pools; a supplied candidate asks to
-    refute every strictly smaller SUM of extents. A supplied LRAT file bypasses
-    search but never encoding regeneration or independent certificate checking.
-    SAT counterexamples are decoded and independently checked, never deployed.
-    """
-    instance = _snapshot(instance)
-    if certificate_bytes is not None and certificate_path is not None:
-        raise CertificateError("supply certificate bytes or a path, not both")
-    _number(conflict_budget, "conflict_budget")
-    _number(timeout, "timeout", 1)
-    caps = _pool_limits(instance, pool_limits)
-    objective: dict[str, Any] = {"metric": "sum-pool-extents-in-bytes", "pool_limits": caps}
+def _certify(instance: planner.Instance, retained: planner.Placement | None,
+             heights: dict[str, int] | None, bound: int | None, caps: dict[str, int],
+             backend: Backend, *, digest: str,
+             certificate_path: Path | None = None, limits: Limits = DEFAULT_LIMITS,
+             conflict_budget: int = 10000, timeout: int = 30,
+             input_sha256: dict[str, str] | None = None,
+             certificate_bytes: bytes | None = None,
+             encoding: Encoding | None = None,
+             identity: dict[str, Any] | None = None,
+             dimacs: bytes | None = None,
+             toolchain: dict[str, Any] | None = None,
+             source_id: dict[str, str] | None = None) -> dict[str, Any]:
+    objective: dict[str, Any] = {"metric": "sum-pool-extents-in-bytes", "pool_limits": caps,
+                                 "strictly_better_query_bound": bound}
     base_evidence: dict[str, Any] = {
         "status": "unknown", "certificate_status": "unknown",
         "scope": evidence_scope(),
-        "instance_digest": planner.instance_digest(instance), "encoding_version": ENCODING_VERSION,
+        "instance_digest": digest, "encoding_version": ENCODING_VERSION,
         "objective": objective,
         "limits": asdict(limits), "conflict_budget": conflict_budget, "timeout_seconds": timeout,
         "assumptions": [*instance.assumptions,
@@ -458,34 +453,24 @@ def certify(instance: planner.Instance, candidate: object, backend: Backend, *,
                         "No instance LRAT certificate is replayed by the Rocq kernel.",
                         *backend.assumptions],
     }
-    retained = None
-    bound = None
-    if candidate is not None:
-        findings = planner.check_placement(instance, candidate)
-        if findings:
-            return {"placement": None, "evidence": {**base_evidence,
-                    "findings": findings, "reason": "invalid candidate refused before optional work"},
-                    "input_sha256": dict(input_sha256 or {})}
-        if not isinstance(candidate, list):
-            raise CertificateError("candidate must be a list")
-        retained = [dict(row) for row in candidate]
-        heights = planner.pool_heights(instance, retained)
-        if any(heights[pool] > cap for pool, cap in caps.items()):
-            raise CertificateError("candidate exceeds specified pool limits")
-        bound = sum(heights.values()) - 1
+    if retained is not None:
         base_evidence.update(status="checked feasible", pool_heights=heights)
-    objective["strictly_better_query_bound"] = bound
     result: dict[str, Any] = {"placement": retained, "evidence": base_evidence,
                               "input_sha256": dict(input_sha256 or {})}
     try:
-        encoding = encode(instance, objective_bound=bound, pool_limits=caps, limits=limits)
-        identity, dimacs = encoding.identity_and_dimacs()
+        if encoding is None:
+            encoding = encode(instance, objective_bound=bound, pool_limits=caps, limits=limits)
+        if identity is None or dimacs is None:
+            identity, dimacs = encoding.identity_and_dimacs()
+        if source_id is None:
+            source_id = backend.source_identity()
+        if toolchain is None:
+            toolchain = backend.tools()
         base_evidence.update(encoding_version=encoding.version, encoding_sha256=identity["encoding_sha256"],
                              cnf_sha256=identity["cnf_sha256"],
                              variables=encoding.variable_count, clauses=len(encoding.clauses),
-                             encoding_work=encoding.work, source_sha256=backend.source_identity())
-        toolchain = backend.tools()
-        base_evidence["toolchain"] = toolchain
+                             encoding_work=encoding.work, source_sha256=source_id,
+                             toolchain=toolchain)
         output = backend.workspace().resolve()
         output.mkdir(parents=True, exist_ok=True)
         directory = Path(tempfile.mkdtemp(prefix=identity["encoding_sha256"][:12] + "-", dir=output))
@@ -561,6 +546,58 @@ def certify(instance: planner.Instance, candidate: object, backend: Backend, *,
     return result
 
 
+def certify(instance: planner.Instance, candidate: object, backend: Backend, *,
+            certificate_path: Path | None = None, pool_limits: dict[str, int] | None = None,
+            limits: Limits = DEFAULT_LIMITS, conflict_budget: int = 10000,
+            timeout: int = 30, input_sha256: dict[str, str] | None = None,
+            certificate_bytes: bytes | None = None) -> dict[str, Any]:
+    """Keep checked feasibility while asking the native LRAT checker about optimality.
+
+    None asks pure feasibility of the given pools; a supplied candidate asks to
+    refute every strictly smaller SUM of extents. A supplied LRAT file bypasses
+    search but never encoding regeneration or independent certificate checking.
+    SAT counterexamples are decoded and independently checked, never deployed.
+    """
+    instance = _snapshot(instance)
+    if certificate_bytes is not None and certificate_path is not None:
+        raise CertificateError("supply certificate bytes or a path, not both")
+    _number(conflict_budget, "conflict_budget")
+    _number(timeout, "timeout", 1)
+    caps = _pool_limits(instance, pool_limits)
+    digest = planner._digest(instance)
+    retained = None
+    heights = None
+    bound = None
+    if candidate is not None:
+        rows: planner.Placement = []
+        findings = planner._check_placement(instance, candidate, canonical=rows)
+        if findings:
+            return {"placement": None, "evidence": {
+                "status": "unknown", "certificate_status": "unknown",
+                "scope": evidence_scope(),
+                "instance_digest": digest, "encoding_version": ENCODING_VERSION,
+                "objective": {"metric": "sum-pool-extents-in-bytes", "pool_limits": caps,
+                              "strictly_better_query_bound": None},
+                "limits": asdict(limits), "conflict_budget": conflict_budget, "timeout_seconds": timeout,
+                "assumptions": [*instance.assumptions,
+                                "Caller size, alias and coexistence facts are sound.",
+                                "Python domain extraction and DIMACS emission implement the finite encoding.",
+                                "The supplied native checker and its runtime correctly verify binary LRAT.",
+                                "No instance LRAT certificate is replayed by the Rocq kernel.",
+                                *backend.assumptions],
+                "findings": findings, "reason": "invalid candidate refused before optional work"},
+                "input_sha256": dict(input_sha256 or {})}
+        retained = rows
+        heights = planner._extents(instance, retained)
+        if any(heights[pool] > cap for pool, cap in caps.items()):
+            raise CertificateError("candidate exceeds specified pool limits")
+        bound = sum(heights.values()) - 1
+    return _certify(instance, retained, heights, bound, caps, backend, digest=digest,
+                    certificate_path=certificate_path, limits=limits,
+                    conflict_budget=conflict_budget, timeout=timeout,
+                    input_sha256=input_sha256, certificate_bytes=certificate_bytes)
+
+
 def replay(instance: planner.Instance, report: object, backend: Backend, *,
            limits: Limits = DEFAULT_LIMITS, timeout: int = 30,
            input_sha256: dict[str, str] | None = None) -> dict[str, Any]:
@@ -589,9 +626,11 @@ def _replay(instance: planner.Instance, report: object, backend: Backend, *,
             evidence["checker_output"].splitlines() != ["s VERIFIED UNSAT"]):
         raise CertificateError("receipt does not record successful native LRAT acceptance")
     instance = _snapshot(instance)
-    if evidence.get("instance_digest") != planner.instance_digest(instance):
+    digest = planner._digest(instance)
+    if evidence.get("instance_digest") != digest:
         raise CertificateError("instance digest mismatch")
-    if evidence.get("source_sha256") != backend.source_identity():
+    source_id = backend.source_identity()
+    if evidence.get("source_sha256") != source_id:
         raise CertificateError("encoding or checker source changed")
     # A receipt cannot enlarge the caller's replay budget.
     recorded = evidence["limits"]
@@ -607,10 +646,15 @@ def _replay(instance: planner.Instance, report: object, backend: Backend, *,
         raise CertificateError("infeasibility receipt carries a placement or pool heights")
     if evidence["status"] == "checked optimal" and candidate is None:
         raise CertificateError("optimality receipt is missing its feasible witness")
-    findings = planner.check_placement(instance, candidate) if candidate is not None else []
-    if findings:
-        raise CertificateError("receipt candidate failed independent validation")
-    heights = planner.pool_heights(instance, candidate) if candidate is not None else None
+    retained: planner.Placement | None = None
+    heights: dict[str, int] | None = None
+    if candidate is not None:
+        canonical: planner.Placement = []
+        findings = planner._check_placement(instance, candidate, canonical=canonical)
+        if findings:
+            raise CertificateError("receipt candidate failed independent validation")
+        retained = canonical
+        heights = planner._extents(instance, retained)
     bound = sum(heights.values()) - 1 if heights is not None else None
     caps = _pool_limits(instance, evidence["objective"]["pool_limits"])
     expected_objective = {"metric": "sum-pool-extents-in-bytes", "pool_limits": caps,
@@ -625,7 +669,7 @@ def _replay(instance: planner.Instance, report: object, backend: Backend, *,
     encoding = encode(instance, objective_bound=bound, pool_limits=caps, limits=limits)
     if evidence.get("encoding_version") != encoding.version:
         raise CertificateError("unsupported encoding version")
-    identity = encoding.identity()
+    identity, dimacs = encoding.identity_and_dimacs()
     if any(evidence.get(key) != identity[key] for key in ("encoding_sha256", "cnf_sha256")):
         raise CertificateError("encoded formula or binding mismatch")
     toolchain = backend.tools()
@@ -642,6 +686,7 @@ def _replay(instance: planner.Instance, report: object, backend: Backend, *,
     if len(data) > limits.max_certificate_bytes or _sha(data) != evidence["certificate_sha256"]:
         raise CertificateError("certificate bytes changed")
     # Pass the exact proof bytes that matched the receipt, even if the file changes.
-    return certify(instance, candidate, backend, certificate_bytes=data,
-                    pool_limits=evidence["objective"]["pool_limits"], limits=limits,
-                    timeout=timeout, input_sha256=input_sha256)
+    return _certify(instance, retained, heights, bound, caps, backend, digest=digest,
+                    certificate_bytes=data, limits=limits, timeout=timeout,
+                    input_sha256=input_sha256, encoding=encoding, identity=identity,
+                    dimacs=dimacs, toolchain=toolchain, source_id=source_id)

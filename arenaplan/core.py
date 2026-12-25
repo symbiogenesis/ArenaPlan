@@ -819,7 +819,8 @@ def certify_placement(instance: Instance, placement: Placement | None, *,
 
 
 def _certify_checked(instance: Instance, placement: Placement | None, heights: dict[str, int] | None,
-                     limits: dict[str, int], budget: int, method: str | None = None) -> dict[str, Any]:
+                     limits: dict[str, int], budget: int, method: str | None = None, *,
+                     digest: str | None = None) -> dict[str, Any]:
     # A saved Cartesian claim retains its original replay method and budget
     # semantics even when a newer lower bound would now prove the same optimum.
     if method != "complete-cartesian-replay":
@@ -836,7 +837,8 @@ def _certify_checked(instance: Instance, placement: Placement | None, heights: d
                     certificate = proposal
         if certificate is not None:
             status = "checked optimal" if placement is not None else "checked infeasible"
-            return _receipt(instance, status, placement, limits, replay_work=0, certificate=certificate)
+            return _receipt(instance, status, placement, limits, replay_work=0,
+                            certificate=certificate, digest=digest)
         if method is not None:
             raise PlannerError("certificate mismatch")
     bound = sum(heights.values()) if heights is not None else None
@@ -844,7 +846,7 @@ def _certify_checked(instance: Instance, placement: Placement | None, heights: d
     for candidate in _domains(instance, limits):
         if work >= budget:
             return _receipt(instance, "unknown", placement, limits, replay_work=work,
-                            reason="replay budget exhausted")
+                            reason="replay budget exhausted", digest=digest)
         work += 1
         if _check_placement(instance, candidate):
             continue
@@ -853,10 +855,12 @@ def _certify_checked(instance: Instance, placement: Placement | None, heights: d
             continue
         if bound is None or sum(heights.values()) < bound:
             return _receipt(instance, "unknown", placement, limits, replay_work=work,
-                            reason="counterexample to requested certificate", counterexample=candidate)
+                            reason="counterexample to requested certificate", counterexample=candidate,
+                            digest=digest)
     status = "checked optimal" if placement is not None else "checked infeasible"
     return _receipt(instance, status, placement, limits, replay_work=work,
-                    certificate={"method": "complete-cartesian-replay", "strict_objective_bound": bound})
+                    certificate={"method": "complete-cartesian-replay", "strict_objective_bound": bound},
+                    digest=digest)
 
 
 def _baseline(placement: Placement, heights: dict[str, int], mode: str) -> dict[str, Any]:
@@ -1174,7 +1178,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
     if selected is None:
         if complete:
             # Require a checked overflow witness or independent exhaustive replay.
-            evidence = certify_placement(instance, None, pool_limits=limits, work_budget=replay_budget)
+            evidence = _certify_checked(instance, None, None, limits, replay_budget, digest=digest)
             evidence["objective"]["mode"] = mode
             evidence.update(diagnostics)
         else:
@@ -1193,7 +1197,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
     evidence = _receipt(instance, "checked feasible", selected, limits, mode=mode, digest=digest,
                         **scope, **diagnostics)
     if certify:
-        attempt = certify_placement(instance, selected, pool_limits=limits, work_budget=replay_budget)
+        attempt = _certify_checked(instance, selected, selected_heights, limits, replay_budget, digest=digest)
         evidence["certification"] = attempt
         if attempt["status"] == "checked optimal":
             for key in ("status", "certificate", "proof_endpoint"):

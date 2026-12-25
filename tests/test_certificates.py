@@ -275,10 +275,13 @@ class TestBackend(unittest.TestCase):
         self.assertEqual(replayed["evidence"]["status"], "checked optimal")
         cnf = Path(replayed["evidence"]["artifacts"]["cnf"])
         self.assertEqual(cnf.read_bytes(), cert.encode(self.instance, objective_bound=0).dimacs().encode())
+        with patch.object(cert.Encoding, "dimacs", autospec=True, side_effect=cert.Encoding.dimacs) as render:
+            cert.replay(self.instance, saved, self.backend)
+            render.assert_called_once()
         Path(artifacts["lrat"]).write_bytes(b"modified")
         with self.assertRaisesRegex(cert.CertificateError, "certificate bytes changed"):
             cert.replay(self.instance, saved, self.backend)
-        self.assertEqual(self.native.call_count, 3)
+        self.assertEqual(self.native.call_count, 4)
 
     def test_compact_query_binding(self) -> None:
         instance = _instance([_buffer("x", 1)], planner.MAX_INTEGER)
