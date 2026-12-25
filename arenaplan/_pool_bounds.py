@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from functools import cache
 from itertools import product
 from math import prod
+from operator import or_
 
 from .core import MAX_INTEGER, Buffer, Instance
 
@@ -162,32 +163,100 @@ def _repack(instance: Instance, roots: _Roots, options: list[tuple[int, ...]],
         if budget < 0:
             raise _Cutoff
 
-    @cache
-    def plain(mask: int) -> tuple[int, int]:
-        # With neither pins nor holes the exact extent is independent of
-        # the pool. Return the byte sum too. Trying less aligned roots last
-        # often reaches that sum without exploring the other orders.
-        if not mask:
-            return 0, 0
-        charge(mask.bit_count())
-        bit = mask & -mask
-        b = roots[bit.bit_length() - 1]
-        remaining = mask ^ bit
-        start, size = plain(remaining)
-        size += b.size
-        best = start + (-start % b.alignment) + b.size
-        while remaining and best > size:
-            bit = remaining & -remaining
-            remaining ^= bit
-            b = roots[bit.bit_length() - 1]
-            # Even a gapless prefix must round up before appending b.
-            if size + (b.size - size) % b.alignment >= best:
-                continue
-            start = plain(mask ^ bit)[0]
-            best = min(best, start + (-start % b.alignment) + b.size)
-        return best, size
+    sizes = tuple(b.size for b in roots)
+    aligns = tuple(b.alignment for b in roots)
+    fixed_offsets = tuple(b.fixed_offset for b in roots)
+    reserved_bytes = tuple(sum(hi - lo for lo, hi in p.reserved) for p in pools)
+    n_roots = len(roots)
 
-    simple = not any(floors) and all(b.fixed_offset is None for b in roots)
+    bit_plain: dict[int, tuple[int, int, int]] = {}
+    bit_ext: dict[int, tuple[int, int, int | None, int]] = {}
+    seen_p: dict[tuple[int, int], int] = {}
+    seen_e: dict[tuple[int, int, int | None], int] = {}
+    has_dup_plain = False
+    has_dup_ext = False
+    for i in range(n_roots):
+        bit = 1 << i
+        s, a, fx = sizes[i], aligns[i], fixed_offsets[i]
+        prev_p = seen_p.get((s, a), 0)
+        if prev_p:
+            has_dup_plain = True
+        seen_p[(s, a)] = prev_p | bit
+        bit_plain[bit] = (s, a, prev_p)
+
+        prev_e = seen_e.get((s, a, fx), 0)
+        if prev_e:
+            has_dup_ext = True
+        seen_e[(s, a, fx)] = prev_e | bit
+        bit_ext[bit] = (s, a, fx, prev_e)
+
+    bit_size = {1 << i: sizes[i] for i in range(n_roots)}
+    can_overflow = tuple(
+        reserved_bytes[p] + sum(sizes[i] for i in range(n_roots) if possible[p] & (1 << i)) > caps[p]
+        for p in range(count)
+    )
+
+    @cache
+    def raw_sum(mask: int) -> int:
+        if not mask:
+            return 0
+        bit = mask & -mask
+        return bit_size[bit] + raw_sum(mask ^ bit)
+
+    if has_dup_plain:
+        @cache
+        def plain(mask: int) -> tuple[int, int]:
+            # With neither pins nor holes the exact extent is independent of
+            # the pool. Return the byte sum too. Trying less aligned roots last
+            # often reaches that sum without exploring the other orders.
+            if not mask:
+                return 0, 0
+            charge(mask.bit_count())
+            bit = mask & -mask
+            s, a, _ = bit_plain[bit]
+            remaining = mask ^ bit
+            start, size = plain(remaining)
+            size += s
+            best = start + (-start % a) + s
+            while remaining and best > size:
+                bit = remaining & -remaining
+                remaining ^= bit
+                s, a, prev_p = bit_plain[bit]
+                if mask & prev_p:
+                    continue
+                # Even a gapless prefix must round up before appending b.
+                if size + (s - size) % a >= best:
+                    continue
+                start = plain(mask ^ bit)[0]
+                cand = start + (-start % a) + s
+                if cand < best:
+                    best = cand
+            return best, size
+    else:
+        @cache
+        def plain(mask: int) -> tuple[int, int]:
+            if not mask:
+                return 0, 0
+            charge(mask.bit_count())
+            bit = mask & -mask
+            s, a, _ = bit_plain[bit]
+            remaining = mask ^ bit
+            start, size = plain(remaining)
+            size += s
+            best = start + (-start % a) + s
+            while remaining and best > size:
+                bit = remaining & -remaining
+                remaining ^= bit
+                s, a, _ = bit_plain[bit]
+                if size + (s - size) % a >= best:
+                    continue
+                start = plain(mask ^ bit)[0]
+                cand = start + (-start % a) + s
+                if cand < best:
+                    best = cand
+            return best, size
+
+    simple = not any(floors) and all(fixed is None for fixed in fixed_offsets)
 
     @cache
     def extent(pool: int, mask: int) -> int:
@@ -202,20 +271,24 @@ def _repack(instance: Instance, roots: _Roots, options: list[tuple[int, ...]],
         while remaining:
             bit = remaining & -remaining
             remaining ^= bit
-            b = roots[bit.bit_length() - 1]
-            start = extent(pool, mask ^ bit)
-            if start + b.size >= best:
+            s, a, fixed, prev_e = bit_ext[bit]
+            if has_dup_ext and (mask & prev_e):
                 continue
-            if b.fixed_offset is not None:
-                start = max(start, b.fixed_offset)
-            start += -start % b.alignment
+            start = extent(pool, mask ^ bit)
+            if start + s >= best:
+                continue
+            if fixed is not None and fixed > start:
+                start = fixed
+            start += -start % a
             for lo, hi in reserved:
-                if start + b.size <= lo:
+                if start + s <= lo:
                     break
                 if start < hi:
-                    start = hi + (-hi % b.alignment)
-            if b.fixed_offset is None or start == b.fixed_offset:
-                best = min(best, start + b.size)
+                    start = hi + (-hi % a)
+            if fixed is None or start == fixed:
+                cand = start + s
+                if cand < best:
+                    best = cand
         return best
 
     # Dominance is valid only for equal continuing assignments. Sorting by
@@ -249,27 +322,40 @@ def _repack(instance: Instance, roots: _Roots, options: list[tuple[int, ...]],
                 raise _Cutoff
             following = defaultdict(list)
             nrows = 0
-            for parts in _partitions(free, options, count):
-                charge(count)
-                prior = previous.get(tuple(x & carried for x in parts))
-                if not prior:
-                    continue
-                if simple:
-                    needs = tuple(plain((forced[p] | parts[p]) & live)[0] for p in range(count))
-                else:
-                    needs = tuple(extent(p, (forced[p] | parts[p]) & live) for p in range(count))
-                if any(h > cap for h, cap in zip(needs, caps, strict=True)):
-                    continue
-                nrows += len(prior)
-                if nrows > _MAX_STATES:
-                    raise _Cutoff
-                charge(count * len(prior))
-                dest = following[tuple(x & keep for x in parts)]
-                bits = 0
-                if assignment is not None:
-                    bits = sum(part << (p * len(roots)) for p, part in enumerate(parts))
-                for heights, choices in prior:
-                    dest.append((tuple(map(max, heights, needs)), choices | bits))
+            entering = (live & movable) & ~carried
+            entering_rows = [
+                (part, tuple(x & keep for x in part),
+                 sum(x << (p * n_roots) for p, x in enumerate(part)) if assignment is not None else 0)
+                for part in _partitions(entering, options, count)
+            ]
+            live_forced = [forced[p] & live for p in range(count)]
+            for prev_key, prior in previous.items():
+                prev_live = tuple(x & live for x in prev_key)
+                prev_keep = tuple(x & keep for x in prev_key)
+                prev_bits = (sum(x << (p * n_roots) for p, x in enumerate(prev_key))
+                             if assignment is not None else 0)
+                for enter_part, e_keep, e_bits in entering_rows:
+                    charge(count)
+                    needs_list: list[int] = []
+                    for p in range(count):
+                        pool_mask = live_forced[p] | prev_live[p] | enter_part[p]
+                        if can_overflow[p] and pool_mask and raw_sum(pool_mask) + reserved_bytes[p] > caps[p]:
+                            break
+                        h = plain(pool_mask)[0] if simple else extent(p, pool_mask)
+                        if h > caps[p]:
+                            break
+                        needs_list.append(h)
+                    else:
+                        needs = tuple(needs_list)
+                        nrows += len(prior)
+                        if nrows > _MAX_STATES:
+                            raise _Cutoff
+                        charge(count * len(prior))
+                        dest = following[(prev_keep[0] | e_keep[0], prev_keep[1] | e_keep[1])
+                                         if count == 2 else tuple(map(or_, prev_keep, e_keep))]
+                        bits = prev_bits | e_bits
+                        for heights, choices in prior:
+                            dest.append((tuple(map(max, heights, needs)), choices | bits))
             if not following:
                 return overflow
             previous = {key: pareto(rows) for key, rows in following.items()}
@@ -277,12 +363,13 @@ def _repack(instance: Instance, roots: _Roots, options: list[tuple[int, ...]],
         heights, chosen = min(previous[(0,) * count], key=lambda row: sum(row[0]))
         if assignment is not None:
             for p, pool in enumerate(pools):
-                mask = forced[p] | (chosen >> (p * len(roots)))
+                mask = forced[p] | (chosen >> (p * n_roots))
                 for i, root in enumerate(roots):
                     if mask & (1 << i):
                         assignment[root.id] = pool.id
         return sum(heights)
     finally:
+        raw_sum.cache_clear()
         plain.cache_clear()
         extent.cache_clear()
 
