@@ -27,6 +27,7 @@ def improve(families: dict[str, _Family], edges: _Edges, limits: dict[str, int],
             if _conflict(left, roots[j], edges):
                 adjacent[i].append(j)
                 adjacent[j].append(i)
+    adjacent_sets = [set(nbrs) for nbrs in adjacent]
 
     def pack(order: _Order) -> tuple[int, int, list[int], list[int]]:
         floors = [0] * n
@@ -87,25 +88,89 @@ def improve(families: dict[str, _Family], edges: _Edges, limits: dict[str, int],
                     drop = states[pool][0] + (states[source][0] - removed[0] if other else 0)
                     shift = states[pool][1] + (states[source][1] - removed[1] if other else 0)
                     # Crossing an unrelated buffer cannot affect any address.
-                    ranks = [0, *(pos + 1 for pos, j in enumerate(base) if j in adjacent[i])]
+                    adj_i = adjacent_sets[i]
+                    ranks = [0, *(pos + 1 for pos, j in enumerate(base) if j in adj_i)]
                     current = -1
                     if not other:
                         pos = orders[pool].index(i)
                         current = max(r for r in ranks if r <= pos)
+                    limit = limits[pool]
+                    p_floors = [0] * n
+                    p_pred = [-1] * n
+                    p_offsets = [0] * n
+                    p_height = p_total = 0
+                    p_top = -1
+                    cursor = 0
                     for rank in ranks:
                         if work >= budget:
                             break
                         if current == rank:
                             continue
-                        trial = base[:rank] + (i,) + base[rank:]
-                        state = pack(trial)
+                        while cursor < rank:
+                            k = base[cursor]
+                            cursor += 1
+                            start = p_floors[k]
+                            p_floors[k] = -1
+                            off = start + (-start % steps[k])
+                            p_offsets[k] = off
+                            end = off + sizes[k]
+                            p_total += end
+                            if end > p_height:
+                                p_height, p_top = end, k
+                            for j in adjacent[k]:
+                                if 0 <= p_floors[j] < end:
+                                    p_floors[j] = end
+                                    p_pred[j] = k
+                        floors = p_floors.copy()
+                        pred = p_pred.copy()
+                        offsets = p_offsets.copy()
+                        height = p_height
+                        total_sum = p_total
+                        top = p_top
+                        start = floors[i]
+                        floors[i] = -1
+                        off = start + (-start % steps[i])
+                        offsets[i] = off
+                        end = off + sizes[i]
+                        total_sum += end
+                        if end > height:
+                            height, top = end, i
+                        overflowed = height > limit
+                        if not overflowed:
+                            for j in adjacent[i]:
+                                if 0 <= floors[j] < end:
+                                    floors[j] = end
+                                    pred[j] = i
+                            for idx in range(rank, len(base)):
+                                k = base[idx]
+                                start = floors[k]
+                                floors[k] = -1
+                                off = start + (-start % steps[k])
+                                offsets[k] = off
+                                end = off + sizes[k]
+                                total_sum += end
+                                if end > height:
+                                    height, top = end, k
+                                    if height > limit:
+                                        overflowed = True
+                                        break
+                                for j in adjacent[k]:
+                                    if 0 <= floors[j] < end:
+                                        floors[j] = end
+                                        pred[j] = k
                         work += 1
-                        if state[0] > limits[pool]:
+                        if overflowed:
                             continue
-                        key = total - drop + state[0], state[1] - shift, last[i]
+                        key = total - drop + height, total_sum - shift, last[i]
                         if winner is None or key < winner:
+                            path = []
+                            node = top
+                            while node >= 0:
+                                path.append(node)
+                                node = pred[node]
+                            trial = base[:rank] + (i,) + base[rank:]
                             winner = key
-                            move = source, rest, removed, i, pool, trial, state
+                            move = source, rest, removed, i, pool, trial, (height, total_sum, offsets, path)
         if move is None:
             break
         source, rest, removed, i, pool, trial, state = move
