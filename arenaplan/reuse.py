@@ -119,6 +119,7 @@ def _refine(instance: Instance, placement: Placement, penalties: _Penalties,
     pools = {p.id: p for p in instance.pools}
     families = _search._families(instance, pools, limits)
     conflicts = set(instance.conflicts)
+    obstacles = _search._obstacles(families, conflicts) if len(instance.buffers) <= 128 else None
     neighbors: dict[str, list[tuple[Buffer, Buffer, int]]] = {}
     for a, b, cost in penalties:
         if buffers[a].size and buffers[b].size:
@@ -131,16 +132,24 @@ def _refine(instance: Instance, placement: Placement, penalties: _Penalties,
         family = families[name]
         size = family.root.size
         choices = []
+        pool_highs = {p: pools[p].reserved[-1][1] if pools[p].reserved else 0 for p in family.domains}
+        for other, (space, base) in partial.items():
+            if space in pool_highs:
+                block_size = families[other].root.size
+                if block_size and base + block_size > pool_highs[space]:
+                    pool_highs[space] = base + block_size
+        name_obstacles = obstacles[name] if obstacles is not None else None
         for pool, domain in family.domains.items():
-            reserved = pools[pool].reserved
-            high = reserved[-1][1] if reserved else 0
+            high = pool_highs[pool]
             hard = _search._reserved(pools[pool], size)
-            for other, (space, base) in partial.items():
-                if space == pool:
-                    block = families[other]
-                    hard.extend(_search._blocked(family, block, base, conflicts))
-                    if block.root.size:
-                        high = max(high, base + block.root.size)
+            if name_obstacles is not None:
+                for other, lo, hi in name_obstacles:
+                    if (loc := partial.get(other)) is not None and loc[0] == pool:
+                        hard.append((lo + loc[1], hi + loc[1]))
+            else:
+                for other, (space, base) in partial.items():
+                    if space == pool:
+                        hard.extend(_search._blocked(family, families[other], base, conflicts))
             soft = []
             for left, right, weight in neighbors.get(name, ()):
                 partner = partial.get(roots[right.id])

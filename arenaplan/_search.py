@@ -141,6 +141,12 @@ def _blocked(family: _Family, other: _Family, base: int, edges: _Edges) -> Itera
                 yield relative - left.size + 1, relative + right.size
 
 
+def _obstacles(families: dict[str, _Family], edges: _Edges) -> _Obstacles:
+    """Cache relative blocking spans between distinct families for translation."""
+    return {k: [(other, lo, hi) for other, g in families.items() if other != k
+                for lo, hi in _blocked(f, g, 0, edges)] for k, f in families.items()}
+
+
 def _offsets(family: _Family, pool: Pool, placed: dict[str, _Location],
              families: dict[str, _Family], edges: _Edges, obstacles: _Obstacles | None = None) -> Iterator[int]:
     blocked = _reserved(pool, family.root.size)
@@ -456,6 +462,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
     degree = _degrees(families, edges)
     # Preserve short exact searches. Bound both the fraction spent on
     # repairs and the number of quadratic repacks on large problems.
+    obstacles: _Obstacles | None = None
     available = budget - result.work
     if stop_at_bound and available >= 4 and len(families) > 1:
         from . import _portfolio
@@ -464,9 +471,11 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
         allowance = min(available // 2, _portfolio.ORDER_COUNT + min(512, 16384 // n))
         if 6 <= n <= 128 and available >= 4 * n and result.placement is not None:
             allowance = min(available - max(n, available // 8), 131072 // n)
+        if n <= 128 and allowance >= 24:
+            obstacles = _obstacles(families, edges)
         for strategy, proposal, used in _portfolio.propose(
                 instance, families, pools, edges, degree, result.placement, minimum, allowance, tie_limits,
-                assignment=assignment, limits=limits):
+                assignment=assignment, limits=limits, obstacles=obstacles):
             consider(strategy, proposal, used)
             if result.at_bound:
                 return result
@@ -481,11 +490,14 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             if result.at_bound:
                 return result
 
+    if obstacles is None and len(instance.buffers) <= 128 and budget - result.work >= len(families):
+        obstacles = _obstacles(families, edges)
+
     def choices(family: _Family) -> Iterator[_Location]:
         total = sum(heights.values())
         size = family.root.size
         for pool in family.domains:
-            for offset in _offsets(family, pools[pool], placed, families, edges):
+            for offset in _offsets(family, pools[pool], placed, families, edges, obstacles):
                 growth = max(0, offset + size - heights[pool]) if size else 0
                 lower = max(minimum, total + growth)
                 # Within this pool later offsets cannot improve either bound.

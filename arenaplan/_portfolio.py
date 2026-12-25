@@ -3,7 +3,7 @@
 
 from collections.abc import Iterator
 
-from ._search import _blocked, _Edges, _Family, _fill, _Location, _placement, _priority
+from ._search import _blocked, _Edges, _Family, _fill, _Location, _obstacles, _Obstacles, _placement, _priority
 from .core import Instance, Placement, Pool
 
 type _Layout = dict[str, _Location]
@@ -51,24 +51,40 @@ def _pressure_order(families: dict[str, _Family]) -> tuple[list[str], dict[str, 
     return order, peak
 
 
-def _chain(start: str, placed: _Layout, families: dict[str, _Family], edges: _Edges) -> list[str]:
+def _chain(start: str, placed: _Layout, families: dict[str, _Family], edges: _Edges,
+           obstacles: _Obstacles | None = None) -> list[str]:
     """Follow earlier aligned gaps blocked by other roots or their views."""
     group = [start]
     for name in group:
         family = families[name]
         pool, offset = placed[name]
         blockers = []
-        for other, (space, base) in placed.items():
-            if other in group or space not in family.domains:
-                continue
-            domain = family.domains[space]
-            stop = offset if space == pool else domain.stop
-            for left, right in _blocked(family, families[other], base, edges):
+        if obstacles is not None:
+            for other, lo, hi in obstacles[name]:
+                if other in group or (loc := placed.get(other)) is None:
+                    continue
+                space, base = loc
+                if space not in family.domains:
+                    continue
+                domain = family.domains[space]
+                stop = offset if space == pool else domain.stop
                 # The last legal grid point below this obstruction's end.
-                point = min(right, stop) - 1
+                point = min(hi + base, stop) - 1
                 point -= (point - domain.start) % domain.step
-                if point >= max(left, domain.start):
+                if point >= max(lo + base, domain.start):
                     blockers.append((space != pool, -point, other))
+        else:
+            for other, (space, base) in placed.items():
+                if other in group or space not in family.domains:
+                    continue
+                domain = family.domains[space]
+                stop = offset if space == pool else domain.stop
+                for left, right in _blocked(family, families[other], base, edges):
+                    # The last legal grid point below this obstruction's end.
+                    point = min(right, stop) - 1
+                    point -= (point - domain.start) % domain.step
+                    if point >= max(left, domain.start):
+                        blockers.append((space != pool, -point, other))
         # Give upstream blockers a turn even if the first root is dense.
         added = 0
         for _, _, other in sorted(blockers):
@@ -82,7 +98,8 @@ def _chain(start: str, placed: _Layout, families: dict[str, _Family], edges: _Ed
     return group
 
 
-def _moves(placed: _Layout, families: dict[str, _Family], edges: _Edges) -> Iterator[list[str]]:
+def _moves(placed: _Layout, families: dict[str, _Family], edges: _Edges,
+           obstacles: _Obstacles | None = None) -> Iterator[list[str]]:
     """Reconsider each pool's high end, keeping unrelated families fixed."""
     ends = {}
     for name, (pool, base) in placed.items():
@@ -94,7 +111,7 @@ def _moves(placed: _Layout, families: dict[str, _Family], edges: _Edges) -> Iter
             continue
         # Moving the root alone can change its pool or fill a lower gap.
         yield [name]
-        group = _chain(name, placed, families, edges)
+        group = _chain(name, placed, families, edges, obstacles)
         for count in range(2, len(group) + 1):
             yield group[:count]
         if len(group) > 1:
@@ -109,19 +126,20 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
             edges: _Edges, degree: dict[str, int], incumbent: Placement | None,
             target: int, budget: int, tie_limits: dict[str, int] | None,
             *, assignment: dict[str, str] | None = None, limits: dict[str, int] | None = None,
+            obstacles: _Obstacles | None = None,
             ) -> Iterator[tuple[str, Placement | None, int]]:
     """Spend one unit per tried order, including failed or partial repairs."""
     seeds: dict[_Score, _Layout] = {}
     original = sum(tie_limits.values()) if tie_limits is not None else 0
     # Translation to a new base is the only part of a blocking interval
     # that changes on reinsertion. Cache the relative spans for small jobs.
-    obstacles = None
-    if len(instance.buffers) <= 128 and budget >= 24:
-        obstacles = {k: [(other, lo, hi) for other, g in families.items() if other != k
-                         for lo, hi in _blocked(f, g, 0, edges)] for k, f in families.items()}
+    if obstacles is None and len(instance.buffers) <= 128 and budget >= 24:
+        obstacles = _obstacles(families, edges)
 
-    def score(placed: _Layout, heights: dict[str, int]) -> _Score | None:
+    def score(placed: _Layout, heights: dict[str, int], *, ceiling: int | None = None) -> _Score | None:
         total = sum(heights.values())
+        if ceiling is not None and total > ceiling:
+            return None
         if tie_limits is not None and total >= original and any(
                 h > tie_limits[p] for p, h in heights.items()):
             return None
@@ -220,7 +238,7 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
         current = seeds[key]
         while winner[0] > target and trials < budget:
             seen.clear()
-            for group in _moves(current, families, edges):
+            for group in _moves(current, families, edges, obstacles):
                 if trials >= budget:
                     break
                 if tuple(group) in seen:
@@ -231,7 +249,7 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
                     del placed[name]
                 heights = _fill(group, placed, families, pools, edges, obstacles=obstacles)
                 trials += 1
-                rank = score(placed, heights) if len(placed) == len(families) else None
+                rank = score(placed, heights, ceiling=key[0]) if len(placed) == len(families) else None
                 if rank is not None and rank < key:
                     current, key = placed, rank
                     if rank < winner:
