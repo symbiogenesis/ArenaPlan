@@ -29,13 +29,7 @@ def crossing_pairs(case: memory.Case) -> list[tuple[str, str]]:
     return result
 
 
-def laminar_placement(case: memory.Case) -> list[dict[str, Any]]:
-    """Construct stack placement under the baseline theorem's exact premises.
-
-    Equal intervals are ordered by identity and nest on the stack, which places
-    their objects consecutively. The independent checker runs after construction;
-    its quadratic replay is separate from the sorting/stack algorithm's cost.
-    """
+def _laminar_rows(case: memory.Case) -> list[dict[str, Any]]:
     if len(case.arenas) != 1:
         raise memory.CaseError("laminar theorem requires one arena")
     common_unit(case)
@@ -50,6 +44,17 @@ def laminar_placement(case: memory.Case) -> list[dict[str, Any]]:
         placement.append({"id": obj.id, "arena": obj.arena, "base": base})
         stack.append((obj, base + obj.size))
     placement.sort(key=lambda row: row["id"])
+    return placement
+
+
+def laminar_placement(case: memory.Case) -> list[dict[str, Any]]:
+    """Construct stack placement under the baseline theorem's exact premises.
+
+    Equal intervals are ordered by identity and nest on the stack, which places
+    their objects consecutively. The independent checker runs after construction;
+    its quadratic replay is separate from the sorting/stack algorithm's cost.
+    """
+    placement = _laminar_rows(case)
     errors = memory.check_placement(case, placement)
     if errors:
         raise memory.CaseError("constructed placement refused: " + "; ".join(errors))
@@ -80,22 +85,21 @@ def two_colouring(case: memory.Case) -> dict[str, Any]:
     # sorted crossing pairs. This keeps linear storage even on dense graphs
     # and lets an early odd cycle avoid examining the rest of the graph.
     objects = sorted(case.objects, key=lambda o: o.id)
+    items = [(o.id, o.start, o.reuse) for o in objects]
     colour: dict[str, int] = {}
     parent: dict[str, str | None] = {}
-    for root in objects:
-        if root.id in colour:
+    for root in items:
+        if root[0] in colour:
             continue
-        colour[root.id] = 0
-        parent[root.id] = None
+        colour[root[0]] = 0
+        parent[root[0]] = None
         queue = deque([root])
         while queue:
-            current = queue.popleft()
-            node, start, end = current.id, current.start, current.reuse
-            for candidate in objects:
-                if not (start < candidate.start < end < candidate.reuse
-                        or candidate.start < start < candidate.reuse < end):
+            node, start, end = queue.popleft()
+            for candidate in items:
+                other, c_start, c_end = candidate
+                if not (start < c_start < end < c_end or c_start < start < c_end < end):
                     continue
-                other = candidate.id
                 if other not in colour:
                     colour[other] = 1 - colour[node]
                     parent[other] = node
@@ -104,8 +108,8 @@ def two_colouring(case: memory.Case) -> dict[str, Any]:
                     return {"bipartite": False, "lower": None, "upper": None,
                             "odd_cycle": _odd_cycle(node, other, parent)}
     return {"bipartite": True,
-            "lower": [o.id for o in objects if colour[o.id] == 0],
-            "upper": [o.id for o in objects if colour[o.id] == 1],
+            "lower": [item[0] for item in items if colour[item[0]] == 0],
+            "upper": [item[0] for item in items if colour[item[0]] == 1],
             "odd_cycle": None}
 
 
@@ -133,10 +137,10 @@ def two_stack_placement(case: memory.Case, lower: list[str],
     load = memory.peak_load(case, arena.id)
     if load > arena.capacity:
         raise memory.CaseError("charged load exceeds the arena capacity")
-    placement = laminar_placement(_subfamily(case, lower_ids))
+    placement = _laminar_rows(_subfamily(case, lower_ids))
     placement.extend({"id": row["id"], "arena": row["arena"],
                       "base": load - row["base"] - sizes[row["id"]]}
-                     for row in laminar_placement(_subfamily(case, upper_ids)))
+                     for row in _laminar_rows(_subfamily(case, upper_ids)))
     placement.sort(key=lambda row: row["id"])
     spans = memory.placement_spans(case, placement, label="two-stack placement refused")
     if case.objects and spans[arena.id] != load:

@@ -29,7 +29,7 @@ def convert(instance: planner.Instance, *, max_objects: int) -> memory.Case:
     return _convert(instance, max_objects, planner._digest(instance))
 
 
-def _convert(instance: planner.Instance, max_objects: int, digest: str) -> memory.Case:
+def _convert_with_unit(instance: planner.Instance, max_objects: int, digest: str) -> tuple[memory.Case, int]:
     if not 1 <= len(instance.buffers) <= max_objects:
         raise planner.UnsupportedError(f"two-stack requires 1..{max_objects} buffers")
     if len(instance.pools) != 1:
@@ -55,10 +55,14 @@ def _convert(instance: planner.Instance, max_objects: int, digest: str) -> memor
                        "unchanged-half-open-intervals", (memory.Arena(pool.id, pool.id, pool.capacity),),
                        tuple(objects))
     try:
-        structure.common_unit(case)
+        unit = structure.common_unit(case)
     except memory.CaseError as error:
         raise planner.UnsupportedError(f"two-stack: {error}") from error
-    return case
+    return case, unit
+
+
+def _convert(instance: planner.Instance, max_objects: int, digest: str) -> memory.Case:
+    return _convert_with_unit(instance, max_objects, digest)[0]
 
 
 class TwoStackCandidate:
@@ -90,8 +94,8 @@ class TwoStackCandidate:
             raise
 
     def _produce(self, instance: planner.Instance, digest: str) -> planner.Placement:
-        case = _convert(instance, object_limit(self.max_objects), digest)
-        self.last_evidence["unit_bytes"] = structure.common_unit(case)
+        case, unit = _convert_with_unit(instance, object_limit(self.max_objects), digest)
+        self.last_evidence["unit_bytes"] = unit
         colouring = structure.two_colouring(case)
         self.last_evidence["crossing_graph"] = colouring
         if not colouring["bipartite"]:
