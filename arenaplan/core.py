@@ -310,18 +310,54 @@ def _disjoint(instance: Instance, by_id: dict[str, dict[str, Any]]) -> bool:
     """Fast success only. The pairwise path handles aliases and diagnostics."""
     events: dict[str, list[tuple[int, bool, int, int]]] = {}
     spans = {}
-    for buffer in instance.buffers:
-        if not buffer.size:
-            continue
-        row = by_id[buffer.id]
-        pool, start = row["pool"], row["offset"]
-        end = start + buffer.size
-        if instance.conflicts:
-            spans[buffer.id] = pool, start, end
-        queue = events.setdefault(pool, [])
-        for begin, finish in buffer.intervals:
-            queue.append((begin, True, start, end))
-            queue.append((finish, False, start, end))
+    has_conflicts = bool(instance.conflicts)
+    has_aliases = any(b.alias_of is not None and b.size for b in instance.buffers)
+    if not has_aliases:
+        for buffer in instance.buffers:
+            if not buffer.size:
+                continue
+            row = by_id[buffer.id]
+            pool, start = row["pool"], row["offset"]
+            end = start + buffer.size
+            if has_conflicts:
+                spans[buffer.id] = pool, start, end
+            queue = events.setdefault(pool, [])
+            for begin, finish in buffer.intervals:
+                queue.append((begin, True, start, end))
+                queue.append((finish, False, start, end))
+    else:
+        family_members: dict[str, list[Buffer]] = {}
+        for buffer in instance.buffers:
+            if not buffer.size:
+                continue
+            if has_conflicts:
+                row = by_id[buffer.id]
+                start = row["offset"]
+                spans[buffer.id] = row["pool"], start, start + buffer.size
+            root_id = buffer.alias_of or buffer.id
+            family_members.setdefault(root_id, []).append(buffer)
+        for root_id, members in family_members.items():
+            row = by_id[root_id]
+            pool, start = row["pool"], row["offset"]
+            root = next(b for b in members if b.id == root_id)
+            end = start + root.size
+            queue = events.setdefault(pool, [])
+            if len(members) == 1:
+                for begin, finish in root.intervals:
+                    queue.append((begin, True, start, end))
+                    queue.append((finish, False, start, end))
+            else:
+                merged: list[tuple[int, int]] = []
+                intervals = sorted(iv for m in members for iv in m.intervals)
+                for begin, finish in intervals:
+                    if merged and begin <= merged[-1][1]:
+                        if finish > merged[-1][1]:
+                            merged[-1] = (merged[-1][0], finish)
+                    else:
+                        merged.append((begin, finish))
+                for begin, finish in merged:
+                    queue.append((begin, True, start, end))
+                    queue.append((finish, False, start, end))
     for left, right in instance.conflicts:
         if left in spans and right in spans:
             p, a, b = spans[left]

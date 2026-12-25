@@ -519,3 +519,32 @@ class TestCore(unittest.TestCase):
             self.assertEqual(memory.verify_evidence(instance, edited)["status"], "unknown")
         result["evidence"]["objective"]["mode"] = "baseline"
         self.assertEqual(memory.verify_evidence(instance, result)["status"], "unknown")
+
+    def test_disjoint_alias_fast_path_and_fallback(self) -> None:
+        buffers = [_buffer(f"r{i}", 4, intervals=[[i, i + 1]]) for i in range(16)]
+        buffers.append(_buffer("v0", 2, intervals=[[0, 1]], alias_of="r0", alias_offset=0))
+        instance = memory.parse_instance(_raw(buffers, 16))
+        placement = [{"id": f"r{i}", "pool": "a", "offset": 0} for i in range(16)]
+        placement.append({"id": "v0", "pool": "a", "offset": 0})
+        by_id = {row["id"]: row for row in placement}
+        self.assertTrue(memory._disjoint(instance, by_id))
+        self.assertEqual(memory.check_placement(instance, placement), [])
+        # Distinct-family overlap must return False and report overlap.
+        bad = _raw([*_raw(buffers, 16)["buffers"]], 16)
+        bad["buffers"][1]["intervals"] = [[0, 1]]
+        bad_inst = memory.parse_instance(bad)
+        self.assertFalse(memory._disjoint(bad_inst, by_id))
+        self.assertIn("overlap: r0/r1", memory.check_placement(bad_inst, placement))
+        # Safe reuse of an inactive slice of r0 while v0 is live falls back safely.
+        mixed = [_buffer("r0", 8, intervals=[[0, 1]]),
+                 _buffer("v0", 4, intervals=[[1, 2]], alias_of="r0", alias_offset=0),
+                 _buffer("r1", 4, intervals=[[1, 2]]),
+                 *[_buffer(f"r{i}", 4, intervals=[[i, i + 1]]) for i in range(2, 16)]]
+        mixed_inst = memory.parse_instance(_raw(mixed, 16))
+        mixed_place = [{"id": "r0", "pool": "a", "offset": 0},
+                       {"id": "v0", "pool": "a", "offset": 0},
+                       {"id": "r1", "pool": "a", "offset": 4},
+                       *[{"id": f"r{i}", "pool": "a", "offset": 0} for i in range(2, 16)]]
+        mixed_by_id = {row["id"]: row for row in mixed_place}
+        self.assertFalse(memory._disjoint(mixed_inst, mixed_by_id))
+        self.assertEqual(memory.check_placement(mixed_inst, mixed_place), [])
