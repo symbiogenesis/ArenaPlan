@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from itertools import pairwise
 from math import gcd
+from operator import sub
 
 from .core import Instance, Placement
 
@@ -220,8 +221,11 @@ def _pack(blocks: list[_Block], capacity: int, budget: int,
         # If no remaining interval straddles a cut, choices on one side
         # cannot help the other. Save the first solution while trying the
         # second side. A split or a placement reduces the remaining count.
-        if 0 in across[left + 1:right]:
+        try:
             cut = across.index(0, left + 1, right)
+        except ValueError:
+            cut = -1
+        if cut >= 0:
             before = len(placed)
             saved_floor = floor[left:cut]
             if not recurse(recurse, left, cut):
@@ -304,26 +308,56 @@ def _ranks(neighbors: bytes, size: int, order: list[int], below: list[int],
     Only a change in the set of overlapping predecessors matters. At each
     cut, the longest paths below and above bound the available gap.
     """
-    positions = [p for p, j in enumerate(order) if neighbors[j]]
+    pairs = [(p, j) for p, j in enumerate(order) if neighbors[j]]
+    if limit is not None:
+        cap = limit - size
+        if cap < 0:
+            return
+        suffix = []
+        top = 0
+        start_idx = 0
+        for idx in range(len(pairs) - 1, -1, -1):
+            height = above[pairs[idx][1]]
+            if height > top:
+                if height > cap:
+                    start_idx = idx + 1
+                    break
+                top = height
+            suffix.append(top)
+        base = 0
+        for idx in range(start_idx):
+            height = below[pairs[idx][1]]
+            if height > base:
+                base = height
+                if base > cap:
+                    return
+        for idx in range(start_idx, len(pairs)):
+            p, j = pairs[idx]
+            sup = suffix.pop()
+            if base + sup <= cap:
+                yield p, base, base + size + sup
+            height = below[j]
+            if height > base:
+                base = height
+                if base > cap:
+                    return
+        if base <= cap:
+            yield len(order), base, base + size
+        return
     suffix = []
     top = 0
-    for p in reversed(positions):
-        height = above[order[p]]
+    for _, j in reversed(pairs):
+        height = above[j]
         if height > top:
             top = height
         suffix.append(top)
     base = 0
-    for p in positions:
-        path = base + size + suffix.pop()
-        if limit is None or path <= limit:
-            yield p, base, path
-        height = below[order[p]]
+    for p, j in pairs:
+        yield p, base, base + size + suffix.pop()
+        height = below[j]
         if height > base:
             base = height
-            if limit is not None and base + size > limit:
-                return  # No later prefix can leave enough room either.
-    if limit is None or base + size <= limit:
-        yield len(order), base, base + size
+    yield len(order), base, base + size
 
 
 def _rebuild(blocks: list[_Block], neighbors: list[bytes], target: int, budget: int,
@@ -336,28 +370,31 @@ def _rebuild(blocks: list[_Block], neighbors: list[bytes], target: int, budget: 
     work = 0
     # One bit per compressed live set, independent of byte and time units.
     ticks = max(b.end for b in blocks)
-    spans = [(b.start, b.end, b.end - b.start, b.size, (1 << b.end) - (1 << b.start))
-             for b in blocks]
+    masks = [(1 << b.end) - (1 << b.start) for b in blocks]
+    spans = [(b.start, b.end, b.end - b.start, b.size) for b in blocks]
 
     def propagate(rest: Iterable[int], i: int, height: int, levels: list[int]) -> None:
         # Inserting a block can only lengthen paths. The old level already
         # covers every unchanged predecessor. Sweep just the increases
         # reachable from i, stopping each path when the old level suffices.
-        start, end, width, _, touched = spans[i]
+        start, end, width, _ = spans[i]
+        touched = masks[i]
         levels[i] = height
         highest = height
         floor = [0] * ticks
         floor[start:end] = [height] * width
         for j in rest:
-            start, end, width, size, mask = spans[j]
-            if touched & mask and highest + size > levels[j]:
-                top = max(floor[start:end]) + size
-                if top > levels[j]:
-                    levels[j] = top
-                    if top > highest:
-                        highest = top
-                    floor[start:end] = [top] * width
-                    touched |= mask
+            mask = masks[j]
+            if touched & mask:
+                start, end, width, size = spans[j]
+                if highest + size > levels[j]:
+                    top = max(floor[start:end]) + size
+                    if top > levels[j]:
+                        levels[j] = top
+                        if top > highest:
+                            highest = top
+                        floor[start:end] = [top] * width
+                        touched |= mask
 
     def insert(order: list[int], below: list[int], above: list[int], i: int, limit: int | None) -> bool:
         nonlocal work
@@ -368,7 +405,8 @@ def _rebuild(blocks: list[_Block], neighbors: list[bytes], target: int, budget: 
         if limit is None:
             order.sort(key=above.__getitem__, reverse=True)
         else:
-            order.sort(key=lambda j: below[j] - above[j])
+            diff = list(map(sub, below, above))
+            order.sort(key=diff.__getitem__)
         choice = None
         for pos, base, path in _ranks(neighbors[i], blocks[i].size, order, below, above, limit):
             if work >= budget:
@@ -381,8 +419,14 @@ def _rebuild(blocks: list[_Block], neighbors: list[bytes], target: int, budget: 
             work += 1  # No gap survived the height limit.
             return False
         path, _, pos, base = choice
-        propagate(order[pos:], i, base + blocks[i].size, below)
-        propagate(reversed(order[:pos]), i, path - base, above)
+        if pos < len(order):
+            propagate(order[pos:], i, base + blocks[i].size, below)
+        else:
+            below[i] = base + blocks[i].size
+        if pos:
+            propagate(reversed(order[:pos]), i, path - base, above)
+        else:
+            above[i] = path - base
         order.insert(pos, i)
         return True
 
@@ -546,11 +590,14 @@ def propose(instance: Instance, target: int, budget: int) -> tuple[Placement | N
         folded, work = _fold_full(maximal, min(budget, _FULL_BUDGET))
         if len(folded) < len(blocks):
             first = folded
+    unfolded = None
     for aggressive in (False, True):
         if work >= budget:
             break
         # Restart from the original blocks on the second attempt.
         compressed = _compress(blocks if aggressive else first, aggressive)
+        if not aggressive and first is blocks:
+            unfolded = compressed
         # Bound recursive depth and live-set storage independently of the
         # work budget. Each root-to-leaf path shortens the remaining list.
         if len(compressed) > min(max_blocks, budget - work):
@@ -560,7 +607,8 @@ def propose(instance: Instance, target: int, budget: int) -> tuple[Placement | N
         if offsets is not None:
             return rows(offsets), work
     if work < budget and len(blocks) <= _MAX_BUFFERS:
-        offsets, used = _repair(_compress(blocks, False), target, budget - work)
+        offsets, used = _repair(unfolded if unfolded is not None else _compress(blocks, False),
+                                target, budget - work)
         work += used
         if offsets is not None and all(offsets[b.id] + b.size <= instance.pools[0].capacity
                                        for b in instance.buffers):
