@@ -23,9 +23,9 @@ class TestScorecard(unittest.TestCase):
 
     def test_readme_matches_replayed_and_recomputed_scorecard(self):
         table = scorecard.render(rerun=True, summary=True)
-        self.assertIn("| ArenaPlan | 11/11 | 11/11 | 6.95 ms | 7/7 | 0.27 ms |", table)
+        self.assertIn("| ArenaPlan | 11/11 | 11/11 | 5.46 ms | 7/7 | 0.40 ms |", table)
         self.assertIn("| MiniMalloc fit | 11/11 | 8/11 |", table)
-        self.assertIn("| idealloc | 0/33 | 0/33 | 13.18 ms | 21/21 | 7.30 ms |", table)
+        self.assertIn("| idealloc | 0/33 | 0/33 | 19.01 ms | 21/21 | 12.25 ms |", table)
         self.assertIn(table, (compare.ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_benchmark_guide_matches_detailed_scorecard(self):

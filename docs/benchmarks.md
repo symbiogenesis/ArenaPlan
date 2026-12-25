@@ -44,7 +44,7 @@ even those over the 1 MiB limit on A–K.
 | MiniMalloc fit | 7/7 | 11/11 | 8/11 | 1,023–1,024 |
 | TFLite Micro | 7/7 | 0/11 | 0/11 | 1,268–1,444 |
 | ExecuTorch | 6/7 | 0/11 | 0/11 | 1,305–1,855 |
-| idealloc | 21/21 | 0/33 | 0/33 | 1,263–1,444 |
+| idealloc | 21/21 | 0/33 | 0/33 | 1,261–1,444 |
 
 ### Planning cost
 
@@ -55,23 +55,23 @@ counts vary. [Work units](#reading-the-scorecard) differ by planner.
 
 | Planner | Median (ms) | Max (ms) | Worker (MiB) | Child (MiB) | Work |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ArenaPlan | 6.95 | 618.89 | 22.5 | — | 144 (93,725) steps |
-| MiniMalloc minimize | 2,669.17 | 5,002.85 | 34.4 | — | 14,851 (320,980) backtracks |
-| MiniMalloc fit | 1,674.96 | 2,901.08 | 34.8 | — | 13,006 (153,368) backtracks |
-| TFLite Micro | 14.68 | 22.20 | 23.5 | 22.8 | 296 (454) placements |
-| ExecuTorch | 15.66 | 30.75 | 480.3 | 175.0 | 296 (454) placements |
-| idealloc | 13.18 | 27.50 | 25.6 | 24.9 | 1 iteration |
+| ArenaPlan | 5.46 | 577.86 | 22.9 | — | 144 (93,725) steps |
+| MiniMalloc minimize | 2,282.67 | 5,002.35 | 33.2 | — | 16,781 (371,771) backtracks |
+| MiniMalloc fit | 1,624.68 | 2,921.30 | 35.4 | — | 13,006 (153,368) backtracks |
+| TFLite Micro | 10.20 | 16.12 | 23.4 | 22.6 | 296 (454) placements |
+| ExecuTorch | 14.26 | 27.75 | 480.4 | 174.9 | 296 (454) placements |
+| idealloc | 19.01 | 31.67 | 25.6 | 25.0 | 1 iteration |
 
 #### Seven smaller traces (3–32 buffers)
 
 | Planner | Median (ms) | Max (ms) | Worker (MiB) | Child (MiB) | Work |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ArenaPlan | 0.27 | 0.80 | 21.5 | — | 1 step |
-| MiniMalloc minimize | 2.53 | 3.95 | 29.9 | — | 8 (15) backtracks |
-| MiniMalloc fit | 2.93 | 5.78 | 30.3 | — | 0 backtracks |
-| TFLite Micro | 6.95 | 14.92 | 22.6 | 22.4 | 5 (32) placements |
-| ExecuTorch | 0.91 | 1.97 | 476.4 | 174.6 | 5 (32) placements |
-| idealloc | 7.30 | 18.65 | 25.0 | 23.9 | 1 iteration |
+| ArenaPlan | 0.40 | 1.77 | 21.8 | — | 1 step |
+| MiniMalloc minimize | 1.57 | 3.65 | 29.9 | — | 8 (15) backtracks |
+| MiniMalloc fit | 2.28 | 4.09 | 30.4 | — | 0 backtracks |
+| TFLite Micro | 5.01 | 6.81 | 23.2 | 22.3 | 5 (32) placements |
+| ExecuTorch | 0.69 | 1.93 | 476.3 | 174.5 | 5 (32) placements |
+| idealloc | 12.25 | 17.69 | 25.0 | 24.4 | 1 iteration |
 
 ## Reading the scorecard
 
@@ -128,8 +128,8 @@ All selected offsets, search work counts and optimality receipts matched.
 
 | Suite | Previous median bytes | Current median bytes | Previous max bytes | Current max bytes |
 | --- | ---: | ---: | ---: | ---: |
-| A–K | 892,919 | 390,311 | 1,517,244 | 575,239 |
-| 7 traces | 23,172 | 14,589 | 99,308 | 50,744 |
+| A–K | 892,919 | 394,671 | 1,517,244 | 582,749 |
+| 7 traces | 23,172 | 14,661 | 99,308 | 51,896 |
 
 Run the same probe on both source trees from the repository root.
 
@@ -145,12 +145,12 @@ separate worker RSS comparison. We reran ArenaPlan at 59485f5 using
 its original worker with only the [`_worker_peak` reader](../benchmarks/compare.py)
 added immediately after the two `getrusage` calls. Each input used
 one fresh `compare.trial` process with the same budgets as the scorecard.
-On A–K, the maximum `VmHWM` fell from 30,068 to 23,072 KiB. On the
-smaller traces it fell from 28,788 to 21,972 KiB. This includes the
+On A–K, the maximum `VmHWM` fell from 30,068 to 23,436 KiB. On the
+smaller traces it fell from 28,788 to 22,352 KiB. This includes the
 benefit of keeping unused adapters and launcher modules out of the worker.
 
-For comparison, the legacy `host_kib` peak rose from 32,044 to 32,072 KiB
-on A–K and fell from 27,492 to 26,928 KiB on the smaller traces. These peaks
+For comparison, the legacy `host_kib` peak rose from 32,044 to 32,952 KiB
+on A–K and from 27,492 to 28,344 KiB on the smaller traces. These peaks
 include the launcher effect described above. The [scorecard](../benchmarks/scorecard.py)
 uses the same worker-only counter for every planner.
 
@@ -225,7 +225,7 @@ checker verifies both the live set and the offsets against the original
 409 buffers. Taking MiniMalloc's smaller result from either mode gives
 nine proven minima and two larger layouts (D and J).
 
-J took 618.89 ms. Its 93,725 steps comprised one greedy attempt, two
+J took 577.86 ms. Its 93,725 steps comprised one greedy attempt, two
 512-step packing passes, 27,225 steps moving individual blocks and
 65,475 steps building and repairing a second order. The other ten cases
 reached their minima within 709 steps each.
@@ -240,19 +240,19 @@ All columns use the same [timing boundaries](#reproduce-the-measurements).
 
 | Case | ArenaPlan | MiniMalloc fit | MiniMalloc minimize | TFLite Micro | ExecuTorch | idealloc |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| A | 12 / 2.34 | 114,659 / 2,901.08 | 114,679 / 3,000.67 | 11.50 | 8.57 | 12.13 |
-| B | 20 / 2.47 | 101,625 / 2,091.67 | 101,645 / 2,221.88 | 15.68 | 10.04 | 10.45 |
-| C | 33 / 3.99 | 29,605 / 468.60 | 780 / 53.06 | 10.69 | 11.10 | 11.49 |
-| D | 137 / 3.95 | 10,457 / 1,674.96 | 28,620 / 5,000.94 | 9.16 | 15.66 | 12.00 |
-| E | 422 / 5.31 | 153,368 / 1,968.44 | 320,980 / 5,000.52 | 13.99 | 12.79 | 12.89 |
-| F | 144 / 7.82 | 50,659 / 2,789.44 | 50,679 / 2,839.22 | 18.42 | 13.99 | 12.61 |
-| G | 190 / 6.95 | 4,581 / 611.36 | 4,601 / 674.83 | 14.31 | 16.00 | 12.22 |
-| H | 709 / 10.73 | 4,826 / 1,075.02 | 4,846 / 993.61 | 14.68 | 26.08 | 13.18 |
-| I | 170 / 7.05 | 13,006 / 2,590.80 | 13,026 / 2,669.17 | 16.01 | 23.94 | 14.41 |
-| J | 93,725 / 618.89 | 1,193 / 659.95 | 14,851 / 5,002.85 | 17.35 | 30.75 | 15.22 |
-| K | 84 / 15.57 | 7,648 / 313.75 | 7,668 / 360.92 | 22.20 | 22.81 | 17.16 |
+| A | 12 / 2.25 | 114,659 / 2,921.30 | 114,679 / 2,708.93 | 7.14 | 8.64 | 17.87 |
+| B | 20 / 4.20 | 101,625 / 1,962.23 | 101,645 / 1,911.74 | 9.89 | 9.65 | 15.40 |
+| C | 33 / 2.69 | 29,605 / 379.94 | 780 / 53.41 | 6.50 | 10.98 | 16.98 |
+| D | 137 / 4.00 | 10,457 / 1,624.68 | 29,662 / 5,001.59 | 8.08 | 15.54 | 19.01 |
+| E | 422 / 4.76 | 153,368 / 1,827.16 | 371,771 / 5,000.62 | 6.93 | 10.35 | 18.19 |
+| F | 144 / 5.46 | 50,659 / 2,578.01 | 50,679 / 2,535.66 | 11.74 | 17.06 | 23.22 |
+| G | 190 / 12.90 | 4,581 / 575.46 | 4,601 / 581.40 | 10.20 | 13.96 | 21.66 |
+| H | 709 / 11.00 | 4,826 / 953.87 | 4,846 / 903.51 | 11.71 | 14.26 | 20.86 |
+| I | 170 / 11.40 | 13,006 / 2,147.98 | 13,026 / 2,282.67 | 12.00 | 20.55 | 21.10 |
+| J | 93,725 / 577.86 | 1,193 / 578.17 | 16,781 / 5,002.35 | 16.12 | 27.75 | 18.10 |
+| K | 84 / 17.98 | 7,648 / 287.84 | 7,668 / 368.16 | 13.30 | 21.95 | 19.40 |
 
-On J, ArenaPlan finished 41.06 ms sooner than MiniMalloc fit and used
+On J, ArenaPlan finished 0.31 ms sooner than MiniMalloc fit and used
 58 KiB less. MiniMalloc minimize returned no layout on D, E or J.
 The three attempts still contribute to its time and backtrack counts.
 
@@ -267,7 +267,7 @@ extent. It counts a fit only if the layout passes the original 1 MiB
 limit. [All 55 returned layouts](../benchmarks/other_planners.json)
 exceeded it. Their measured extents ranged from 1,298,432 to 1,478,656
 bytes for TFLite Micro, 1,336,320 to 1,899,520 for ExecuTorch and
-1,293,312 to 1,478,656 for idealloc. This describes those configurations.
+1,291,264 to 1,478,656 for idealloc. This describes those configurations.
 Longer stochastic runs or different heuristics could change the results.
 
 ## Seven smaller traces
@@ -375,15 +375,16 @@ python -m benchmarks.compare measure build/measurements.json \
   --idealloc "$BRIDGE" --idealloc-sha256 "$BRIDGE_SHA256" --repetitions 3
 ```
 
-We ran the benchmarks on 2026-12-24 from a Windows drive mounted in WSL.
+We ran the benchmarks on 2026-12-25 from a Windows drive mounted in WSL.
 Each report records the source file hashes. The host used a Qualcomm
 Snapdragon X2 Elite Extreme X2E94100, 16 visible WSL Linux ARM64
 processors, CPython 3.15.3 except where noted
 above, and GCC 15.2.0 for MiniMalloc and TFLite Micro. The retained
 idealloc build used coreba `3b7eb67f234905ebccb90e252b220189770c9dcb`
 with the same [bridge source](../arenaplan/native/idealloc/bridge.rs)
-and an integration-specific dependency lock. Its executable digest is
-recorded. A fresh upstream lock build can have a different digest.
+and the upstream dependency lock, built as in the [validation
+workflow](../.github/workflows/validate.yml). Its executable digest is recorded.
+Other builds can have a different digest.
 
 To remeasure the challenging suite, use the same environments. The first
 command accepts a pinned checkout at `build/minimalloc-src` by default.

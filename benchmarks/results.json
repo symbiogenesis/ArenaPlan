@@ -12,27 +12,27 @@
     "arenaplan/__main__.py": "41be573b9638a8bf22ad7954a579e6f47827e0627994c10dc71bd0dc853ef208",
     "arenaplan/_bitcnf.py": "8ddc5ac0f2f935c48cca62201b69b23ef6947cfca99bf5cf99d23a8252ff1330",
     "arenaplan/_clique.py": "c26893a8a0ecd6d4b8c2da5055ccb267b45157da16368bd5907e073743da8333",
-    "arenaplan/_contour.py": "b35ad1f285b254ee79210199874c7fe6466f540c4684a86b495a4c1d74b01bc7",
+    "arenaplan/_contour.py": "68c9d665f9f284f4754f645906a1833a9a68ba8df09250f6b38fb92b0eaf1683",
     "arenaplan/_corpus.py": "cbe4fd1611b36aa0d7a099db4d97f5c132370f3026639bf062d5609b73ab0c68",
     "arenaplan/_finite.py": "b39394088ce1dabfbefc9b66d1fd3d5cb970bc42b4587e2b33453358b0fed487",
-    "arenaplan/_intervals.py": "8b9854fcb19c1409c6c670e9c65efd3014a6e958944c47477ddee0db26dbd78f",
-    "arenaplan/_large_intervals.py": "fb87f2dcc3940bff0c2a3116e86bf33994f7f1c103dfab6ae29be60993652573",
+    "arenaplan/_intervals.py": "2a3e0bb8554fac6e4edf794607a051182cd31c0b50fb540005a91455c224c141",
+    "arenaplan/_large_intervals.py": "d4f3f06f4c9bb29442c203c9d0d50922864de6d9471338422162f6dd7e0e1ffe",
     "arenaplan/_native_cli.py": "e447847a42aa385cbeec6ab33b422552472b24f4cfdf84552bdb86dcfcb82d3c",
     "arenaplan/_packing.py": "97d577f49fa83af29db6be59c602a41de21ab5f949636190e715e6a3c1a98190",
-    "arenaplan/_pool_bounds.py": "6430ac8e73133a73927417c066f868b6f3a4f06980cef8739c636048a5927856",
-    "arenaplan/_portfolio.py": "33f91d3b657d12b9f69e2e27ac05db562e1b06f535fb9f94aade392d814eca41",
-    "arenaplan/_reorder.py": "85746e3423de0ed974e76bd6c8968a392476f37a9bc93d321870ab4bd6295bcc",
-    "arenaplan/_search.py": "7e35a83608b0826aab0f9c226aacd83febe26d15a290122d7a3f22cef1f7772e",
-    "arenaplan/_stacks.py": "9d05bb2b6028e77593c0b016d89a31230429cd9cd5d8d263601d2c4174e50cca",
+    "arenaplan/_pool_bounds.py": "aa6ca8649e01e2e7db14fa254c97c3fed2cf37127a4be121ddee0018460eb1f2",
+    "arenaplan/_portfolio.py": "bf2e25ceefdd7279a16c7fa74ab6670a27fdfe832f25390c07aa045125b9ced4",
+    "arenaplan/_reorder.py": "efd9f535597d61af6fb7e8b8b7b3ce01ced89826907739bb11f442c305d36301",
+    "arenaplan/_search.py": "e301afed5877bf8416b184a5e5dd9ab638fcc14cef6ec33d1c1f11b826edaf71",
+    "arenaplan/_stacks.py": "6ef657a220ad164e3c7b015c75ff435072f03606eb62fc3671ce959e0629159e",
     "arenaplan/adapters.py": "9adbfbb8682b571e16c94905c4f9fce36e53f3efddb94a6c35d56b74ad6659e1",
-    "arenaplan/certificates.py": "7e4d3a744518b1936ec986d0407932ecd77fcea920644614a985e1218f302c9c",
-    "arenaplan/cli.py": "29b62ffd6ad286bb88d8dbf0f8fa1ebca6b25331782d0ccb5c5fd99e74cc7344",
+    "arenaplan/certificates.py": "bf6e97f8ccc7a969abe864d65863dc88897ae39148b3de5f2ce03b45d6a5ee42",
+    "arenaplan/cli.py": "5d4a0e5eed90e387a2dc15071b0ca5ac5c09f6263b30ff408d4fa8704dad9b75",
     "arenaplan/contracts.py": "7315532ee63ee7bab4d5995ebc4ac1b246d0e59cbf6075822228d01f92e74a41",
-    "arenaplan/core.py": "1d33610de1451625b6c5ed5a6d2d63b29c43ab47e6f73131a95b675ee588f39e",
+    "arenaplan/core.py": "e1a8c9aa87c06c7a7344131ee73305c60292ba99b00930162f0f1a2b0af5180b",
     "arenaplan/idealloc.py": "69eb16e06bd5644460ad4c00f6bbe7230ad073bdd66ca7b2850b8f841e945884",
     "arenaplan/resources.py": "0fca980f5c4ff4b1443d236eb108cfcb6ccf59b91dd18728c3cf933cbd434ba4",
-    "arenaplan/reuse.py": "1567e2f27d939f9240fcd71178bf4b10960142a7cb9345545c52bbccd4d7d6ad",
-    "arenaplan/structure.py": "b09753c39725e4f0f9c12a8687e46f200d5fd1be1641fba257e26f955370c6b8",
+    "arenaplan/reuse.py": "63c19197eaaca13d892d122d3b2af6f2ed257937fe82dd810b9b7fbe306e57af",
+    "arenaplan/structure.py": "a06295ce77762fbf1b91641ca61c7f9bb9405300371e8f6d5c53f2539d837640",
     "arenaplan/supermalloc.py": "e87f09aba799b8c6a48c14984879d06c04cd3849db95fe60861428d39e3b566b",
     "benchmarks/allocations.py": "0d86c5a374180bb8184c176ae691c006058bbe6d349387d15a197ce3a20924b3",
     "benchmarks/audio.py": "513fda8270b937a4cd491cbd5ccb4367c1e00ab59e3e8f882edb015177ee68f8",
@@ -60,7 +60,7 @@
   },
   "executables_sha256": {
     "TFLite Micro": "439ee0f930918c97bd02893651008888333add8b329e8a659a5ff49c1d16dcc5",
-    "idealloc": "f2002050684a2de6973188d6b13a10d082593e8189e44da9460dcfdd77a0b169"
+    "idealloc": "ee3f65f064f569ce760b6553f85ce6919e7c8e7ac4b9ee2d0a4a2267b9118417"
   },
   "budgets": {
     "search": 1000,
@@ -83,7 +83,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "solve_ns": 205800,
+            "solve_ns": 271300,
             "search_work": 1,
             "selected": "greedy",
             "status": "checked",
@@ -107,10 +107,10 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 226400,
-            "host_kib": 26800,
+            "planning_ns": 305900,
+            "host_kib": 28216,
             "child_kib": 0,
-            "worker_kib": 20576,
+            "worker_kib": 22352,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -160,7 +160,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1047900,
+            "solve_ns": 689600,
             "backtracks": 3,
             "status": "checked",
             "placement": [
@@ -183,10 +183,10 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 2232300,
-            "host_kib": 29332,
+            "planning_ns": 1566400,
+            "host_kib": 29188,
             "child_kib": 0,
-            "worker_kib": 29356,
+            "worker_kib": 29220,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -236,7 +236,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1410000,
+            "solve_ns": 1637300,
             "backtracks": 0,
             "status": "checked",
             "placement": [
@@ -259,10 +259,10 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 2928800,
-            "host_kib": 31032,
+            "planning_ns": 2950100,
+            "host_kib": 29348,
             "child_kib": 0,
-            "worker_kib": 31068,
+            "worker_kib": 29424,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -335,10 +335,10 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 1577800,
-            "host_kib": 487396,
-            "child_kib": 178600,
-            "worker_kib": 487520,
+            "planning_ns": 686800,
+            "host_kib": 487248,
+            "child_kib": 178428,
+            "worker_kib": 487420,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -409,10 +409,10 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 4512500,
-            "host_kib": 26800,
-            "child_kib": 22264,
-            "worker_kib": 22440,
+            "planning_ns": 4219700,
+            "host_kib": 28216,
+            "child_kib": 22136,
+            "worker_kib": 22332,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -483,10 +483,10 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 7258000,
-            "host_kib": 26928,
-            "child_kib": 24344,
-            "worker_kib": 24484,
+            "planning_ns": 12344401,
+            "host_kib": 28216,
+            "child_kib": 23552,
+            "worker_kib": 23668,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -555,10 +555,10 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 7388600,
-            "host_kib": 26928,
-            "child_kib": 23576,
-            "worker_kib": 25556,
+            "planning_ns": 11823700,
+            "host_kib": 28216,
+            "child_kib": 23932,
+            "worker_kib": 24036,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -627,10 +627,10 @@
             "heights": {
               "scratch": 7
             },
-            "planning_ns": 7420200,
-            "host_kib": 26928,
-            "child_kib": 24164,
-            "worker_kib": 24272,
+            "planning_ns": 10149200,
+            "host_kib": 28216,
+            "child_kib": 24336,
+            "worker_kib": 24488,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -689,7 +689,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "solve_ns": 406900,
+            "solve_ns": 352800,
             "search_work": 1,
             "selected": "greedy",
             "status": "checked",
@@ -723,10 +723,10 @@
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 455800,
-            "host_kib": 26928,
+            "planning_ns": 398700,
+            "host_kib": 28216,
             "child_kib": 0,
-            "worker_kib": 20388,
+            "worker_kib": 21600,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -777,7 +777,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1148200,
+            "solve_ns": 574200,
             "backtracks": 8,
             "status": "checked",
             "placement": [
@@ -810,10 +810,10 @@
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 2702900,
-            "host_kib": 30412,
+            "planning_ns": 1522900,
+            "host_kib": 30520,
             "child_kib": 0,
-            "worker_kib": 30448,
+            "worker_kib": 30640,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -864,7 +864,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1926900,
+            "solve_ns": 621300,
             "backtracks": 0,
             "status": "checked",
             "placement": [
@@ -897,10 +897,10 @@
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 5775100,
-            "host_kib": 30400,
+            "planning_ns": 1641000,
+            "host_kib": 29188,
             "child_kib": 0,
-            "worker_kib": 30436,
+            "worker_kib": 29300,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -984,10 +984,10 @@
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 723000,
-            "host_kib": 487468,
-            "child_kib": 178736,
-            "worker_kib": 487600,
+            "planning_ns": 691200,
+            "host_kib": 487344,
+            "child_kib": 178652,
+            "worker_kib": 487564,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -1069,10 +1069,10 @@
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 4900599,
-            "host_kib": 26928,
-            "child_kib": 21256,
-            "worker_kib": 21484,
+            "planning_ns": 4294401,
+            "host_kib": 28216,
+            "child_kib": 22272,
+            "worker_kib": 22516,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -1138,109 +1138,26 @@
               {
                 "id": "highpass",
                 "pool": "scratch",
-                "offset": 320
+                "offset": 0
               },
               {
                 "id": "filtered",
                 "pool": "scratch",
-                "offset": 0
+                "offset": 320
               },
               {
                 "id": "pcm8",
                 "pool": "scratch",
-                "offset": 320
+                "offset": 0
               }
             ],
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 6637200,
-            "host_kib": 26928,
-            "child_kib": 24004,
-            "worker_kib": 24156,
-            "optimality": {
-              "status": "checked optimal",
-              "claim_version": "arenaplan-claim-v2",
-              "instance_digest": "d0f73a6ba2529337d7830a891ff35439ac0717aac7e2375fbcb9c02a6a22d75f",
-              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
-              "checker_version": "portable-memory-checker-v2",
-              "objective": {
-                "metric": "sum-pool-extents-in-bytes",
-                "pool_limits": {
-                  "scratch": 1760
-                },
-                "mode": "global",
-                "scope": "legal layouts satisfying the stated componentwise pool limits",
-                "includes": "buffer extents, alignment holes, reserved regions",
-                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
-              },
-              "assumptions": [
-                "sizes and coexistence describe all execution paths and late access",
-                "direct aliases denote authorized views of the same backing storage",
-                "offsets do not change source behavior or device completion",
-                "Stages execute synchronously in order with no retained readers.",
-                "Unaligned byte access is supported by struct. Input and output are external."
-              ],
-              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
-              "pool_heights": {
-                "scratch": 960
-              },
-              "replay_work": 0,
-              "certificate": {
-                "method": "independent-demand-lower-bound",
-                "witnesses": [
-                  {
-                    "pool": "scratch",
-                    "tick": 1,
-                    "buffers": [
-                      "stereo",
-                      "mono"
-                    ],
-                    "reserved_bytes": 0,
-                    "lower_bound": 960
-                  }
-                ]
-              }
-            }
-          },
-          {
-            "python": "3.15.3",
-            "iterations": 1,
-            "status": "checked",
-            "placement": [
-              {
-                "id": "stereo",
-                "pool": "scratch",
-                "offset": 0
-              },
-              {
-                "id": "mono",
-                "pool": "scratch",
-                "offset": 640
-              },
-              {
-                "id": "highpass",
-                "pool": "scratch",
-                "offset": 320
-              },
-              {
-                "id": "filtered",
-                "pool": "scratch",
-                "offset": 0
-              },
-              {
-                "id": "pcm8",
-                "pool": "scratch",
-                "offset": 320
-              }
-            ],
-            "heights": {
-              "scratch": 960
-            },
-            "planning_ns": 11826799,
-            "host_kib": 26928,
-            "child_kib": 24344,
-            "worker_kib": 24488,
+            "planning_ns": 9211302,
+            "host_kib": 28216,
+            "child_kib": 23820,
+            "worker_kib": 23972,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -1320,10 +1237,93 @@
             "heights": {
               "scratch": 960
             },
-            "planning_ns": 7133899,
-            "host_kib": 26928,
-            "child_kib": 23068,
-            "worker_kib": 23300,
+            "planning_ns": 12620101,
+            "host_kib": 28216,
+            "child_kib": 23700,
+            "worker_kib": 23852,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "d0f73a6ba2529337d7830a891ff35439ac0717aac7e2375fbcb9c02a6a22d75f",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "scratch": 1760
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "Stages execute synchronously in order with no retained readers.",
+                "Unaligned byte access is supported by struct. Input and output are external."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "scratch": 960
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "scratch",
+                    "tick": 1,
+                    "buffers": [
+                      "stereo",
+                      "mono"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 960
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "iterations": 1,
+            "status": "checked",
+            "placement": [
+              {
+                "id": "stereo",
+                "pool": "scratch",
+                "offset": 0
+              },
+              {
+                "id": "mono",
+                "pool": "scratch",
+                "offset": 640
+              },
+              {
+                "id": "highpass",
+                "pool": "scratch",
+                "offset": 320
+              },
+              {
+                "id": "filtered",
+                "pool": "scratch",
+                "offset": 0
+              },
+              {
+                "id": "pcm8",
+                "pool": "scratch",
+                "offset": 320
+              }
+            ],
+            "heights": {
+              "scratch": 960
+            },
+            "planning_ns": 11029602,
+            "host_kib": 28216,
+            "child_kib": 23668,
+            "worker_kib": 23772,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -1383,7 +1383,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "solve_ns": 231800,
+            "solve_ns": 404900,
             "search_work": 1,
             "selected": "greedy",
             "status": "checked",
@@ -1417,10 +1417,10 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 259300,
-            "host_kib": 26928,
+            "planning_ns": 463100,
+            "host_kib": 28344,
             "child_kib": 0,
-            "worker_kib": 21392,
+            "worker_kib": 22036,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -1473,7 +1473,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 958100,
+            "solve_ns": 486200,
             "backtracks": 8,
             "status": "checked",
             "placement": [
@@ -1506,10 +1506,10 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 2247800,
-            "host_kib": 30564,
+            "planning_ns": 1304700,
+            "host_kib": 29372,
             "child_kib": 0,
-            "worker_kib": 30648,
+            "worker_kib": 29492,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -1562,7 +1562,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1133700,
+            "solve_ns": 1318300,
             "backtracks": 0,
             "status": "checked",
             "placement": [
@@ -1595,10 +1595,10 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 2424300,
-            "host_kib": 30088,
+            "planning_ns": 3409500,
+            "host_kib": 29204,
             "child_kib": 0,
-            "worker_kib": 30140,
+            "worker_kib": 29240,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -1684,10 +1684,10 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 907400,
-            "host_kib": 487332,
-            "child_kib": 178732,
-            "worker_kib": 487536,
+            "planning_ns": 711800,
+            "host_kib": 487372,
+            "child_kib": 178484,
+            "worker_kib": 487476,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -1771,10 +1771,10 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 8267600,
-            "host_kib": 26928,
-            "child_kib": 22808,
-            "worker_kib": 23040,
+            "planning_ns": 5009701,
+            "host_kib": 28344,
+            "child_kib": 22452,
+            "worker_kib": 22692,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -1858,10 +1858,10 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 11138900,
-            "host_kib": 26928,
-            "child_kib": 23552,
-            "worker_kib": 23776,
+            "planning_ns": 17690103,
+            "host_kib": 28344,
+            "child_kib": 23808,
+            "worker_kib": 23960,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -1943,10 +1943,10 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 8291700,
-            "host_kib": 26928,
-            "child_kib": 23984,
-            "worker_kib": 24136,
+            "planning_ns": 10066602,
+            "host_kib": 28344,
+            "child_kib": 24968,
+            "worker_kib": 25076,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2028,10 +2028,10 @@
             "heights": {
               "1": 384
             },
-            "planning_ns": 6899400,
-            "host_kib": 26928,
-            "child_kib": 23576,
-            "worker_kib": 25560,
+            "planning_ns": 12518702,
+            "host_kib": 28344,
+            "child_kib": 24432,
+            "worker_kib": 24552,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2093,7 +2093,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "solve_ns": 248200,
+            "solve_ns": 310500,
             "search_work": 1,
             "selected": "two-stack",
             "status": "checked",
@@ -2122,10 +2122,10 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 272400,
-            "host_kib": 26928,
+            "planning_ns": 351600,
+            "host_kib": 28344,
             "child_kib": 0,
-            "worker_kib": 21472,
+            "worker_kib": 21768,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2176,7 +2176,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1660300,
+            "solve_ns": 614300,
             "backtracks": 7,
             "status": "checked",
             "placement": [
@@ -2204,10 +2204,10 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 3952500,
-            "host_kib": 29200,
+            "planning_ns": 1736701,
+            "host_kib": 30120,
             "child_kib": 0,
-            "worker_kib": 29228,
+            "worker_kib": 30224,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2258,7 +2258,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1342800,
+            "solve_ns": 484600,
             "backtracks": 0,
             "status": "checked",
             "placement": [
@@ -2286,10 +2286,10 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 2674800,
-            "host_kib": 29184,
+            "planning_ns": 1398200,
+            "host_kib": 29196,
             "child_kib": 0,
-            "worker_kib": 29292,
+            "worker_kib": 29232,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2368,10 +2368,10 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 957000,
-            "host_kib": 487452,
-            "child_kib": 178744,
-            "worker_kib": 487652,
+            "planning_ns": 645200,
+            "host_kib": 487400,
+            "child_kib": 178608,
+            "worker_kib": 487596,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2448,10 +2448,10 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 4863800,
-            "host_kib": 26928,
-            "child_kib": 22828,
-            "worker_kib": 23008,
+            "planning_ns": 4842402,
+            "host_kib": 28344,
+            "child_kib": 22804,
+            "worker_kib": 23048,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2528,10 +2528,10 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 6812000,
-            "host_kib": 26928,
-            "child_kib": 24348,
-            "worker_kib": 24496,
+            "planning_ns": 11500704,
+            "host_kib": 28344,
+            "child_kib": 24172,
+            "worker_kib": 24288,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2606,10 +2606,10 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 7180100,
-            "host_kib": 26928,
-            "child_kib": 23820,
-            "worker_kib": 23960,
+            "planning_ns": 14594306,
+            "host_kib": 28344,
+            "child_kib": 24400,
+            "worker_kib": 24520,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2684,10 +2684,10 @@
             "heights": {
               "arena": 128
             },
-            "planning_ns": 7302100,
-            "host_kib": 26928,
-            "child_kib": 23508,
-            "worker_kib": 25496,
+            "planning_ns": 11144405,
+            "host_kib": 28344,
+            "child_kib": 23696,
+            "worker_kib": 23848,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2747,7 +2747,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "solve_ns": 229000,
+            "solve_ns": 282900,
             "search_work": 1,
             "selected": "greedy",
             "status": "checked",
@@ -2776,10 +2776,10 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 256700,
-            "host_kib": 26928,
+            "planning_ns": 322500,
+            "host_kib": 28344,
             "child_kib": 0,
-            "worker_kib": 21972,
+            "worker_kib": 21956,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2830,7 +2830,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1084400,
+            "solve_ns": 529900,
             "backtracks": 5,
             "status": "checked",
             "placement": [
@@ -2858,10 +2858,10 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 2366700,
-            "host_kib": 29104,
+            "planning_ns": 1488400,
+            "host_kib": 29460,
             "child_kib": 0,
-            "worker_kib": 29132,
+            "worker_kib": 29496,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -2912,7 +2912,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 983000,
+            "solve_ns": 2507101,
             "backtracks": 0,
             "status": "checked",
             "placement": [
@@ -2940,10 +2940,10 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 2175000,
-            "host_kib": 29112,
+            "planning_ns": 4094502,
+            "host_kib": 29044,
             "child_kib": 0,
-            "worker_kib": 29144,
+            "worker_kib": 31124,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3022,10 +3022,10 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 746600,
-            "host_kib": 487328,
-            "child_kib": 178676,
-            "worker_kib": 487452,
+            "planning_ns": 760601,
+            "host_kib": 487520,
+            "child_kib": 178628,
+            "worker_kib": 487620,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3102,10 +3102,10 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 6954700,
-            "host_kib": 26928,
-            "child_kib": 22280,
-            "worker_kib": 22508,
+            "planning_ns": 5009902,
+            "host_kib": 28344,
+            "child_kib": 21536,
+            "worker_kib": 21732,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3182,10 +3182,10 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 14025000,
-            "host_kib": 26928,
-            "child_kib": 24080,
-            "worker_kib": 24220,
+            "planning_ns": 11236705,
+            "host_kib": 28344,
+            "child_kib": 23208,
+            "worker_kib": 25164,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3260,10 +3260,10 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 9915300,
-            "host_kib": 26928,
-            "child_kib": 24436,
-            "worker_kib": 24560,
+            "planning_ns": 13018906,
+            "host_kib": 28344,
+            "child_kib": 23512,
+            "worker_kib": 25508,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3338,10 +3338,10 @@
             "heights": {
               "arena": 32
             },
-            "planning_ns": 10817701,
-            "host_kib": 26928,
-            "child_kib": 23576,
-            "worker_kib": 25560,
+            "planning_ns": 12247705,
+            "host_kib": 28344,
+            "child_kib": 23580,
+            "worker_kib": 25572,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3401,7 +3401,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "solve_ns": 245700,
+            "solve_ns": 354100,
             "search_work": 1,
             "selected": "greedy",
             "status": "checked",
@@ -3435,10 +3435,10 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 275900,
-            "host_kib": 26928,
+            "planning_ns": 403100,
+            "host_kib": 28344,
             "child_kib": 0,
-            "worker_kib": 21316,
+            "worker_kib": 20396,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3489,7 +3489,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 923400,
+            "solve_ns": 1574600,
             "backtracks": 12,
             "status": "checked",
             "placement": [
@@ -3522,10 +3522,10 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 2529200,
-            "host_kib": 29880,
+            "planning_ns": 3400801,
+            "host_kib": 29188,
             "child_kib": 0,
-            "worker_kib": 30024,
+            "worker_kib": 29304,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3576,7 +3576,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1336300,
+            "solve_ns": 723800,
             "backtracks": 0,
             "status": "checked",
             "placement": [
@@ -3609,10 +3609,10 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 3305400,
-            "host_kib": 29176,
+            "planning_ns": 1707401,
+            "host_kib": 29164,
             "child_kib": 0,
-            "worker_kib": 29288,
+            "worker_kib": 29276,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3696,10 +3696,10 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 696600,
-            "host_kib": 487060,
-            "child_kib": 178416,
-            "worker_kib": 487196,
+            "planning_ns": 678701,
+            "host_kib": 487132,
+            "child_kib": 178328,
+            "worker_kib": 487312,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3781,10 +3781,10 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 14920401,
-            "host_kib": 26928,
-            "child_kib": 22960,
-            "worker_kib": 23096,
+            "planning_ns": 5202302,
+            "host_kib": 28344,
+            "child_kib": 21252,
+            "worker_kib": 23540,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3866,10 +3866,10 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 6882900,
-            "host_kib": 26928,
-            "child_kib": 24436,
-            "worker_kib": 24560,
+            "planning_ns": 12913205,
+            "host_kib": 28344,
+            "child_kib": 23700,
+            "worker_kib": 23852,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -3949,10 +3949,10 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 6852700,
-            "host_kib": 26928,
-            "child_kib": 23436,
-            "worker_kib": 23660,
+            "planning_ns": 11175205,
+            "host_kib": 28344,
+            "child_kib": 23208,
+            "worker_kib": 25164,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -4032,10 +4032,10 @@
             "heights": {
               "arena": 5968
             },
-            "planning_ns": 6831100,
-            "host_kib": 26928,
-            "child_kib": 24116,
-            "worker_kib": 24340,
+            "planning_ns": 10917205,
+            "host_kib": 28344,
+            "child_kib": 24168,
+            "worker_kib": 24288,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -4095,7 +4095,7 @@
         "ArenaPlan": [
           {
             "python": "3.15.3",
-            "solve_ns": 704300,
+            "solve_ns": 1535601,
             "search_work": 1,
             "selected": "two-stack",
             "status": "checked",
@@ -4264,10 +4264,10 @@
             "heights": {
               "arena": 55296
             },
-            "planning_ns": 804700,
-            "host_kib": 26928,
+            "planning_ns": 1773101,
+            "host_kib": 28344,
             "child_kib": 0,
-            "worker_kib": 21372,
+            "worker_kib": 22256,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -4318,7 +4318,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1165800,
+            "solve_ns": 1690901,
             "backtracks": 15,
             "status": "checked",
             "placement": [
@@ -4486,10 +4486,10 @@
             "heights": {
               "arena": 55296
             },
-            "planning_ns": 2715900,
-            "host_kib": 29204,
+            "planning_ns": 3647602,
+            "host_kib": 29384,
             "child_kib": 0,
-            "worker_kib": 29280,
+            "worker_kib": 29496,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -4540,7 +4540,7 @@
           {
             "python": "3.15.3",
             "extension_sha256": "d725e70cbab5d0852e3e222844468f3b10df66270f65060426c61549725c4e35",
-            "solve_ns": 1240000,
+            "solve_ns": 919901,
             "backtracks": 0,
             "status": "checked",
             "placement": [
@@ -4708,10 +4708,10 @@
             "heights": {
               "arena": 55296
             },
-            "planning_ns": 3254400,
-            "host_kib": 30700,
+            "planning_ns": 2276301,
+            "host_kib": 29984,
             "child_kib": 0,
-            "worker_kib": 30728,
+            "worker_kib": 30092,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -4766,10 +4766,10 @@
             "greedy_placements": 32,
             "status": "rejected",
             "reason": "invalid placement: capacity: buffer-14",
-            "planning_ns": 1972100,
-            "host_kib": 487632,
-            "child_kib": 178640,
-            "worker_kib": 487828
+            "planning_ns": 1933101,
+            "host_kib": 487452,
+            "child_kib": 178612,
+            "worker_kib": 487780
           }
         ],
         "TFLite Micro": [
@@ -4942,10 +4942,10 @@
             "heights": {
               "arena": 55296
             },
-            "planning_ns": 11609400,
-            "host_kib": 26928,
-            "child_kib": 22584,
-            "worker_kib": 22736,
+            "planning_ns": 6813404,
+            "host_kib": 28472,
+            "child_kib": 21420,
+            "worker_kib": 23712,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
@@ -5001,12 +5001,12 @@
               {
                 "id": "buffer-0",
                 "pool": "arena",
-                "offset": 2304
+                "offset": 0
               },
               {
                 "id": "buffer-1",
                 "pool": "arena",
-                "offset": 16
+                "offset": 256
               },
               {
                 "id": "buffer-2",
@@ -5021,12 +5021,12 @@
               {
                 "id": "buffer-4",
                 "pool": "arena",
-                "offset": 4608
+                "offset": 0
               },
               {
                 "id": "buffer-5",
                 "pool": "arena",
-                "offset": 9216
+                "offset": 4608
               },
               {
                 "id": "buffer-6",
@@ -5041,458 +5041,22 @@
               {
                 "id": "buffer-8",
                 "pool": "arena",
-                "offset": 2304
+                "offset": 0
               },
               {
                 "id": "buffer-9",
                 "pool": "arena",
-                "offset": 0
+                "offset": 2304
               },
               {
                 "id": "buffer-10",
                 "pool": "arena",
-                "offset": 2304
+                "offset": 0
               },
               {
                 "id": "buffer-11",
                 "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-12",
-                "pool": "arena",
-                "offset": 36864
-              },
-              {
-                "id": "buffer-13",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-14",
-                "pool": "arena",
-                "offset": 36864
-              },
-              {
-                "id": "buffer-15",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-16",
-                "pool": "arena",
-                "offset": 18432
-              },
-              {
-                "id": "buffer-17",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-18",
-                "pool": "arena",
-                "offset": 18432
-              },
-              {
-                "id": "buffer-19",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-20",
-                "pool": "arena",
-                "offset": 9216
-              },
-              {
-                "id": "buffer-21",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-22",
-                "pool": "arena",
-                "offset": 9216
-              },
-              {
-                "id": "buffer-23",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-24",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-25",
-                "pool": "arena",
-                "offset": 9216
-              },
-              {
-                "id": "buffer-26",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-27",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-28",
-                "pool": "arena",
-                "offset": 9216
-              },
-              {
-                "id": "buffer-29",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-30",
-                "pool": "arena",
-                "offset": 16
-              },
-              {
-                "id": "buffer-31",
-                "pool": "arena",
-                "offset": 18432
-              }
-            ],
-            "heights": {
-              "arena": 55296
-            },
-            "planning_ns": 8186000,
-            "host_kib": 26928,
-            "child_kib": 24348,
-            "worker_kib": 24548,
-            "optimality": {
-              "status": "checked optimal",
-              "claim_version": "arenaplan-claim-v2",
-              "instance_digest": "0cb463efebb8c26e1a3a59999e0415ceb0e09458685a79a9bdc0f1f3692f83a2",
-              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
-              "checker_version": "portable-memory-checker-v2",
-              "objective": {
-                "metric": "sum-pool-extents-in-bytes",
-                "pool_limits": {
-                  "arena": 55296
-                },
-                "mode": "global",
-                "scope": "legal layouts satisfying the stated componentwise pool limits",
-                "includes": "buffer extents, alignment holes, reserved regions",
-                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
-              },
-              "assumptions": [
-                "sizes and coexistence describe all execution paths and late access",
-                "direct aliases denote authorized views of the same backing storage",
-                "offsets do not change source behavior or device completion",
-                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
-                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
-              ],
-              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
-              "pool_heights": {
-                "arena": 55296
-              },
-              "replay_work": 0,
-              "certificate": {
-                "method": "independent-demand-lower-bound",
-                "witnesses": [
-                  {
-                    "pool": "arena",
-                    "tick": 3,
-                    "buffers": [
-                      "buffer-12",
-                      "buffer-13"
-                    ],
-                    "reserved_bytes": 0,
-                    "lower_bound": 55296
-                  }
-                ]
-              }
-            }
-          },
-          {
-            "python": "3.15.3",
-            "iterations": 1,
-            "status": "checked",
-            "placement": [
-              {
-                "id": "buffer-0",
-                "pool": "arena",
                 "offset": 2304
-              },
-              {
-                "id": "buffer-1",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-2",
-                "pool": "arena",
-                "offset": 16
-              },
-              {
-                "id": "buffer-3",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-4",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-5",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-6",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-7",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-8",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-9",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-10",
-                "pool": "arena",
-                "offset": 2304
-              },
-              {
-                "id": "buffer-11",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-12",
-                "pool": "arena",
-                "offset": 36864
-              },
-              {
-                "id": "buffer-13",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-14",
-                "pool": "arena",
-                "offset": 36864
-              },
-              {
-                "id": "buffer-15",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-16",
-                "pool": "arena",
-                "offset": 18432
-              },
-              {
-                "id": "buffer-17",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-18",
-                "pool": "arena",
-                "offset": 18432
-              },
-              {
-                "id": "buffer-19",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-20",
-                "pool": "arena",
-                "offset": 9216
-              },
-              {
-                "id": "buffer-21",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-22",
-                "pool": "arena",
-                "offset": 9216
-              },
-              {
-                "id": "buffer-23",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-24",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-25",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-26",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-27",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-28",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-29",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-30",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-31",
-                "pool": "arena",
-                "offset": 18432
-              }
-            ],
-            "heights": {
-              "arena": 55296
-            },
-            "planning_ns": 7182000,
-            "host_kib": 26928,
-            "child_kib": 24076,
-            "worker_kib": 24272,
-            "optimality": {
-              "status": "checked optimal",
-              "claim_version": "arenaplan-claim-v2",
-              "instance_digest": "0cb463efebb8c26e1a3a59999e0415ceb0e09458685a79a9bdc0f1f3692f83a2",
-              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
-              "checker_version": "portable-memory-checker-v2",
-              "objective": {
-                "metric": "sum-pool-extents-in-bytes",
-                "pool_limits": {
-                  "arena": 55296
-                },
-                "mode": "global",
-                "scope": "legal layouts satisfying the stated componentwise pool limits",
-                "includes": "buffer extents, alignment holes, reserved regions",
-                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
-              },
-              "assumptions": [
-                "sizes and coexistence describe all execution paths and late access",
-                "direct aliases denote authorized views of the same backing storage",
-                "offsets do not change source behavior or device completion",
-                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
-                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
-              ],
-              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
-              "pool_heights": {
-                "arena": 55296
-              },
-              "replay_work": 0,
-              "certificate": {
-                "method": "independent-demand-lower-bound",
-                "witnesses": [
-                  {
-                    "pool": "arena",
-                    "tick": 3,
-                    "buffers": [
-                      "buffer-12",
-                      "buffer-13"
-                    ],
-                    "reserved_bytes": 0,
-                    "lower_bound": 55296
-                  }
-                ]
-              }
-            }
-          },
-          {
-            "python": "3.15.3",
-            "iterations": 1,
-            "status": "checked",
-            "placement": [
-              {
-                "id": "buffer-0",
-                "pool": "arena",
-                "offset": 2304
-              },
-              {
-                "id": "buffer-1",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-2",
-                "pool": "arena",
-                "offset": 16
-              },
-              {
-                "id": "buffer-3",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-4",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-5",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-6",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-7",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-8",
-                "pool": "arena",
-                "offset": 4608
-              },
-              {
-                "id": "buffer-9",
-                "pool": "arena",
-                "offset": 0
-              },
-              {
-                "id": "buffer-10",
-                "pool": "arena",
-                "offset": 2304
-              },
-              {
-                "id": "buffer-11",
-                "pool": "arena",
-                "offset": 0
               },
               {
                 "id": "buffer-12",
@@ -5567,27 +5131,27 @@
               {
                 "id": "buffer-26",
                 "pool": "arena",
-                "offset": 0
+                "offset": 9216
               },
               {
                 "id": "buffer-27",
                 "pool": "arena",
-                "offset": 4608
+                "offset": 0
               },
               {
                 "id": "buffer-28",
                 "pool": "arena",
-                "offset": 0
+                "offset": 9216
               },
               {
                 "id": "buffer-29",
                 "pool": "arena",
-                "offset": 9216
+                "offset": 4608
               },
               {
                 "id": "buffer-30",
                 "pool": "arena",
-                "offset": 0
+                "offset": 16
               },
               {
                 "id": "buffer-31",
@@ -5598,10 +5162,446 @@
             "heights": {
               "arena": 55296
             },
-            "planning_ns": 18650001,
-            "host_kib": 26928,
-            "child_kib": 24452,
+            "planning_ns": 13059508,
+            "host_kib": 28472,
+            "child_kib": 24460,
             "worker_kib": 24612,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "0cb463efebb8c26e1a3a59999e0415ceb0e09458685a79a9bdc0f1f3692f83a2",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 55296
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 55296
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 3,
+                    "buffers": [
+                      "buffer-12",
+                      "buffer-13"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 55296
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "iterations": 1,
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 256
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-4",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-5",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-6",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-7",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-8",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-9",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-10",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-11",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-12",
+                "pool": "arena",
+                "offset": 36864
+              },
+              {
+                "id": "buffer-13",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-14",
+                "pool": "arena",
+                "offset": 36864
+              },
+              {
+                "id": "buffer-15",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-16",
+                "pool": "arena",
+                "offset": 18432
+              },
+              {
+                "id": "buffer-17",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-18",
+                "pool": "arena",
+                "offset": 18432
+              },
+              {
+                "id": "buffer-19",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-20",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-21",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-22",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-23",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-24",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-25",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-26",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-27",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-28",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-29",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-30",
+                "pool": "arena",
+                "offset": 16
+              },
+              {
+                "id": "buffer-31",
+                "pool": "arena",
+                "offset": 18432
+              }
+            ],
+            "heights": {
+              "arena": 55296
+            },
+            "planning_ns": 13803909,
+            "host_kib": 28472,
+            "child_kib": 24464,
+            "worker_kib": 24616,
+            "optimality": {
+              "status": "checked optimal",
+              "claim_version": "arenaplan-claim-v2",
+              "instance_digest": "0cb463efebb8c26e1a3a59999e0415ceb0e09458685a79a9bdc0f1f3692f83a2",
+              "model": "fixed-byte-extents-half-open-unions-direct-aliases-v1",
+              "checker_version": "portable-memory-checker-v2",
+              "objective": {
+                "metric": "sum-pool-extents-in-bytes",
+                "pool_limits": {
+                  "arena": 55296
+                },
+                "mode": "global",
+                "scope": "legal layouts satisfying the stated componentwise pool limits",
+                "includes": "buffer extents, alignment holes, reserved regions",
+                "excludes": "host search memory, runtime metadata not supplied as buffers or reservations"
+              },
+              "assumptions": [
+                "sizes and coexistence describe all execution paths and late access",
+                "direct aliases denote authorized views of the same backing storage",
+                "offsets do not change source behavior or device completion",
+                "TFLM supplies aligned sizes and inclusive first/last use for a synchronous invocation.",
+                "Only the planned arena head is modeled. Persistent and temporary overhead are excluded."
+              ],
+              "proof_endpoint": "independent finite-model lower bound or complete Cartesian replay; no proof of Python implementation, source or target refinement",
+              "pool_heights": {
+                "arena": 55296
+              },
+              "replay_work": 0,
+              "certificate": {
+                "method": "independent-demand-lower-bound",
+                "witnesses": [
+                  {
+                    "pool": "arena",
+                    "tick": 3,
+                    "buffers": [
+                      "buffer-12",
+                      "buffer-13"
+                    ],
+                    "reserved_bytes": 0,
+                    "lower_bound": 55296
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "python": "3.15.3",
+            "iterations": 1,
+            "status": "checked",
+            "placement": [
+              {
+                "id": "buffer-0",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-1",
+                "pool": "arena",
+                "offset": 16
+              },
+              {
+                "id": "buffer-2",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-3",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-4",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-5",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-6",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-7",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-8",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-9",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-10",
+                "pool": "arena",
+                "offset": 2304
+              },
+              {
+                "id": "buffer-11",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-12",
+                "pool": "arena",
+                "offset": 36864
+              },
+              {
+                "id": "buffer-13",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-14",
+                "pool": "arena",
+                "offset": 36864
+              },
+              {
+                "id": "buffer-15",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-16",
+                "pool": "arena",
+                "offset": 18432
+              },
+              {
+                "id": "buffer-17",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-18",
+                "pool": "arena",
+                "offset": 18432
+              },
+              {
+                "id": "buffer-19",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-20",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-21",
+                "pool": "arena",
+                "offset": 9216
+              },
+              {
+                "id": "buffer-22",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-23",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-24",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-25",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-26",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-27",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-28",
+                "pool": "arena",
+                "offset": 0
+              },
+              {
+                "id": "buffer-29",
+                "pool": "arena",
+                "offset": 4608
+              },
+              {
+                "id": "buffer-30",
+                "pool": "arena",
+                "offset": 16
+              },
+              {
+                "id": "buffer-31",
+                "pool": "arena",
+                "offset": 18432
+              }
+            ],
+            "heights": {
+              "arena": 55296
+            },
+            "planning_ns": 12563708,
+            "host_kib": 28472,
+            "child_kib": 23184,
+            "worker_kib": 23352,
             "optimality": {
               "status": "checked optimal",
               "claim_version": "arenaplan-claim-v2",
