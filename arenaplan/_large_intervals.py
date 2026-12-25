@@ -150,6 +150,9 @@ def _clique(jobs: list[_Job], limit: int) -> _Attempt:
         groups.setdefault(align, []).append(i)
         if len(groups) > 16:
             return None, 0
+    for align, members in groups.items():
+        if align > 1:
+            members.sort(key=lambda i: jobs[i][2] % align == 0)
     offsets = [0] * len(jobs)
     end = 0
     for work in range(1, len(jobs) + 1):

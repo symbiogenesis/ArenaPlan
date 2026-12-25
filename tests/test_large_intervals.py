@@ -116,3 +116,10 @@ class LargeIntervals(unittest.TestCase):
         self.assertEqual(best, large.propose(instance, 15, 20, 2 * n))
         self.assertEqual(ap.pool_heights(instance, best[0])["p"], 15)
         self.assertLessEqual(best[1], 2 * n)
+
+    def test_clique_orders_aligned_sizes_before_unaligned(self):
+        jobs = [(0, 1, 3, 4), (0, 1, 4, 4), (0, 1, 4, 4)]
+        offsets, work = large._clique(jobs, 11)
+        self.assertEqual(work, 3)
+        self.assertIsNotNone(offsets)
+        self.assertEqual(max(o + j[2] for o, j in zip(offsets, jobs, strict=True)), 11)
