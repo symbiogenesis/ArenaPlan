@@ -8,7 +8,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Literal
 
-from . import _search
+from . import _large_intervals, _search
 from .core import (
     Instance,
     Placement,
@@ -65,6 +65,10 @@ word ap_place(unsigned char *bytes, word length, word count, word capacity) {
     struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
     return Place(bytes, &data, count, capacity);
 }
+word ap_sparse(unsigned char *bytes, word length, word count, word capacity) {
+    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
+    return PlaceSparse(bytes, &data, count, capacity);
+}
 """
 
 
@@ -100,8 +104,9 @@ class NativeHoldFastCandidate:
         self._lib.ap_advance.restype = ctypes.c_ulong
         self._lib.ap_fits.argtypes = [ctypes.c_ulong] * 4
         self._lib.ap_fits.restype = ctypes.c_int
-        self._lib.ap_place.argtypes = [ctypes.POINTER(ctypes.c_ubyte)] + [ctypes.c_ulong] * 3
-        self._lib.ap_place.restype = ctypes.c_ulong
+        for entry in (self._lib.ap_place, self._lib.ap_sparse):
+            entry.argtypes = [ctypes.POINTER(ctypes.c_ubyte)] + [ctypes.c_ulong] * 3
+            entry.restype = ctypes.c_ulong
 
     def _fits(self, *values: int) -> bool:
         result = self._lib.ap_fits(*values)
@@ -118,13 +123,29 @@ class NativeHoldFastCandidate:
         from struct import Struct
 
         pool, = instance.pools
-        record = Struct("<QQQQQH")
         count = len(instance.buffers)
-        data = bytearray(record.size * count)
+        large = count > _search.INTERVAL_LIMIT
+        if large:
+            record = Struct("<QQQQQ")
+            data = bytearray(60 * count + 8 * _large_intervals._MAX_EDGES)
+            place = self._lib.ap_sparse
+        else:
+            record = Struct("<QQQQQH")
+            data = bytearray(record.size * count)
+            place = self._lib.ap_place
+        fields = Struct("<QQQQ")
         for i, b in enumerate(instance.buffers):
-            record.pack_into(data, i * record.size, b.size, b.alignment, *b.intervals[0], 0, 0)
+            fields.pack_into(data, i * record.size, b.size, b.alignment, *b.intervals[0])
         backing = (ctypes.c_ubyte * len(data)).from_buffer(data)
-        status = self._lib.ap_place(backing, len(data), count, pool.capacity)
+        status = place(backing, len(data), count, pool.capacity)
+        if large and status == 16385:
+            # The native overlap count already selected the dense path.
+            jobs = [(*b.intervals[0], b.size, b.alignment) for b in instance.buffers]
+            offsets, _ = _large_intervals._sweep(jobs, pool.capacity, False, self._fits)
+            if offsets is None:
+                raise NoFit("HoldFast first fit exhausted capacity")
+            return [{"id": b.id, "pool": pool.id, "offset": pos}
+                    for b, pos in zip(instance.buffers, offsets, strict=True)]
         if status < count:
             raise NoFit(f"HoldFast first fit exhausted capacity at {instance.buffers[status].id}")
         if status != count:
@@ -201,7 +222,7 @@ def _place(instance: Instance, advance: Callable[..., int],
             raise PlannerError("HoldFast accepted an out-of-bounds placement")
         return fits
 
-    if packed is not None and len(instance.buffers) <= _search.INTERVAL_LIMIT:
+    if packed is not None and len(instance.buffers) <= _large_intervals._MAX_BUFFERS:
         rows = packed(instance)
     else:
         rows = _search._intervals(instance, instance.pools[0].capacity, checked_advance, checked_fit)

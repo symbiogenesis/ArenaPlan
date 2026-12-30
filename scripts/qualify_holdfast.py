@@ -172,7 +172,7 @@ def search_checks(compiler) -> int:
 def mixed_orders(native: NativeHoldFastCandidate) -> int:
     """Stress both bytes of the reused links, stable ties and the first failed insertion."""
     checked = 0
-    for count in (7, 15, 31, 255, 256, 257, 511, 512):
+    for count in (7, 15, 31, 255, 256, 257, 511, 512, 513, 769, 1024, 1025):
         for stride in (1, 3, 17):
             buffers = tuple(
                 Buffer(str(i), 1 + i * stride % 11, 1 + i % 5,
@@ -188,6 +188,30 @@ def mixed_orders(native: NativeHoldFastCandidate) -> int:
                 tight = Instance("mixed capacity", (Pool("p", limit),), buffers)
                 require_result(tight, native, expected if limit == peak else None)
                 checked += 1
+    return checked
+
+
+def graph_limits(native: NativeHoldFastCandidate) -> int:
+    """Straddle the edge budget with equal starts, touching endpoints and size ties."""
+    checked = 0
+    # 632 simultaneous rows contribute 199396 pairs. The last row overlaps
+    # only the subset with an end strictly greater than one.
+    for longer in (603, 604, 605):
+        buffers = tuple(Buffer(str(i), i % 7 + 1, i % 3 + 1, ((0, 2 if i < longer else 1),), ("p",))
+                        for i in range(632)) + (Buffer("last", 4, 5, ((1, 2),), ("p",)),)
+        for cap in (8192, 128):
+            instance = Instance("graph limit", (Pool("p", cap),), buffers)
+            expected = _search.greedy(instance, {"p": cap})
+            if (expected is not None) != (cap == 8192):
+                raise ValueError("unexpected graph-limit reference outcome")
+            require_result(instance, native, expected)
+            checked += 1
+    # At the workspace bound, every row can reuse the same range.
+    for n in (16384, 16385):
+        buffers = tuple(Buffer(str(i), MAX_INTEGER, 13, ((i, i + 1),), ("p",)) for i in range(n))
+        instance = Instance("workspace limit", (Pool("p", MAX_INTEGER),), buffers)
+        require_result(instance, native, [{"id": b.id, "pool": "p", "offset": 0} for b in buffers])
+        checked += 1
     return checked
 
 
@@ -214,6 +238,7 @@ def qualify(root, compiler, evaluated, native, prove):
         if _search.greedy(many, {"p": count}) != expected:
             raise ValueError(f"offline placement changed for {count} simultaneous buffers")
     mixed = mixed_orders(native)
+    limits = graph_limits(native)
     equations = word_checks(evaluated, native)
     translated = word_translation(root, native.source)
     gallina = compiler.translate(evaluated.source).gallina
@@ -237,6 +262,7 @@ def qualify(root, compiler, evaluated, native, prove):
         "incumbent_retained": True,
         "simultaneous_buffers_checked": counts,
         "mixed_orders_checked": mixed,
+        "graph_limits_checked": limits,
         "search_decisions_checked": policies,
         "host_sha256": host_digest,
         "source_sha256": sha256(evaluated.source).hexdigest(),

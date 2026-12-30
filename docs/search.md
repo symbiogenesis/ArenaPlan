@@ -215,7 +215,21 @@ The scan stops at the first gap that can hold the buffer.
 A successful call returns the buffer count. A smaller return value identifies
 the first buffer that failed to fit by its original index. The value 513
 signals an invalid frame or input. The adapter discards partial results.
-Larger instances use native decisions in sparse placement or the dense sweep.
+
+From 513 through 16,384 buffers, the sparse entry uses a 40-byte record
+without the link. Separate 32-bit index arrays take 20 bytes per buffer.
+The edge workspace reserves eight bytes per pair up to 200,000 pairs.
+A bottom-up merge sort orders row indices by start. Each row visits later
+starts strictly before its end. Each pair contributes one directed edge
+to the buffer that will be placed second. The next pass replaces the
+destination with a link to the previous edge for that buffer.
+
+The planner then sorts rows by decreasing size and original index. For each
+row it sorts only the already placed blockers by address and scans their
+gaps. A candidate is checked before it can block a later row. The return
+value is the count or a failing index as above, 16385 for the dense sweep
+or 16386 for invalid input. Larger instances use native decisions from the
+host's large-interval planner.
 The host checks the final placement in every case.
 
 Numeric input fields are at most 2⁶³ − 1. Rounding up can take an offset
@@ -247,7 +261,8 @@ covers every ordered triple with sizes and alignments in {1, 2}, one
 lifetime per buffer from `[0, 1)`, `[0, 2)` or `[1, 2)`, and capacities from
 one through six bytes. It checks both the exact offsets and failure to
 find a gap. Separate cases exercise the packed, sparse and dense paths,
-mixed orders on both sides of the 8-bit link boundary, exact capacity
+mixed orders across the 8-bit link and sparse cutoffs, the last sparse
+edge and the first dense edge, the workspace limit, exact capacity
 and one-byte shortfalls, regeneration, wide integer scores and preservation of a feasible baseline
 after first fit fails. The host still owns search orchestration, general
 constraint solving, certification, the public API and file handling.

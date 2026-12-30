@@ -143,6 +143,8 @@ class TestHoldFast(unittest.TestCase):
         selected = plan(PIPELINE, BASELINE, candidates=[native])
         self.assertEqual(selected["evidence"]["pool_heights"], {"scratch": 7})
 
+        self.check_sparse(native)
+
         # A bad lowering receipt must fail before invoking the C compiler.
         def mismatched_receipt(root, source, *, output_c):
             output_c.write_bytes(b"")
@@ -177,6 +179,51 @@ class TestHoldFast(unittest.TestCase):
         self.assertEqual([row["offset"] for row in rows], list(range(64)))
         with self.assertRaises(PlannerError):
             native(replace(many, pools=(replace(many.pools[0], capacity=1 << 64),)))
+
+    def check_sparse(self, native):
+        import ctypes
+        from struct import Struct
+
+        # Keep the entire workspace dirty to catch accidental reads of stale links.
+        count = 513
+        length = count * 60 + 8 * 200000
+        guard = b"untouched"
+        frame = bytearray(b"\xff" * length + guard)
+        backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
+        place = native._lib.ap_sparse
+        record = Struct("<QQQQQ")
+        for i in range(count):
+            record.pack_into(frame, i * record.size, 1, 1, 0, 1, 99)
+        for n, size, limit in ((0, length, count), (16385, length, count), (count, length - 1, count),
+                               (count, length + 1, count), (count, length, 1 << 63)):
+            before = frame.copy()
+            self.assertEqual(place(backing, size, n, limit), 16386)
+            self.assertEqual(frame, before)
+        for fields in ((0, 1, 0, 1), (1, 0, 0, 1), (1, 1, 1, 1), (1, 1, 0, 1 << 63)):
+            record.pack_into(frame, 0, *fields, 99)
+            self.assertEqual(place(backing, length, count, count), 16386)
+        record.pack_into(frame, 0, 1, 1, 0, 1, 99)
+        self.assertEqual(place(backing, length, count, count - 1), count - 1)
+        self.assertEqual(place(backing, length, count, count), count)
+        for i in range(count):
+            self.assertEqual(record.unpack_from(frame, i * record.size), (1, 1, 0, 1, i))
+        self.assertEqual(frame[length:], guard)
+
+        a = PIPELINE.buffers[0]
+        many = replace(PIPELINE, buffers=tuple(replace(a, id=str(i), size=1) for i in range(count)),
+                       pools=(replace(PIPELINE.pools[0], capacity=count),))
+        with (patch.object(native._lib, "ap_sparse", wraps=place) as sparse,
+              patch("arenaplan._large_intervals._neighbors", side_effect=AssertionError),
+              patch("arenaplan._large_intervals._sweep", side_effect=AssertionError),
+              patch.object(native._lib, "ap_advance", side_effect=AssertionError)):
+            self.assertEqual([row["offset"] for row in native(many)], list(range(count)))
+            self.assertEqual(sparse.call_count, 1)
+        with patch.object(native._lib, "ap_sparse", return_value=16386):
+            with self.assertRaisesRegex(PlannerError, "invalid layout"):
+                native(many)
+        with patch.object(native._lib, "ap_sparse", return_value=count):
+            with self.assertRaisesRegex(PlannerError, "placement refused"):
+                native(many)
 
     def test_cli_rejects_unused_options_and_preserves_baseline(self):
         def invoke(*args):

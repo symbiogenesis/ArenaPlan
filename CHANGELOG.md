@@ -11,7 +11,9 @@
   aligned gap for each buffer with all preceding placements fixed.
   [Native first fit](docs/search.md#native-first-fit) compiles the
   bounded HoldFast functions on LP64 Linux and WSL. For up to 512 buffers,
-  one native call now orders, indexes and places the whole input. Both `plan` and
+  one native call orders, indexes and places the whole input. A native
+  sparse graph extends this to 16,384 buffers with up to 200,000 overlapping
+  pairs. Both `plan` and
   `solve` accept `--holdfast-root PATH` and optionally `--holdfast-native`.
 
 * ArenaPlan now requires **Python 3.15 or newer**. Common commands defer
