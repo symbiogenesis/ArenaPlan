@@ -1,6 +1,6 @@
 # Compare layouts offline
 
-From a checkout or unpacked source archive, run the viewer with Python 3.12
+From a checkout or unpacked source archive, run the viewer with Python 3.15
 or newer. Open the resulting HTML file in a modern browser with JavaScript
 enabled. The file contains the diagrams and their data, including buffer
 names and assumptions. It needs no network connection or server.

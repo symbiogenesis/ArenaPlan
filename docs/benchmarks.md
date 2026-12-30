@@ -7,7 +7,7 @@ developing the algorithms. A minimum is a property of a particular
 instance. The comparison cannot establish an overall planner ranking,
 target performance or savings on a composed FreeHold workload.
 
-From a checkout with Python 3.12 or newer, replay all three sets of
+From a checkout with Python 3.15 or newer, replay all three sets of
 measurements offline. The first command also reruns all 18 ArenaPlan
 solves, checks the resulting extents and step counts, and replays the optimality claims.
 Omit `--rerun` to verify only the saved results. Add `--summary` to the

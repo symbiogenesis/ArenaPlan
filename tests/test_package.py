@@ -18,6 +18,14 @@ EXAMPLES = ROOT / "examples"
 
 
 class TestPackage(unittest.TestCase):
+    def test_checkout_rejects_older_python_before_loading_planner(self) -> None:
+        result = subprocess.run(
+            [sys.executable, "-S", "-c", "import sys; sys.version_info = (3, 14, 0); import arenaplan"],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ImportError: ArenaPlan requires Python 3.15 or newer, found 3.14", result.stderr)
+
     def test_documented_pipeline(self) -> None:
         raw = json.loads((EXAMPLES / "instance.json").read_bytes())
         baseline = json.loads((EXAMPLES / "baseline.json").read_bytes())

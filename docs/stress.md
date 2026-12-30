@@ -7,7 +7,7 @@ contradicts the construction and stops the benchmark.
 
 ## Run and replay
 
-Use the repository root with Python 3.12 or newer. The driver needs no
+Use the repository root with Python 3.15 or newer. The driver needs no
 network access, native solvers or additional packages.
 
 ```sh

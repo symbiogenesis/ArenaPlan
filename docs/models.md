@@ -22,7 +22,7 @@ for every input or target.
 
 ## Reproduce the traces
 
-Use a Linux host with Python 3.12+, GNU Make, G++, Git, curl and tar.
+Use a Linux host with Python 3.15+, GNU Make, G++, Git, curl and tar.
 The recorded build used Ubuntu 26.04 under WSL, AArch64 and G++ 15.2.0.
 Run from the ArenaPlan checkout. Upstream Make downloads the third-party
 sources declared by this revision. The model files stay in the temporary

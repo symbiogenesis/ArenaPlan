@@ -2,7 +2,7 @@
 
 ## Start with an offline checkout
 
-Use Python 3.12 or newer. The library, command line and unit tests run
+Use Python 3.15 or newer. The library, command line and unit tests run
 from the repository root using the standard library alone.
 
 ```sh

@@ -30,8 +30,9 @@ during planning.
 
 ## Quick start
 
-Run the [example pipeline](examples/instance.json) from the repository
-root with Python 3.12 or later. No extra packages are required.
+ArenaPlan requires **Python 3.15 or newer**. Run the
+[example pipeline](examples/instance.json) from the repository root.
+No extra packages are required.
 
 ```sh
 python -m arenaplan solve --instance examples/instance.json --certify
