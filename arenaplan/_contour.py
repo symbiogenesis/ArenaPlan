@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from math import gcd
 from operator import sub
+lazy from random import Random
 
 from .core import Instance, Placement
 
@@ -363,8 +364,6 @@ def _ranks(neighbors: bytes, size: int, order: list[int], below: list[int],
 def _rebuild(blocks: list[_Block], neighbors: list[bytes], target: int, budget: int,
              sweep: Callable[[Iterable[int]], list[int]]) -> tuple[list[int] | None, int]:
     """Move groups of critical blocks when no single move suffices."""
-    from random import Random
-
     # A local stream makes the walk repeatable and independent of callers.
     draw = Random(0).random  # noqa: S311 - deterministic search tie breaks
     work = 0

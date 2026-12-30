@@ -13,12 +13,12 @@ import importlib
 import json
 import os
 import re
-import subprocess
-import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Protocol, cast
-from urllib.request import urlopen
+lazy import subprocess
+lazy import tempfile
+lazy from urllib.request import urlopen
 
 from arenaplan.core import Instance, Placement, parse_instance, plan, pool_heights
 

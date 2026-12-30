@@ -5,14 +5,15 @@
 import argparse
 import hashlib
 import json
-import subprocess
 from functools import partial
 from pathlib import Path
 from typing import Any
+lazy import subprocess
 
-from arenaplan import _native_cli, adapters, contracts, resources, structure
+from arenaplan import _native_cli, structure
 from arenaplan import core as planner
-from arenaplan._corpus import service_demo
+lazy from arenaplan import adapters, contracts, resources
+lazy from arenaplan._corpus import service_demo
 
 
 def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:

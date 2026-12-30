@@ -21,6 +21,7 @@ from .core import (
     _extents,
     _needs_packing,
 )
+lazy from . import _clique, _large_intervals, _packing, _pool_bounds
 
 type _Location = tuple[str, int]
 type _Edges = set[tuple[str, str]]
@@ -210,8 +211,6 @@ def greedy(instance: Instance, limits: dict[str, int]) -> Placement | None:
     """Propose one complete layout without scanning offsets. Caller checks it."""
     if _simple_intervals(instance):
         if len(instance.buffers) > 512:
-            from . import _large_intervals
-
             return _large_intervals.greedy(instance, limits[instance.pools[0].id])
         return _interval_greedy(instance, limits[instance.pools[0].id])
     pools = {p.id: p for p in instance.pools}
@@ -264,13 +263,11 @@ def _load(roots: list[Buffer] | tuple[Buffer, ...], edges: _Edges, pool: Pool | 
     clique: list[Buffer] = []
     lower = peak
     if peak < sum(b.size for b in roots) and (edges or any(len(b.intervals) != 1 for b in roots)):
-        from ._clique import improve
-
         for root in sorted(roots, key=lambda b: -b.size):
             if all(_conflict(root, other, edges) for other in clique):
                 clique.append(root)
         lower = max(peak, sum(b.size for b in clique))
-        ids = set(improve(roots, edges, lower))
+        ids = set(_clique.improve(roots, edges, lower))
         stronger = [b for b in roots if b.id in ids]
         if stronger and all(_conflict(a, b, edges) for a, b in combinations(stronger, 2)):
             lower = max(lower, sum(b.size for b in stronger))
@@ -280,9 +277,7 @@ def _load(roots: list[Buffer] | tuple[Buffer, ...], edges: _Edges, pool: Pool | 
         if not _needs_packing(roots, pool):
             return lower
 
-        from ._packing import discover
-
-        witness = discover(roots, pool, lower, clique=clique)
+        witness = _packing.discover(roots, pool, lower, clique=clique)
         if witness is not None:
             lower = witness[0]
     return lower
@@ -398,11 +393,10 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
 
     assignment: dict[str, str] = {}
     if stop_at_bound and len(pools) > 1:
-        from ._pool_bounds import DEFAULT_BUDGET, lower_bound
-
-        bound = lower_bound(instance, limits=limits, minimum=minimum, assignment=assignment,
-                            target=best[0] if best else sum(limits.values()) + 1,
-                            work_budget=min(DEFAULT_BUDGET, budget * 1024))
+        bound = _pool_bounds.lower_bound(
+            instance, limits=limits, minimum=minimum, assignment=assignment,
+            target=best[0] if best else sum(limits.values()) + 1,
+            work_budget=min(_pool_bounds.DEFAULT_BUDGET, budget * 1024))
         if bound is not None:
             minimum = bound["lower_bound"]
             if minimum > sum(limits.values()):
@@ -444,8 +438,6 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
             if result.at_bound or result.work >= budget:
                 return result
         if families is None and len(instance.buffers) > 256:
-            from . import _large_intervals
-
             ceiling = min(limits[instance.pools[0].id], best[0] - 1) if best else limits[instance.pools[0].id]
             candidate, used = _large_intervals.propose(instance, minimum, ceiling, budget - result.work)
             if used:

@@ -26,6 +26,25 @@ class TestPackage(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("ImportError: ArenaPlan requires Python 3.15 or newer, found 3.14", result.stderr)
 
+    def test_simple_solve_skips_optional_modules(self) -> None:
+        # Start fresh so imports performed by other tests cannot hide eager loads.
+        script = """
+import sys
+from arenaplan.cli import main
+
+status = main(["solve", "--instance", "examples/instance.json", "--certify"])
+print(*sorted(name for name in sys.modules if name.startswith("arenaplan.")))
+raise SystemExit(status)
+"""
+        result = subprocess.run([sys.executable, "-S", "-c", script], cwd=ROOT,
+                                check=True, capture_output=True, text=True)
+        self.assertIn("checked optimal", result.stdout)
+        loaded = set(result.stdout.splitlines()[-1].split())
+        self.assertIn("arenaplan._search", loaded)
+        self.assertFalse(loaded & {"arenaplan.adapters", "arenaplan.idealloc", "arenaplan.contracts",
+                                   "arenaplan.resources", "arenaplan._corpus", "arenaplan._packing",
+                                   "arenaplan._pool_bounds", "arenaplan._large_intervals"})
+
     def test_documented_pipeline(self) -> None:
         raw = json.loads((EXAMPLES / "instance.json").read_bytes())
         baseline = json.loads((EXAMPLES / "baseline.json").read_bytes())

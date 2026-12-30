@@ -9,10 +9,10 @@ the portable planner's separate replay. No exponential fallback is used.
 
 from typing import Any
 
-from arenaplan import _corpus as candidates
 from arenaplan import _intervals as memory
 from arenaplan import _stacks as structure
 from arenaplan import core as planner
+lazy from arenaplan import _corpus as candidates
 
 
 def object_limit(max_objects: int) -> int:

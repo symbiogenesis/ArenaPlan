@@ -3,8 +3,19 @@
 
 from collections.abc import Iterator
 
-from ._search import _blocked, _Edges, _Family, _fill, _Location, _obstacles, _Obstacles, _placement, _priority
+from ._search import (
+    _blocked,
+    _Edges,
+    _Family,
+    _fill,
+    _Location,
+    _Obstacles,
+    _obstacles,
+    _placement,
+    _priority,
+)
 from .core import Instance, Placement, Pool
+lazy from ._reorder import improve
 
 type _Layout = dict[str, _Location]
 type _Score = tuple[int, tuple[_Location, ...]]
@@ -261,7 +272,5 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
         yield "blocker-repair", _placement(instance, improved) if improved else None, trials
     remaining = spare + budget - trials
     if can_reorder and remaining > 0 and winner[0] > target:
-        from ._reorder import improve
-
         refined, used = improve(families, edges, limits, improved or seeds[winner], target, remaining, tie_limits)
         yield "rank-repair", _placement(instance, refined) if refined else None, used

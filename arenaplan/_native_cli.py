@@ -6,7 +6,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from . import certificates, core, idealloc
+from . import certificates, core
+lazy from . import idealloc
 
 LRAT = {"certify-lrat", "replay-lrat"}
 PLANNERS = {"plan", "solve"}

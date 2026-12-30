@@ -14,13 +14,13 @@ must yield a valid placement under the original constraints.
 import hashlib
 import itertools
 import json
-import shutil
-import subprocess
-import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, ClassVar, Protocol, Self
+lazy import shutil
+lazy import subprocess
+lazy import tempfile
 
 from arenaplan import core as planner
 
