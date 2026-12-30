@@ -5,12 +5,13 @@ Only search uses this domain reduction. Independent replay enumerates the
 original buffers (including views) and checks the original constraints.
 """
 
-from collections.abc import Iterable, Iterator
+from bisect import insort
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from itertools import combinations
 from math import gcd
 
-from . import _contour
+from . import _contour, _decisions
 from .core import (
     MAX_INTEGER,
     Buffer,
@@ -22,6 +23,8 @@ from .core import (
     _needs_packing,
 )
 lazy from . import _clique, _large_intervals, _packing, _pool_bounds
+
+INTERVAL_LIMIT = 512
 
 type _Location = tuple[str, int]
 type _Edges = set[tuple[str, str]]
@@ -67,7 +70,7 @@ def _gaps(domain: range, blocked: list[tuple[int, int]]) -> Iterator[int]:
         if cursor < left:
             yield from range(cursor, min(left, domain.stop), domain.step)
         if cursor < right:
-            cursor = right + (domain.start - right) % domain.step
+            cursor = _decisions.Grid(domain.start, right, domain.step)
     yield from range(cursor, domain.stop, domain.step)
 
 
@@ -124,9 +127,9 @@ def _conflict(left: Buffer, right: Buffer, edges: _Edges) -> bool:
     while i < len(left.intervals) and j < len(right.intervals):
         a, b = left.intervals[i]
         c, d = right.intervals[j]
-        if b <= c:
+        if _decisions.Released(b, c):
             i += 1
-        elif d <= a:
+        elif _decisions.Released(d, a):
             j += 1
         else:
             return True
@@ -180,39 +183,38 @@ def _simple_intervals(instance: Instance) -> bool:
                     for b in instance.buffers))
 
 
-def _interval_greedy(instance: Instance, limit: int) -> Placement | None:
-    """First fit without family domains or a conflict graph for single intervals."""
+def _interval_greedy(instance: Instance, limit: int, advance: Callable[..., int] = _decisions.Advance,
+                     fits: Callable[..., bool] = _decisions.Fits) -> Placement | None:
+    """Keep spans sorted once. A large enough gap ends the scan even across disjoint lifetimes."""
     pool = instance.pools[0].id
     placed: list[tuple[int, int, int, int]] = []
     offsets = {}
-    # All families have the same pool and pin priority. A stable sort keeps
-    # ties in input order, just as in the general first-fit pass.
     for b in sorted(instance.buffers, key=lambda b: b.size, reverse=True):
         start, end = b.intervals[0]
-        blocked = [(left, right) for t, u, left, right in placed if t < end and start < u]
-        blocked.sort()
         base = 0
         size, step = b.size, b.alignment
-        for left, right in blocked:
-            if base + size <= left:
+        for left, right, t, u in placed:
+            if _decisions.Gap(base, size, left):
                 break
-            # Two blockers can overlap in space when they are disjoint in
-            # time. Never move back into a range already skipped.
-            if base < right:
-                base = right + (-right) % step
-        if base + size > limit:
+            base = advance(base, size, step, start, end, left, right, t, u)
+        if not fits(base, size, step, limit):
             return None
-        placed.append((start, end, base, base + size))
+        insort(placed, (base, base + size, start, end))
         offsets[b.id] = base
     return [{"id": b.id, "pool": pool, "offset": offsets[b.id]} for b in instance.buffers]
+
+
+def _intervals(instance: Instance, limit: int, advance: Callable[..., int] = _decisions.Advance,
+               fits: Callable[..., bool] = _decisions.Fits) -> Placement | None:
+    if len(instance.buffers) > INTERVAL_LIMIT:
+        return _large_intervals.greedy(instance, limit, advance, fits)
+    return _interval_greedy(instance, limit, advance, fits)
 
 
 def greedy(instance: Instance, limits: dict[str, int]) -> Placement | None:
     """Propose one complete layout without scanning offsets. Caller checks it."""
     if _simple_intervals(instance):
-        if len(instance.buffers) > 512:
-            return _large_intervals.greedy(instance, limits[instance.pools[0].id])
-        return _interval_greedy(instance, limits[instance.pools[0].id])
+        return _intervals(instance, limits[instance.pools[0].id])
     pools = {p.id: p for p in instance.pools}
     if any(p.reserved and p.reserved[-1][1] > limits[p.id] for p in instance.pools):
         return None
@@ -239,7 +241,7 @@ def _fill(order: Iterable[str], placed: dict[str, _Location], families: dict[str
         for pool in family.domains:
             offset = next(_offsets(family, pools[pool], placed, families, edges, obstacles), None)
             if offset is not None:
-                growth = max(0, offset + size - heights[pool]) if size else 0
+                growth = _decisions.Growth(offset, size, heights[pool])
                 choices.append((preferred is not None and preferred.get(name, pool) != pool, growth, pool, offset))
         if not choices:
             break
@@ -444,7 +446,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
                 consider("large-intervals", candidate, used)
             # The general graph and repeated full repacks below are quadratic.
             # A bounded interval pass never claims exhaustion of the model.
-            if (result.at_bound or result.work >= budget or len(instance.buffers) > 512
+            if (result.at_bound or result.work >= budget or len(instance.buffers) > INTERVAL_LIMIT
                     or (used and not contour_work and best is not None)):
                 return result
 
@@ -490,7 +492,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
         size = family.root.size
         for pool in family.domains:
             for offset in _offsets(family, pools[pool], placed, families, edges, obstacles):
-                growth = max(0, offset + size - heights[pool]) if size else 0
+                growth = _decisions.Growth(offset, size, heights[pool])
                 lower = max(minimum, total + growth)
                 # Within this pool later offsets cannot improve either bound.
                 if best is not None:

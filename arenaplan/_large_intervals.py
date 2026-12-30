@@ -4,6 +4,7 @@
 from bisect import bisect_left, insort
 from heapq import heappop, heappush
 
+from . import _decisions
 from .core import Instance, Placement
 
 _MAX_BUFFERS = 16384
@@ -49,7 +50,7 @@ def _neighbors(jobs: list[_Job]) -> tuple[list[list[int]], list[int], int] | Non
 
 
 def _fill(jobs: list[_Job], order: list[int], adjacent: list[list[int]],
-          limit: int, best_fit: bool) -> _Attempt:
+          limit: int, best_fit: bool, advance=_decisions.Advance, fits=_decisions.Fits) -> _Attempt:
     """Place around already assigned neighbors, merging overlapping blockers."""
     occupied: list[tuple[int, int] | None] = [None] * len(jobs)
     offsets = [0] * len(jobs)
@@ -59,7 +60,7 @@ def _fill(jobs: list[_Job], order: list[int], adjacent: list[list[int]],
         base = 0
         choice = None
         for lo, hi in spans:
-            if base + size <= lo:
+            if _decisions.Gap(base, size, lo):
                 if not best_fit:
                     break
                 # Prefer the smallest remaining aligned gap, then low addresses.
@@ -68,18 +69,23 @@ def _fill(jobs: list[_Job], order: list[int], adjacent: list[list[int]],
                     choice = slack, base
                     if not slack:
                         break
-            if base < hi:
-                base = hi + (-hi % align)
+            # Neighbors already overlap in time. A best-fit pass also
+            # advances past a usable gap to inspect later, tighter ones.
+            if best_fit:
+                if base < hi:
+                    base = _decisions.Grid(0, hi, align)
+            else:
+                base = advance(base, size, align, 0, 1, lo, hi, 0, 1)
         if choice is not None:
             base = choice[1]
-        if base + size > limit:
+        if not fits(base, size, align, limit):
             return None, work
         occupied[i] = base, base + size
         offsets[i] = base
     return offsets, len(jobs)
 
 
-def _sweep(jobs: list[_Job], limit: int, reverse: bool) -> _Attempt:
+def _sweep(jobs: list[_Job], limit: int, reverse: bool, fits=_decisions.Fits) -> _Attempt:
     """Schedule by time, using coalesced address gaps instead of overlap edges."""
     # Use the same half-open sweep on reflected lifetimes in the reverse pass.
     events = sorted(((-end if reverse else start), -align, -size, i)
@@ -126,15 +132,17 @@ def _sweep(jobs: list[_Job], limit: int, reverse: bool) -> _Attempt:
         # Probe a few tight holes, then jump to one large enough to absorb
         # any alignment padding. Missing a tighter fit is a heuristic failure.
         for length, lo in gaps[pos:pos + 8]:
-            base = lo + (-lo % align)
-            if base + size <= lo + length:
+            base = _decisions.Grid(0, lo, align)
+            if fits(base, size, align, lo + length):
                 break
         else:
             pos = bisect_left(gaps, (size + align - 1, 0))
             if pos == len(gaps):
                 return None, work
             length, lo = gaps[pos]
-            base = lo + (-lo % align)
+            base = _decisions.Grid(0, lo, align)
+            if not fits(base, size, align, lo + length):
+                return None, work
         remove(lo, lo + length)
         add(lo, base)
         add(base + size, lo + length)
@@ -160,7 +168,7 @@ def _clique(jobs: list[_Job], limit: int) -> _Attempt:
         i = groups[align].pop()
         if not groups[align]:
             del groups[align]
-        offsets[i] = end + (-end % align)
+        offsets[i] = _decisions.Grid(0, end, align)
         end = offsets[i] + jobs[i][2]
         if end > limit:
             return None, work
@@ -174,15 +182,15 @@ def _rows(instance: Instance, offsets: list[int] | None) -> Placement | None:
             for b, offset in zip(instance.buffers, offsets, strict=True)]
 
 
-def greedy(instance: Instance, limit: int) -> Placement | None:
+def greedy(instance: Instance, limit: int, advance=_decisions.Advance, fits=_decisions.Fits) -> Placement | None:
     """One pass on a validated simple-interval instance from _search.greedy."""
     jobs = [(*b.intervals[0], b.size, b.alignment) for b in instance.buffers]
     graph = _neighbors(jobs)
     if graph is None:
-        offsets, _ = _sweep(jobs, limit, False)
+        offsets, _ = _sweep(jobs, limit, False, fits)
     else:
         order = sorted(range(len(jobs)), key=lambda i: jobs[i][2], reverse=True)
-        offsets, _ = _fill(jobs, order, graph[0], limit, False)
+        offsets, _ = _fill(jobs, order, graph[0], limit, False, advance, fits)
     return _rows(instance, offsets)
 
 
@@ -219,13 +227,13 @@ def propose(instance: Instance, target: int, limit: int, budget: int) -> tuple[P
         peak = max(pressure)
         # Large or alignment-sensitive objects get priority in the split
         # passes. The other passes let local pressure override that split.
-        large = [(size + 2 * align) * 32 >= peak for _, _, size, align in jobs]
+        large = [_decisions.Large(size, align, peak) for _, _, size, align in jobs]
         orders = (
-            (lambda i: (2 * jobs[i][2] + jobs[i][3]) * pressure[i] ** 3, False),
+            (lambda i: _decisions.Sparse(jobs[i][2], jobs[i][3], pressure[i]), False),
             (lambda i: (large[i], pressure[i], jobs[i][1], jobs[i][0]), True),
             (lambda i: (pressure[i], -jobs[i][0], -jobs[i][1]), True),
             (lambda i: (large[i], pressure[i], -jobs[i][0], -jobs[i][1]), False),
-            (lambda i: (jobs[i][2] + 2 * jobs[i][3]) * pressure[i] ** 5, True),
+            (lambda i: _decisions.Tight(jobs[i][2], jobs[i][3], pressure[i]), True),
             (lambda i: (pressure[i], jobs[i][1], jobs[i][0]), True),
         )
         for priority, tight in orders[:_EDGE_VISITS // max(1, 2 * edges)]:

@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from arenaplan import PlannerError, UnsupportedError, parse_instance, plan
+from arenaplan import PlannerError, UnsupportedError, _decisions, parse_instance, plan
 from arenaplan.cli import parser, run
 from arenaplan.holdfast import (
     HoldFastCandidate,
@@ -17,7 +17,7 @@ from arenaplan.holdfast import (
     compiler_at,
     load_native,
 )
-from scripts import check_holdfast, qualify_holdfast
+from scripts import check_holdfast, generate_holdfast, qualify_holdfast
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 PIPELINE = parse_instance(json.loads((EXAMPLES / "instance.json").read_bytes()))
@@ -29,9 +29,25 @@ def _stub(*values):
 
 
 class TestHoldFast(unittest.TestCase):
+    def test_packaged_binding_inputs_and_grid(self):
+        from hashlib import sha256
+
+        generated = generate_holdfast.OUTPUT.read_text(encoding="utf-8")
+        for name in generate_holdfast.INPUTS:
+            source = (generate_holdfast.PACKAGE / "native" / name).read_bytes()
+            self.assertIn(f"# {name} SHA256 {sha256(source).hexdigest()}", generated)
+        for origin in (0, 1, 5, 2**63 - 1):
+            for step in (1, 2, 3, 4, 7, 2**63, 2**96):
+                for cursor in (0, 1, origin, origin + 1, 2**63 + 1):
+                    first = max(origin, cursor)
+                    self.assertEqual(_decisions.Grid(origin, cursor, step), first + (origin - first) % step)
+        with patch.object(generate_holdfast, "render", return_value=b"stale"):
+            with self.assertRaisesRegex(ValueError, "stale HoldFast"):
+                generate_holdfast.check(None)
+
     def test_checked_candidate_and_retained_incumbent(self):
-        # One fit call per buffer and one advance per preceding buffer.
-        selected = plan(PIPELINE, BASELINE, candidates=[_stub(True, 4, True, 0, 0, True)])
+        # The last buffer reaches a gap before the second occupied span.
+        selected = plan(PIPELINE, BASELINE, candidates=[_stub(True, 4, True, 0, True)])
         self.assertEqual(selected["evidence"]["pool_heights"], {"scratch": 7})
         self.assertEqual([row["offset"] for row in selected["placement"]], [0, 4, 0])
         for broken in (_stub(False), _stub(True, 0, True, 0, 0, True),
@@ -47,7 +63,7 @@ class TestHoldFast(unittest.TestCase):
             with self.assertRaisesRegex(PlannerError, "invalid"):
                 broken(PIPELINE)
         # Even a feasible placement must match the reference first fit.
-        for wrong in (_stub(False), _stub(True, 4, True, 0, 7, True)):
+        for wrong in (_stub(False), _stub(True, 4, True, 7, 7, True)):
             with self.assertRaisesRegex(ValueError, "differs"):
                 check_holdfast.compare(PIPELINE, wrong)
 
@@ -56,7 +72,7 @@ class TestHoldFast(unittest.TestCase):
         cases = [
             replace(PIPELINE, conflicts=((a.id, c.id),)),
             replace(PIPELINE, buffers=(replace(a, fixed_offset=0), b, c)),
-            replace(PIPELINE, buffers=tuple(replace(a, id=str(i)) for i in range(65))),
+            replace(PIPELINE, buffers=()),
         ]
         evaluate = Mock()
         for case in cases:
@@ -83,6 +99,15 @@ class TestHoldFast(unittest.TestCase):
         self.check_cli(root, native=True)
         native = load_native(root)
         evaluated = HoldFastCandidate(compiler_at(root).evaluate)
+        # One native scan per buffer on the small path, including the first empty scan.
+        with patch.object(native._lib, "ap_scan", wraps=native._lib.ap_scan) as scan:
+            self.assertEqual(native(PIPELINE), qualify_holdfast.enumerate_slots(PIPELINE))
+            self.assertEqual(scan.call_count, len(PIPELINE.buffers))
+        import ctypes
+
+        empty = (ctypes.c_ubyte * 1)()
+        for length, count in ((0, 1), (0, 513), (1, 0)):
+            self.assertEqual(native._lib.ap_scan(empty, length, count, 1, 1, 0, 1, 1), 2**64 - 1)
         selected = plan(PIPELINE, BASELINE, candidates=[native])
         self.assertEqual(selected["evidence"]["pool_heights"], {"scratch": 7})
 
@@ -112,7 +137,7 @@ class TestHoldFast(unittest.TestCase):
                 rows = check_holdfast.compare(instance, candidate)
                 self.assertEqual(None if rows is None else rows[1]["offset"], expected)
 
-        # Fill the largest admitted scan, with all 64 buffers live simultaneously.
+        # Fill a pool with all 64 buffers live simultaneously.
         a = PIPELINE.buffers[0]
         many = replace(PIPELINE, buffers=tuple(replace(a, id=str(i), size=1) for i in range(64)),
                        pools=(replace(PIPELINE.pools[0], capacity=64),))
@@ -160,7 +185,7 @@ class TestHoldFast(unittest.TestCase):
         self.assertEqual(len(set(cases)), 10368)
         self.assertEqual(len(cases), 10368)
         self.assertEqual(qualify_holdfast.enumerate_slots(PIPELINE),
-                         _stub(True, 4, True, 0, 0, True)(PIPELINE))
+                         _stub(True, 4, True, 0, True)(PIPELINE))
         self.assertIsNone(qualify_holdfast.enumerate_slots(cases[0]))
         with self.assertRaisesRegex(ValueError, "expected"):
             qualify_holdfast.require_result(PIPELINE, _stub(False),

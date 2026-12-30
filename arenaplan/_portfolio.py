@@ -3,6 +3,7 @@
 
 from collections.abc import Iterator
 
+from . import _decisions
 from ._search import (
     _blocked,
     _Edges,
@@ -179,13 +180,13 @@ def propose(instance: Instance, families: dict[str, _Family], pools: dict[str, P
         # Integer scores avoid floating point ties, even at the 63-bit limit.
         # Keep both policies. A flexible root can be more constrained by
         # alignment than another root that has only one eligible pool.
-        weighted = {k: f.root.size**2 * (1 + degree[k]) * peak[k]**4 for k, f in families.items()}
+        weighted = {k: _decisions.Pressure(f.root.size, degree[k], peak[k]) for k, f in families.items()}
         by_pressure = sorted(families, key=lambda k: (_priority(families[k]), -weighted[k],
                                                        -families[k].root.size))
 
         def priority(k: str) -> int:
             root = families[k].root
-            return root.size**4 * root.alignment * (1 + degree[k])**2 * peak[k]**4
+            return _decisions.Weighted(root.size, root.alignment, degree[k], peak[k])
 
         by_alignment = sorted(families, key=priority, reverse=True)
         orders.extend([("weighted-pressure", by_pressure), ("weighted-alignment", by_alignment)])

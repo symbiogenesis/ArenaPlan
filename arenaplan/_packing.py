@@ -4,6 +4,7 @@
 from collections.abc import Sequence
 from math import gcd
 
+from . import _decisions
 from .core import Buffer, Pool
 
 type _Set = tuple[int | None, list[Buffer]]
@@ -47,12 +48,12 @@ def _subset(roots: list[Buffer], pool: Pool) -> int:
             remaining ^= bit
             b = free[bit.bit_length() - 1]
             end = ends[mask ^ bit]
-            base = end + (-end % b.alignment)
+            base = _decisions.Grid(0, end, b.alignment)
             for left, right in fixed:
-                if base + b.size <= left:
+                if _decisions.Gap(base, b.size, left):
                     break
                 if base < right:
-                    base = right + (-right % b.alignment)
+                    base = _decisions.Grid(0, right, b.alignment)
             candidates.append(base + b.size)
         ends.append(min(candidates))
     return max(ends[-1], max((end for _, end in fixed), default=0))

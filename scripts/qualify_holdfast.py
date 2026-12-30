@@ -8,7 +8,7 @@ from importlib import import_module
 from itertools import product
 from pathlib import Path
 
-from arenaplan import Instance, Placement, plan
+from arenaplan import Instance, Placement, _decisions, _search, plan
 from arenaplan.core import MAX_INTEGER, Buffer, Pool
 from arenaplan.holdfast import HoldFastCandidate, NativeHoldFastCandidate, NoFit
 
@@ -53,6 +53,8 @@ def finite_replay(evaluated, native):
     feasible = total = 0
     for instance in small_instances():
         expected = enumerate_slots(instance)
+        if _search.greedy(instance, {"p": instance.pools[0].capacity}) != expected:
+            raise ValueError(f"offline binding changed first fit on {instance!r}")
         require_result(instance, evaluated, expected)
         require_result(instance, native, expected)
         feasible += expected is not None
@@ -144,7 +146,32 @@ def check_incumbent(candidate):
         raise ValueError("lost feasible incumbent after first-fit failure")
 
 
+def search_checks(compiler) -> int:
+    source = (Path(__file__).resolve().parents[1] / "arenaplan/native/search.hf").read_bytes()
+    calls = 0
+    for n in (0, 1, 3, 8, MAX_INTEGER):
+        for fn, args in [
+            (_decisions.Grid, (n, n + 1, 3)), (_decisions.Grid, (n, n + 7, MAX_INTEGER + 1)),
+            (_decisions.Growth, (7, n, 9)), (_decisions.Released, (n, 3)),
+            (_decisions.Gap, (1, n, 4)), (_decisions.Pressure, (n, 3, n)),
+            (_decisions.Weighted, (n, n + 1, 3, n)), (_decisions.Large, (n, 1, 160)),
+            (_decisions.Sparse, (n, 2, n)), (_decisions.Tight, (n, 2, n)),
+        ]:
+            actual = fn(*args)
+            call = f"{fn.__name__}({', '.join(map(str, args))})"
+            kind = "bool" if fn in (_decisions.Gap, _decisions.Released, _decisions.Large) else "Nat"
+            expected = compiler.evaluate(source, call, kind).value
+            if type(actual) is not type(expected) or actual != expected:
+                raise ValueError(f"offline binding differs at {call}")
+            calls += 1
+    return calls
+
+
 def qualify(root, compiler, evaluated, native, prove):
+    from scripts.generate_holdfast import check
+
+    host_digest = check(compiler)
+    policies = search_checks(compiler)
     # Memoize only exact calls, including source bytes, for the finite replay.
     memo = HoldFastCandidate(cache(compiler.evaluate))
     if memo.source != evaluated.source:
@@ -152,9 +179,16 @@ def qualify(root, compiler, evaluated, native, prove):
     replay = finite_replay(memo, native)
     for candidate in (evaluated, native):
         check_incumbent(candidate)
-    many = Instance("full scan", (Pool("p", 64),), tuple(
-        Buffer(str(i), 1, 1, ((0, 1),), ("p",)) for i in range(64)))
-    require_result(many, native, enumerate_slots(many))
+    counts = (64, 512, 513, 640)
+    for count in counts:
+        # 512 is the last packed scan, 513 enters the sparse graph,
+        # and the common tick at 640 exceeds the edge budget.
+        many = Instance("full scan", (Pool("p", count),), tuple(
+            Buffer(str(i), 1, 1, ((0, 1),), ("p",)) for i in range(count)))
+        expected = [{"id": str(i), "pool": "p", "offset": i} for i in range(count)]
+        require_result(many, native, expected)
+        if _search.greedy(many, {"p": count}) != expected:
+            raise ValueError(f"offline placement changed for {count} simultaneous buffers")
     equations = word_checks(evaluated, native)
     translated = word_translation(root, native.source)
     gallina = compiler.translate(evaluated.source).gallina
@@ -176,7 +210,9 @@ def qualify(root, compiler, evaluated, native, prove):
         "u64_observations": len(equations),
         "corrupt_observation_rejected": True,
         "incumbent_retained": True,
-        "max_buffers_checked": len(many.buffers),
+        "simultaneous_buffers_checked": counts,
+        "search_decisions_checked": policies,
+        "host_sha256": host_digest,
         "source_sha256": sha256(evaluated.source).hexdigest(),
         "native_source_sha256": sha256(native.source).hexdigest(),
         "lowered_c_sha256": native.lowered_c_sha256,

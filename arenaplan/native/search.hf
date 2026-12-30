@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: Apache-2.0
+module Search;
+
+/// Step to the next point on a grid whose origin may be displaced by a view.
+/// The cursor can precede the first valid start.
+public Nat Grid(Nat origin, Nat cursor, Nat step)
+{
+    if (origin < cursor && step != 0)
+    {
+        let distance = Nat.SaturatingSub(cursor, origin);
+        return origin + ((distance + Nat.SaturatingSub(step, 1)) / step) * step;
+    }
+    else
+    {
+        return origin;
+    }
+}
+
+/// A zero-length root does not extend the pool high water mark.
+public Nat Growth(Nat base, Nat size, Nat height)
+{
+    if (size == 0)
+    {
+        return 0;
+    }
+    else
+    {
+        return Nat.SaturatingSub(base + size, height);
+    }
+}
+
+/// Process all departures at a tick before admitting arrivals at that tick.
+public bool Released(Nat end, Nat tick) => end <= tick;
+
+/// No later span in address order can obstruct a gap this wide.
+public bool Gap(Nat base, Nat size, Nat left) => base + size <= left;
+
+/// Compare the exact weights even when peak demand exceeds a machine word.
+public Nat Pressure(Nat size, Nat degree, Nat peak)
+{
+    let square = peak * peak;
+    return size * size * (1 + degree) * square * square;
+}
+
+public Nat Weighted(Nat size, Nat alignment, Nat degree, Nat peak)
+{
+    let size2 = size * size;
+    let load2 = peak * peak;
+    let count = 1 + degree;
+    return size2 * size2 * alignment * count * count * load2 * load2;
+}
+
+/// Priority split and the two weighted orders for a large sparse interval graph.
+public bool Large(Nat size, Nat alignment, Nat peak) => (size + 2 * alignment) * 32 >= peak;
+
+public Nat Sparse(Nat size, Nat alignment, Nat pressure) =>
+    (2 * size + alignment) * pressure * pressure * pressure;
+
+public Nat Tight(Nat size, Nat alignment, Nat pressure)
+{
+    let square = pressure * pressure;
+    return (size + 2 * alignment) * square * square * pressure;
+}

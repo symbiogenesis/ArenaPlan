@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Optional interval first fit using evaluated or compiled HoldFast decisions."""
 
-from bisect import insort
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import import_module
@@ -50,7 +49,7 @@ class HoldFastCandidate:
         return _place(instance, self._advance, self._fits)
 
 
-# HoldFast emits static inline functions. Export only the two typed entry points.
+# HoldFast emits static inline functions. Export the typed placement entry points.
 _EXPORTS = """
 #include <limits.h>
 _Static_assert(ULONG_MAX == 18446744073709551615UL, "HoldFast u64 requires 64-bit unsigned long");
@@ -61,6 +60,11 @@ word ap_advance(word pos, word size, word step, word start, word end,
 }
 int ap_fits(word pos, word size, word step, word capacity) {
     return Fits(pos, size, step, capacity);
+}
+word ap_scan(unsigned char *bytes, word length, word count, word size, word step,
+             word start, word end, word capacity) {
+    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 0};
+    return Scan(bytes, &data, count, size, step, start, end, capacity);
 }
 """
 
@@ -97,6 +101,8 @@ class NativeHoldFastCandidate:
         self._lib.ap_advance.restype = ctypes.c_ulong
         self._lib.ap_fits.argtypes = [ctypes.c_ulong] * 4
         self._lib.ap_fits.restype = ctypes.c_int
+        self._lib.ap_scan.argtypes = [ctypes.POINTER(ctypes.c_ubyte)] + [ctypes.c_ulong] * 7
+        self._lib.ap_scan.restype = ctypes.c_ulong
 
     def _fits(self, *values: int) -> bool:
         result = self._lib.ap_fits(*values)
@@ -105,7 +111,35 @@ class NativeHoldFastCandidate:
         return result == 1
 
     def __call__(self, instance: Instance) -> Placement:
-        return _place(instance, self._lib.ap_advance, self._fits)
+        return _place(instance, self._lib.ap_advance, self._fits, self._packed)
+
+    def _packed(self, instance: Instance) -> Placement:
+        """Maintain the sorted span index and perform one native call per buffer."""
+        import ctypes
+        from bisect import bisect_right
+        from struct import Struct
+
+        pool, = instance.pools
+        record = Struct("<QQQQ")
+        data = bytearray(record.size * len(instance.buffers))
+        backing = (ctypes.c_ubyte * len(data)).from_buffer(data)
+        lefts: list[int] = []
+        offsets = {}
+        for b in sorted(instance.buffers, key=lambda b: b.size, reverse=True):
+            start, end = b.intervals[0]
+            used = len(lefts) * record.size
+            pos = self._lib.ap_scan(backing, used, len(lefts), b.size, b.alignment, start, end, pool.capacity)
+            if pos == 2**64 - 1:
+                raise NoFit(f"HoldFast first fit exhausted capacity at {b.id}")
+            if pos + b.size > pool.capacity or pos % b.alignment:
+                raise PlannerError("HoldFast returned an invalid native span")
+            index = bisect_right(lefts, pos)
+            lefts.insert(index, pos)
+            at = index * record.size
+            data[at + record.size:used + record.size] = data[at:used]
+            record.pack_into(data, at, pos, pos + b.size, start, end)
+            offsets[b.id] = pos
+        return [{"id": b.id, "pool": pool.id, "offset": offsets[b.id]} for b in instance.buffers]
 
 
 def compiler_at(root: Path) -> ModuleType:
@@ -156,33 +190,32 @@ class CheckoutCandidate:
 
 
 def _place(instance: Instance, advance: Callable[..., int],
-           fits_slot: Callable[..., bool]) -> Placement:
+           fits_slot: Callable[..., bool], packed: Callable[[Instance], Placement] | None = None) -> Placement:
     # Revalidate every input before building expressions or converting to machine words.
     instance = _snapshot(instance)
-    if not _search._simple_intervals(instance) or not 1 <= len(instance.buffers) <= 64:
-        raise UnsupportedError("HoldFast requires 1–64 simple interval buffers in one pool")
-    pool, = instance.pools
-    placed: list[tuple[int, int, int, int]] = []
-    offsets: dict[str, int] = {}
-    for b in sorted(instance.buffers, key=lambda b: -b.size):
-        start, end = b.intervals[0]
-        offset = 0
-        for left, right, other_start, other_end in placed:
-            offset = advance(offset, b.size, b.alignment, start, end,
-                             left, right, other_start, other_end)
-            if type(offset) is not int or offset < 0:
-                raise PlannerError("HoldFast returned an invalid offset")
-        fits = fits_slot(offset, b.size, b.alignment, pool.capacity)
+    if not _search._simple_intervals(instance) or not instance.buffers:
+        raise UnsupportedError("HoldFast requires simple interval buffers in one pool")
+
+    def checked_advance(*values: int) -> int:
+        offset = advance(*values)
+        if type(offset) is not int or not 0 <= offset < 2**64:
+            raise PlannerError("HoldFast returned an invalid offset")
+        return offset
+
+    def checked_fit(pos: int, size: int, step: int, limit: int) -> bool:
+        fits = fits_slot(pos, size, step, limit)
         if type(fits) is not bool:
             raise PlannerError("HoldFast returned an invalid fit decision")
-        if not fits:
-            raise NoFit(f"HoldFast first fit exhausted capacity at {b.id}")
-        if offset + b.size > pool.capacity:
+        if fits and pos + size > limit:
             raise PlannerError("HoldFast accepted an out-of-bounds placement")
-        insort(placed, (offset, offset + b.size, start, end))
-        offsets[b.id] = offset
+        return fits
 
-    rows = [{"id": b.id, "pool": pool.id, "offset": offsets[b.id]} for b in instance.buffers]
+    if packed is not None and len(instance.buffers) <= _search.INTERVAL_LIMIT:
+        rows = packed(instance)
+    else:
+        rows = _search._intervals(instance, instance.pools[0].capacity, checked_advance, checked_fit)
+    if rows is None:
+        raise NoFit("HoldFast first fit exhausted capacity")
     if findings := _check_placement(instance, rows):
         raise PlannerError("HoldFast placement refused: " + "; ".join(findings))
     return rows

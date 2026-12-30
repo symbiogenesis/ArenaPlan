@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Repack aligned roots by changing address order along bottleneck paths."""
 
+from . import _decisions
 from ._search import _conflict, _Edges, _Family, _Location
 
 type _Order = tuple[int, ...]
@@ -38,7 +39,7 @@ def improve(families: dict[str, _Family], edges: _Edges, limits: dict[str, int],
         for i in order:
             start = floors[i]
             floors[i] = -1  # Freeze the predecessor of a placed root.
-            offsets[i] = start + (-start % steps[i])
+            offsets[i] = _decisions.Grid(0, start, steps[i])
             end = offsets[i] + sizes[i]
             total += end
             if end > height:
@@ -111,7 +112,7 @@ def improve(families: dict[str, _Family], edges: _Edges, limits: dict[str, int],
                             cursor += 1
                             start = p_floors[k]
                             p_floors[k] = -1
-                            off = start + (-start % steps[k])
+                            off = _decisions.Grid(0, start, steps[k])
                             p_offsets[k] = off
                             end = off + sizes[k]
                             p_total += end
@@ -129,7 +130,7 @@ def improve(families: dict[str, _Family], edges: _Edges, limits: dict[str, int],
                         top = p_top
                         start = floors[i]
                         floors[i] = -1
-                        off = start + (-start % steps[i])
+                        off = _decisions.Grid(0, start, steps[i])
                         offsets[i] = off
                         end = off + sizes[i]
                         total_sum += end
@@ -145,7 +146,7 @@ def improve(families: dict[str, _Family], edges: _Edges, limits: dict[str, int],
                                 k = base[idx]
                                 start = floors[k]
                                 floors[k] = -1
-                                off = start + (-start % steps[k])
+                                off = _decisions.Grid(0, start, steps[k])
                                 offsets[k] = off
                                 end = off + sizes[k]
                                 total_sum += end

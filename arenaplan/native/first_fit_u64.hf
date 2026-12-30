@@ -5,6 +5,7 @@ module FirstFitU64;
 /// offset + size fits in u64. Rounding advances by less than alignment.
 public u64 Advance(u64 offset, u64 size, u64 alignment, u64 start, u64 end,
                    u64 left, u64 right, u64 otherStart, u64 otherEnd)
+    ~> none
 {
     let live = start < otherEnd && otherStart < end;
     let overlap = offset < right && left < offset.SaturatingAdd(size);
@@ -28,7 +29,68 @@ public u64 Advance(u64 offset, u64 size, u64 alignment, u64 start, u64 end,
 /// A rounded offset can exceed the pool. Even if the sum saturates,
 /// it remains greater than every admitted capacity.
 public bool Fits(u64 offset, u64 size, u64 alignment, u64 capacity)
+    ~> none
 {
     return 0 < size && alignment != 0 && offset % alignment == 0
         && offset.SaturatingAdd(size) <= capacity;
+}
+
+/// Each 32-byte little-endian record holds the left and right byte
+/// boundaries and the start and end ticks of an occupied span.
+private u64 ReadWord(in Span<byte> data, usize pos)
+    ~> reads(data)
+{
+    var u64 value = 0u64;
+    if (data.CanRead && pos <= 16376usize && pos + 8usize <= data.Length)
+    {
+        let window = data.Slice(pos, 8usize);
+        foreach (let part in 0usize..8usize)
+        {
+            let digit = u64.From(window[part]);
+            value = value | digit.ShiftLeft(part * 8usize);
+        }
+    }
+    return value;
+}
+
+/// The caller supplies the previously checked spans, sorted by left address.
+/// Reserve the largest word as a refusal sentinel outside all pool capacities.
+public u64 Scan(in Span<byte> data, usize count, u64 size, u64 step, u64 start, u64 end, u64 capacity)
+    ~> reads(data)
+{
+    if (count > 512usize || capacity > 0x7FFFFFFFFFFFFFFFu64 || !data.CanRead ||
+        data.Length != count * 32usize || start >= end || size > capacity ||
+        step == 0u64 || step > 0x7FFFFFFFFFFFFFFFu64)
+    {
+        return 0xFFFFFFFFFFFFFFFFu64;
+    }
+    var u64 offset = 0u64;
+    var bool scanning = true;
+    foreach (let k in 0usize..count)
+    {
+        if (scanning)
+        {
+            let pos = k * 32usize;
+            let left = ReadWord(in data, pos);
+            if (offset.SaturatingAdd(size) <= left)
+            {
+                scanning = false;
+            }
+            else
+            {
+                offset = Advance(offset, size, step, start, end, left,
+                                 ReadWord(in data, pos + 8usize),
+                                 ReadWord(in data, pos + 16usize),
+                                 ReadWord(in data, pos + 24usize));
+            }
+        }
+    }
+    if (Fits(offset, size, step, capacity))
+    {
+        return offset;
+    }
+    else
+    {
+        return 0xFFFFFFFFFFFFFFFFu64;
+    }
 }

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare HoldFast and Python interval first fit on a portable ArenaPlan instance."""
+"""Compare evaluated, offline and native HoldFast interval first fit on a portable ArenaPlan instance."""
 
 import argparse
 import json
@@ -19,6 +19,7 @@ from arenaplan.holdfast import HoldFastCandidate, NoFit, compiler_at, load_nativ
 ROOT = Path(__file__).resolve().parents[1]
 THEOREMS = ("fits_spec", "advance_spec", "scan_spec", "fit_exists",
             "bounded_fits", "bounded_advance")
+SEARCH = ("grid_spec", "growth_spec", "half_open", "priorities")
 
 
 def prove(gallina: str, word: str | None = None, observed: str | None = None) -> None:
@@ -28,7 +29,12 @@ def prove(gallina: str, word: str | None = None, observed: str | None = None) ->
     proof = ROOT / "arenaplan/proofs/HoldFastFirstFit.v"
     units = [("FirstFitSource.v", gallina), (proof.name, proof.read_text(encoding="utf-8"))]
     refs = [f"FirstFitProof.{name}" for name in THEOREMS]
-    imports = ["HoldFastFirstFit"]
+    search = ROOT / "arenaplan/native/search.hf"
+    policy = proof.with_name("HoldFastSearch.v")
+    units.extend([("SearchSource.v", import_module("toolchain").translate(search.read_bytes()).gallina),
+                  (policy.name, policy.read_text(encoding="utf-8"))])
+    refs.extend(f"SearchProof.{name}" for name in SEARCH)
+    imports = ["HoldFastFirstFit", "HoldFastSearch"]
     if word is not None or observed is not None:
         if not word or not observed:
             raise ValueError("missing u64 proof unit")
@@ -58,7 +64,7 @@ def compare(instance: Instance, candidate: Callable[[Instance], Placement]) -> P
         placement = None
     expected = _search.greedy(instance, {p.id: p.capacity for p in instance.pools})
     if placement != expected:
-        raise ValueError(f"{instance.name}: HoldFast {placement!r} differs from Python {expected!r}")
+        raise ValueError(f"{instance.name}: HoldFast {placement!r} differs from offline bindings {expected!r}")
     return placement
 
 
@@ -93,7 +99,7 @@ def main() -> None:
         "instance": instance.name,
         **({"qualification": report} if args.qualify else {}),
         **({"native_checked": True} if args.native else {}),
-        **({"rocq_checked": (*THEOREMS, "Observed.decisions") if args.qualify else THEOREMS}
+        **({"rocq_checked": (*THEOREMS, *SEARCH, "Observed.decisions") if args.qualify else (*THEOREMS, *SEARCH)}
            if args.prove else {}),
         "status": "unknown" if placement is None else "checked feasible",
         "placement": placement,
