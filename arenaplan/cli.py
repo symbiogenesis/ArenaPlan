@@ -38,6 +38,10 @@ def parser() -> argparse.ArgumentParser:
                              "Each pool must still fit its declared capacity.")
     result.add_argument("--candidate", type=Path, action="append", default=[],
                         help="candidate placement JSON; repeat for a portfolio")
+    result.add_argument("--holdfast-root", type=Path,
+                        help="try interval first fit with a trusted HoldFast checkout")
+    result.add_argument("--holdfast-native", action="store_true",
+                        help="compile first fit with HoldFast and cc on LP64 Linux or WSL")
     result.add_argument("--contract", type=Path, help="bounded component contract JSON")
     result.add_argument("--resource-budget", type=Path,
                         help="resource contract JSON including placement, budgets and event costs")
@@ -105,6 +109,8 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         "pool_limits": {"solve", "certify-lrat"},
         "reuse_penalties": {"solve", "plan"},
         "auto": {"plan", "solve"},
+        "holdfast_root": {"plan", "solve"},
+        "holdfast_native": {"plan", "solve"},
         "baseline": {"plan"},
         "allow_pool_regression": {"plan"},
         "candidate": {"plan", "check", "certify-lrat"},
@@ -117,7 +123,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         "two_stack": {"plan", "demo"},
         "two_stack_max_objects": {"plan", "demo", "structure-corpus"},
     }
-    flags = {"candidate", "certify", "auto", "two_stack", "allow_pool_regression"}
+    flags = {"holdfast_native", "candidate", "certify", "auto", "two_stack", "allow_pool_regression"}
     for option, actions in option_actions.items():
         value = getattr(args, option)
         supplied = bool(value) if option in flags else value is not None
@@ -125,6 +131,8 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
             flag = "--" + option.replace("_", "-")
             raise ValueError(f"{flag} is only supported by {', '.join(sorted(actions))}")
     _native_cli.validate(args)
+    if args.holdfast_native and args.holdfast_root is None:
+        raise ValueError("--holdfast-native requires --holdfast-root")
     if args.action == "solve" and (args.mode == "limited") != (args.pool_limits is not None):
         raise ValueError("--pool-limits is required exactly when --mode limited is used")
     if args.auto and args.two_stack:
@@ -172,12 +180,18 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
             raise ValueError("--reuse-penalties requires an array of weighted pairs")
         if penalties and args.work_budget is None:
             work_budget = 100000
+    optional: list[planner.Candidate] = []
+    if args.holdfast_root is not None:
+        from .holdfast import CheckoutCandidate
+
+        optional.append(CheckoutCandidate(args.holdfast_root, args.holdfast_native))
     if args.action in {"plan", "demo"}:
         if args.action == "plan":
             if args.baseline is None:
                 raise ValueError("plan requires --baseline")
             baseline = read_json(args.baseline, inputs)
             candidates = [partial(load_candidate, path, inputs) for path in args.candidate]
+            candidates.extend(optional)
         two_stack = structure.TwoStackCandidate(max_objects=args.two_stack_max_objects) if args.two_stack else None
         if two_stack is not None:
             candidates.append(two_stack)
@@ -201,7 +215,7 @@ def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
         payload = read_json(source, inputs) if source else None
         return _native_cli.run_lrat(args, instance, inputs, payload, limits)
     if args.action == "solve":
-        return planner.solve(instance, mode=args.mode or "global", pool_limits=limits,
+        return planner.solve(instance, mode=args.mode or "global", pool_limits=limits, candidates=optional,
                              reuse_penalties=penalties,
                              idealloc=_native_cli.bridge(args), work_budget=work_budget,
                              certify=args.certify, replay_budget=replay_budget)

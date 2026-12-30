@@ -7,10 +7,16 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from arenaplan import PlannerError, UnsupportedError, parse_instance, plan
-from arenaplan.holdfast import HoldFastCandidate, NativeHoldFastCandidate
+from arenaplan.cli import parser, run
+from arenaplan.holdfast import (
+    HoldFastCandidate,
+    NativeHoldFastCandidate,
+    compiler_at,
+    load_native,
+)
 from scripts import check_holdfast
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -60,7 +66,7 @@ class TestHoldFast(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("ARENAPLAN_HOLDFAST_PROVE"), "supply HoldFast with Rocq")
     def test_proof_catches_translatable_wrong_decisions(self):
-        compiler = check_holdfast.compiler_at(Path(os.environ["ARENAPLAN_HOLDFAST_PROVE"]))
+        compiler = compiler_at(Path(os.environ["ARENAPLAN_HOLDFAST_PROVE"]))
         candidate = HoldFastCandidate(compiler.evaluate)
         check_holdfast.prove(compiler.translate(candidate.source).gallina)
         for correct, wrong in ((b"start < otherEnd", b"start <= otherEnd"),
@@ -74,8 +80,9 @@ class TestHoldFast(unittest.TestCase):
     @unittest.skipUnless(os.getenv("ARENAPLAN_HOLDFAST_NATIVE"), "supply HoldFast in Linux or WSL")
     def test_native_candidate(self):
         root = Path(os.environ["ARENAPLAN_HOLDFAST_NATIVE"])
-        native = check_holdfast.load_native(root)
-        evaluated = check_holdfast.load(root)
+        self.check_cli(root, native=True)
+        native = load_native(root)
+        evaluated = HoldFastCandidate(compiler_at(root).evaluate)
         selected = plan(PIPELINE, BASELINE, candidates=[native])
         self.assertEqual(selected["evidence"]["pool_heights"], {"scratch": 7})
 
@@ -114,13 +121,49 @@ class TestHoldFast(unittest.TestCase):
         with self.assertRaises(PlannerError):
             native(replace(many, pools=(replace(many.pools[0], capacity=1 << 64),)))
 
+    def test_cli_rejects_unused_options_and_preserves_baseline(self):
+        def invoke(*args):
+            return run(parser().parse_args(args), {})
+
+        with self.assertRaisesRegex(ValueError, "requires --holdfast-root"):
+            invoke("solve", "--holdfast-native")
+        with self.assertRaisesRegex(ValueError, "only supported"):
+            invoke("check", "--holdfast-root", str(EXAMPLES))
+        options = ["--instance", str(EXAMPLES / "instance.json"), "--holdfast-root", str(EXAMPLES)]
+        with patch("arenaplan.holdfast.compiler_at") as load:
+            invalid = invoke("plan", *options, "--baseline", str(EXAMPLES / "instance.json"))
+            self.assertIsNone(invalid["placement"])
+            load.assert_not_called()
+        retained = invoke("plan", *options, "--baseline", str(EXAMPLES / "baseline.json"))
+        self.assertEqual(retained["placement"], BASELINE)
+        self.assertEqual(retained["evidence"]["rejected"][0]["candidate"], "holdfast")
+        failed = invoke("solve", *options, "--holdfast-native", "--work-budget", "0")
+        self.assertIsNone(failed["placement"])
+        self.assertEqual(failed["evidence"]["rejected"][0]["candidate"], "holdfast-native")
+
+    def check_cli(self, root, *, native):
+        for action in ("plan", "solve"):
+            args = [action, "--instance", str(EXAMPLES / "instance.json"),
+                    "--holdfast-root", str(root), "--work-budget", "0"]
+            if action == "plan":
+                args.extend(["--baseline", str(EXAMPLES / "baseline.json")])
+            if native:
+                args.append("--holdfast-native")
+            result = run(parser().parse_args(args), {})
+            self.assertEqual(result["evidence"]["selected_candidate"],
+                             "holdfast-native" if native else "holdfast")
+            self.assertEqual(result["evidence"]["pool_heights"], {"scratch": 7})
+            self.assertEqual(result["evidence"]["search_work"], 0)
+
     def test_missing_checkout(self):
         with self.assertRaisesRegex(ValueError, "missing HoldFast"):
-            check_holdfast.load(EXAMPLES)
+            compiler_at(EXAMPLES)
 
     @unittest.skipUnless(os.getenv("ARENAPLAN_HOLDFAST_ROOT"), "supply a trusted HoldFast checkout")
     def test_checked_evaluator(self):
-        candidate = check_holdfast.load(Path(os.environ["ARENAPLAN_HOLDFAST_ROOT"]))
+        root = Path(os.environ["ARENAPLAN_HOLDFAST_ROOT"])
+        self.check_cli(root, native=False)
+        candidate = HoldFastCandidate(compiler_at(root).evaluate)
         self.assertEqual(check_holdfast.compare(PIPELINE, candidate)[-1]["offset"], 0)
         for unit in (1, 1 << 58):
             raw = {

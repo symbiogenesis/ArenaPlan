@@ -8,52 +8,17 @@ import sys
 from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
-from types import ModuleType
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from arenaplan import Instance, Placement, _search, parse_instance, pool_heights
 from arenaplan.cli import read_json
-from arenaplan.holdfast import HoldFastCandidate, NativeHoldFastCandidate, NoFit
+from arenaplan.holdfast import HoldFastCandidate, NoFit, compiler_at, load_native
 
 ROOT = Path(__file__).resolve().parents[1]
 THEOREMS = ("fits_spec", "advance_spec", "scan_spec", "fit_exists",
             "bounded_fits", "bounded_advance")
-
-
-def compiler_at(root: Path) -> ModuleType:
-    tools = root.resolve(strict=True) / "tools"
-    entry = tools / "toolchain" / "__init__.py"
-    if not entry.is_file():
-        raise ValueError(f"missing HoldFast toolchain at {entry}")
-    sys.path.insert(0, str(tools))
-    try:
-        compiler = import_module("toolchain")
-    finally:
-        sys.path.pop(0)
-    if not compiler.__file__ or not entry.samefile(compiler.__file__):
-        raise ValueError("another HoldFast toolchain is already loaded")
-    return compiler
-
-
-def load(root: Path) -> HoldFastCandidate:
-    return HoldFastCandidate(compiler_at(root).evaluate)
-
-
-def load_native(root: Path) -> NativeHoldFastCandidate:
-    compiler_at(root)
-    tools = root.resolve() / "tools"
-    import_module("toolchain.cheriasm_pin").verify(tools)
-    sys.path.insert(0, str(tools))
-    try:
-        assembler = import_module("cheriasm")
-        if not assembler.__file__ or not (tools / "cheriasm/__init__.py").samefile(assembler.__file__):
-            raise ValueError("another CheriAsm is already loaded")
-        lowering = import_module("toolchain.sync_lowering")
-        return NativeHoldFastCandidate(root, lowering.lower_file)
-    finally:
-        sys.path.pop(0)
 
 
 def prove(gallina: str) -> None:

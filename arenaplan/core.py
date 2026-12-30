@@ -1062,6 +1062,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
               candidates: Iterable[Candidate], budget: int, certify: bool, replay_budget: int,
               auto: bool, idealloc: Candidate | None, reuse_penalties: object) -> dict[str, Any]:
     from . import _search, reuse
+    from .holdfast import CheckoutCandidate
     from .structure import TwoStackCandidate
 
     digest = _digest(instance)
@@ -1131,7 +1132,10 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
 
     try:
         for i, generator in enumerate(candidates):
-            consider(str(i), generator)
+            if isinstance(generator, CheckoutCandidate):
+                consider("holdfast-native" if generator.native else "holdfast", generator)
+            else:
+                consider(str(i), generator)
     except Exception as error:
         rejected.append({"candidate": "iterator", "findings": [f"iterator failed: {type(error).__name__}"]})
 

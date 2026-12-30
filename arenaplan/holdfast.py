@@ -3,7 +3,10 @@
 
 from bisect import insort
 from collections.abc import Callable
+from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Literal
 
 from . import _search
@@ -101,6 +104,53 @@ class NativeHoldFastCandidate:
 
     def __call__(self, instance: Instance) -> Placement:
         return _place(instance, self._lib.ap_advance, self._fits)
+
+
+def compiler_at(root: Path) -> ModuleType:
+    import sys
+
+    tools = root.resolve(strict=True) / "tools"
+    entry = tools / "toolchain" / "__init__.py"
+    if not entry.is_file():
+        raise ValueError(f"missing HoldFast toolchain at {entry}")
+    sys.path.insert(0, str(tools))
+    try:
+        compiler = import_module("toolchain")
+    finally:
+        sys.path.pop(0)
+    if not compiler.__file__ or not entry.samefile(compiler.__file__):
+        raise ValueError("another HoldFast toolchain is already loaded")
+    return compiler
+
+
+def load_native(root: Path) -> NativeHoldFastCandidate:
+    import sys
+
+    compiler_at(root)
+    tools = root.resolve() / "tools"
+    import_module("toolchain.cheriasm_pin").verify(tools)
+    sys.path.insert(0, str(tools))
+    try:
+        assembler = import_module("cheriasm")
+        if not assembler.__file__ or not (tools / "cheriasm/__init__.py").samefile(assembler.__file__):
+            raise ValueError("another CheriAsm is already loaded")
+        lowering = import_module("toolchain.sync_lowering")
+        return NativeHoldFastCandidate(root, lowering.lower_file)
+    finally:
+        sys.path.pop(0)
+
+
+@dataclass(frozen=True)
+class CheckoutCandidate:
+    """Defer imports and compilation until the planner has validated the baseline."""
+
+    root: Path
+    native: bool = False
+
+    def __call__(self, instance: Instance) -> Placement:
+        if self.native:
+            return load_native(self.root)(instance)
+        return HoldFastCandidate(compiler_at(self.root).evaluate)(instance)
 
 
 def _place(instance: Instance, advance: Callable[..., int],

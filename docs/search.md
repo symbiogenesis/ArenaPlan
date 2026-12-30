@@ -57,14 +57,28 @@ uses the checked parser and evaluator. The [first-fit proof](#first-fit-proof)
 covers the translated decisions. The [separate placement comparison](cross-check.md) exercises
 HoldFast's existing checker.
 
-Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/7e5b32b9ccb2552c98c5a9388f06ecf4be4f310b)
-with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/7e5b32b9ccb2552c98c5a9388f06ecf4be4f310b/tools/README.md#native-tooling).
+Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/96aab803cadb72f305e3180306ba1d7d3a64eba7)
+with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/96aab803cadb72f305e3180306ba1d7d3a64eba7/tools/README.md#native-tooling).
 The driver imports Python code from that checkout. From ArenaPlan on
 Windows with WSL configured, run
 
 ```sh
 python -B scripts/check_holdfast.py --holdfast-root ../HoldFast
 ```
+
+Use the same checkout to propose a layout directly in `plan` or `solve`.
+Setting the search budget to zero disables the built-in searches so
+you can inspect the HoldFast proposal on its own.
+
+```sh
+python -m arenaplan solve --instance examples/instance.json --holdfast-root ../HoldFast --work-budget 0 --json
+python -m arenaplan plan --instance examples/instance.json --baseline examples/baseline.json --holdfast-root ../HoldFast --json
+```
+
+The candidate appears as `holdfast` in the JSON evidence. A missing
+checkout, unsupported shape or failed evaluation records a rejection.
+A valid baseline or another candidate can still win. Inspect
+`evidence.selected_candidate` to see which placement was used.
 
 The [driver](../scripts/check_holdfast.py) compares the result with Python
 first fit, including failure to find a gap. The default [pipeline](../examples/instance.json)
@@ -147,7 +161,14 @@ ARENAPLAN_HOLDFAST_ROOT=../HoldFast ARENAPLAN_HOLDFAST_NATIVE=../HoldFast \
   ARENAPLAN_HOLDFAST_PROVE=../HoldFast "$hf_python" -B -m unittest -v tests.test_holdfast
 ```
 
-To use native decisions without the evaluator, make the trusted sibling
+For a native proposal from the installed command or the checkout, add
+`--holdfast-native`. Look for `holdfast-native` in the evidence.
+
+```sh
+"$hf_python" -m arenaplan solve --instance examples/instance.json --holdfast-root ../HoldFast --holdfast-native --work-budget 0 --json
+```
+
+To use native decisions without the evaluator in Python, make the trusted sibling
 checkout's `tools` directory importable in that environment, for example
 with `PYTHONPATH=../HoldFast/tools`. Reuse the candidate across calls
 to the [Python API](../README.md#python-api).
