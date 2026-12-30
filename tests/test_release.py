@@ -35,6 +35,20 @@ class TestRelease(unittest.TestCase):
         self.sleep = self.enterContext(patch.object(release.time, "sleep"))
         self.run = self.enterContext(patch.object(release.subprocess, "check_output"))
 
+    def test_python_requirement(self):
+        self.assertEqual(release.PROJECT["requires-python"], ">=3.15")
+        prefix = "Programming Language :: Python :: 3."
+        minors = [int(c.removeprefix(prefix)) for c in release.PROJECT["classifiers"]
+                  if c.startswith(prefix)]
+        self.assertEqual(min(minors), 15)
+
+        wheel = release.ROOT / "dist" / WHEEL
+        header = b"Requires-Python: >=3.15\n"
+        release.check_python_requirement(wheel, header)
+        for metadata in (b"", b"Requires-Python: >=3.14\n", header * 2):
+            with self.subTest(metadata=metadata), self.assertRaisesRegex(ValueError, "Requires-Python"):
+                release.check_python_requirement(wheel, metadata)
+
     def test_public_install_pins_reviewed_wheel_and_replays_examples(self):
         self.fetch.return_value = pypi_response(self.files[::-1])
         self.enterContext(patch.dict(os.environ, {"UV_INDEX": "private", "UV_FIND_LINKS": "."}))

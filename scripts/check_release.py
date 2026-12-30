@@ -12,6 +12,7 @@ import tempfile
 import time
 import tomllib
 import zipfile
+from email.parser import BytesHeaderParser
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import urlopen
@@ -20,6 +21,13 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
 VERSION = PROJECT["version"]
 STEM = f"arenaplan-{VERSION}"
+
+
+def check_python_requirement(archive: Path, metadata: bytes) -> None:
+    headers = BytesHeaderParser().parsebytes(metadata)
+    expected = PROJECT["requires-python"]
+    if headers.get_all("Requires-Python") != [expected]:
+        raise ValueError(f"{archive.name} must declare Requires-Python: {expected}")
 
 
 def check_archives(wheel: Path, sdist: Path) -> dict[str, str]:
@@ -36,11 +44,20 @@ def check_archives(wheel: Path, sdist: Path) -> dict[str, str]:
         extras.update(path.relative_to(ROOT).as_posix() for path in (ROOT / directory).rglob("*")
                       if path.is_file() and "__pycache__" not in path.parts)
     with zipfile.ZipFile(wheel) as archive:
+        check_python_requirement(wheel, archive.read(f"{STEM}.dist-info/METADATA"))
         for name in sorted(package | licenses):
             member = f"{STEM}.dist-info/licenses/{name}" if name in licenses else name
             if archive.read(member) != (ROOT / name).read_bytes():
                 raise ValueError(f"{wheel.name} differs from checkout at {member}")
     with tarfile.open(sdist, "r:gz") as archive:
+        metadata = archive.extractfile(f"{STEM}/PKG-INFO")
+        if metadata is None:
+            raise ValueError(f"{sdist.name} lacks release metadata")
+        check_python_requirement(sdist, metadata.read())
+        # uv reformats pyproject.toml when building the source distribution.
+        config = archive.extractfile(f"{STEM}/pyproject.toml")
+        if config is None or tomllib.load(config)["project"] != PROJECT:
+            raise ValueError(f"{sdist.name} differs from checkout in [project]")
         for name in sorted(package | licenses | extras):
             member = archive.extractfile(f"{STEM}/{name}")
             if member is None or member.read() != (ROOT / name).read_bytes():
