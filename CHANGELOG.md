@@ -3,7 +3,9 @@
 ## Unreleased
 
 * The [ExecuTorch adapter](docs/adapters.md#executorch) now checks the
-  1.7.0 interface and runs with PyTorch 2.16.0 CPU.
+  1.7.0 interface and runs with PyTorch 2.16.0 CPU. The
+  [SuperMalloc guide](docs/omnimalloc.md#include-supermalloc) covers
+  building OmniMalloc 1.0.0 for Python 3.15.
 * [Interval packing](docs/search.md#automatic-interval-packing) reuses
   block heights across search steps and updates only overlapping blocks.
 * Search and certification now skip loading the [alignment bounds](docs/planning.md#certification-and-replay)

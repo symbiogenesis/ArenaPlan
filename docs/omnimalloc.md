@@ -53,14 +53,14 @@ these inputs are now public development cases.
 
 ## Include SuperMalloc
 
-Use a separate Python 3.12–3.14 environment with a compatible
-[OmniMalloc 1.0.0](https://pypi.org/project/omnimalloc/1.0.0/) wheel.
-The package is optional. Only generating inputs and running SuperMalloc
-require it. The following commands regenerate the fixture into a new file,
-check its SHA-256 against the pin, and compare two thread settings.
+Build [OmniMalloc 1.0.0](https://pypi.org/project/omnimalloc/1.0.0/) from
+source in a Python 3.15 environment with Python development headers,
+CMake and a C++20 compiler. Only generating inputs and running SuperMalloc
+require this package. The following commands regenerate the fixture into
+a new file, check its SHA-256 against the pin, and compare two thread settings.
 
 ```sh
-python -m pip install "omnimalloc==1.0.0"
+python -m pip install --no-binary omnimalloc "omnimalloc==1.0.0"
 python -m benchmarks.omnimalloc_run generate generated.json
 python -m benchmarks.omnimalloc_run measure results.json --threads 1 6 --seconds 5 --work-budget 100000
 python -m benchmarks.omnimalloc_run table results.json

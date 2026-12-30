@@ -54,7 +54,7 @@ third-party notices and describe any imported material in [NOTICE](NOTICE).
 | Rocq | Follow the [resource](docs/contracts.md#rocq-models), [placement](docs/placement-proof.md) and [query](docs/query-proof.md) replays with Rocq 9.3.0 and Stdlib 9.2.0. Use a clean build directory. |
 | TFLite Micro | `python -m arenaplan demo-tflm --json` requires C++17 and HTTPS access to the [pinned headers](arenaplan/native/interfaces.json). For inference, follow the [Linux model build](docs/models.md). |
 | idealloc | Build the [pinned bridge](docs/adapters.md#idealloc) with Rust and Cargo. Pass the reviewed executable digest to the adapter. |
-| SuperMalloc | Follow the [OmniMalloc guide](docs/omnimalloc.md) with a compatible 1.0.0 wheel. The retained layouts replay offline. |
+| SuperMalloc | Follow the [OmniMalloc guide](docs/omnimalloc.md#include-supermalloc) to build 1.0.0 for Python 3.15. The retained layouts replay offline. |
 | PyPTO and dsa-solver | Follow the [pinned corpus and C++17 build instructions](docs/pypto.md). The driver accepts a reviewed executable digest. |
 | MiniMalloc and ExecuTorch | Follow the [MiniMalloc build](docs/minimalloc.md) or the [ExecuTorch CPU export](docs/benchmarks.md#reproduce-the-measurements) on Linux ARM64 with ExecuTorch 1.7.0 and PyTorch 2.16.0 CPU. See [interface pins and supported subsets](docs/adapters.md). |
 | LRAT | Follow the [certificate guide](docs/certificates.md) with Linux `prlimit`, CaDiCaL and a compatible `lrat_isa` checker. Keep the proof, query and receipt together. |
