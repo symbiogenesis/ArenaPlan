@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -23,7 +24,8 @@ SEARCH = ("grid_spec", "growth_spec", "half_open", "priorities",
           "padding_spec", "hole_spec", "grid_bound", "sparse_budget")
 
 
-def prove(gallina: str, word: str | None = None, observed: str | None = None) -> None:
+def prove(gallina: str, word: str | None = None, observed: str | None = None,
+          sweep: str | None = None) -> None:
     """Replay the scan theorems over a fresh translation of the candidate."""
     ledger = import_module("toolchain.solver_ledger")
     rocq = import_module("toolchain.rocq_cache")
@@ -42,6 +44,19 @@ def prove(gallina: str, word: str | None = None, observed: str | None = None) ->
         units.extend([("FirstFitWord.v", word), ("Observed.v", observed)])
         imports.append("Observed")
         refs.append("Observed.decisions")
+    if sweep is not None:
+        if not word:
+            raise ValueError("missing native first-fit module")
+        units.append(("Sweep.v", sweep))
+        imports.extend(["FirstFitWord", "Sweep"])
+        for source, module, operation in ((word, "FirstFitU64", "Place"), (word, "FirstFitU64", "PlaceSparse"),
+                                          (sweep, "Sweep", "SweepRows")):
+            names = re.findall(rf"^Definition (holdfast_d[0-9]+_{operation}) :", source, re.MULTILINE)
+            if len(names) != 1:
+                raise ValueError(f"expected one translated {operation} entry")
+            entry = f"HoldFast_{module}.{names[0]}"
+            refs.append(entry)
+            refs.extend(f"{entry}_restores_0_{field}" for field in ("Base", "Length", "Tag", "PermRead", "PermWrite"))
     for name, unit in units:
         ledger.check_kernel_profile(unit)
         if ledger.ledger(unit):

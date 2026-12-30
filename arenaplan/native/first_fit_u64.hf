@@ -316,14 +316,20 @@ private u64 Field(in Span<byte> data, usize row, usize field)
     return ReadWord(in data, row.SaturatingMul(40usize).SaturatingAdd(field));
 }
 
-/// Order by increasing start or address, or decreasing size. A row index
+/// Sort equal starts by decreasing alignment then size for the time sweep.
+/// Otherwise order by increasing end or address, or decreasing size. A row index
 /// breaks ties so a second sort can recover input order regardless of the first.
 private bool Earlier(in Span<byte> data, usize a, usize b, usize field)
     ~> reads(data)
 {
     let x = Field(in data, a, field);
     let y = Field(in data, b, field);
-    return (x == y && a < b) || (if (field == 0usize) x > y else x < y);
+    let ax = Field(in data, a, 8usize);
+    let bx = Field(in data, b, 8usize);
+    let sx = Field(in data, a, 0usize);
+    let sy = Field(in data, b, 0usize);
+    let tie = ax > bx || (ax == bx && (sx > sy || (sx == sy && a < b)));
+    return (x == y && (if (field == 16usize) tie else a < b)) || (if (field == 0usize) x > y else x < y);
 }
 
 private bool PickLeft(in Span<byte> data, usize left, usize right, usize mid, usize end, usize field)
@@ -365,10 +371,6 @@ private bool MergeRuns(ref Span<byte> data, usize src, usize dst, usize count, u
         let stop = if (end < limit) end else limit;
         let take = PickLeft(in data, left, right, half, stop, field);
         let selected = Index(in data, if (take) left else right);
-        if (selected >= 16384usize)
-        {
-            return false;
-        }
         if (data.CanRead && data.CanWrite && outSlot < 645760usize && outSlot * 4usize + 4usize <= data.Length)
         {
             SetIndex(ref data, outSlot, selected);
@@ -643,6 +645,32 @@ private usize FillRows(ref Span<byte> data, usize count, usize order, u64 capaci
     return CheckRow(in data, previous, count, capacity);
 }
 
+/// Preserve the acquisition order and use a separate pair of buffers for
+/// releases. Record both order bases in the unused head table.
+private usize Events(ref Span<byte> data, usize count, usize time)
+    ~> writes(data)
+{
+    let rows = count.SaturatingMul(13usize);
+    let scratch = rows.SaturatingAdd(count);
+    let copied = MergeRuns(ref data, time, rows, count, count, 24usize);
+    if (!copied)
+    {
+        return 16386usize;
+    }
+    let ends = SortRows(ref data, rows, scratch, count, 24usize);
+    let a = count.SaturatingMul(10usize);
+    let b = a.SaturatingAdd(1usize);
+    if (ends < 645760usize && data.CanRead && data.CanWrite &&
+        a < 645760usize && a * 4usize + 4usize <= data.Length &&
+        b < 645760usize && b * 4usize + 4usize <= data.Length)
+    {
+        SetIndex(ref data, a, time);
+        SetIndex(ref data, b, ends);
+        return 16385usize;
+    }
+    return 16386usize;
+}
+
 /// Reserve 60 bytes per row and 8 bytes per edge. Fall back to the
 /// time sweep only on the 200001st overlap. A malformed frame never
 /// requests that fallback. No offsets are written during graph building.
@@ -669,7 +697,12 @@ public usize PlaceSparse(ref Span<byte> data, usize count, u64 capacity)
     let edges = BuildGraph(ref data, count, time);
     if (edges > 200000usize)
     {
-        return if (edges == 200001usize) 16385usize else 16386usize;
+        if (edges == 200001usize)
+        {
+            let status = Events(ref data, count, time);
+            return status;
+        }
+        return 16386usize;
     }
     let linked = LinkEdges(ref data, count, edges);
     if (!linked)

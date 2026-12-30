@@ -215,6 +215,31 @@ def graph_limits(native: NativeHoldFastCandidate) -> int:
     return checked
 
 
+def dense_probes(native: NativeHoldFastCandidate) -> int:
+    """Release a full pool, then split it into holes around the eight-probe cutoff."""
+    full = tuple(Buffer(str(i), 1, 1, ((0, 1),), ("p",)) for i in range(640))
+    checked = 0
+    for odd, even, expected in ((7, 16, 16), (8, 18, 20)):
+        holes = {*range(1, odd * 2, 2), even}
+        split = tuple(Buffer(f"s{i}", 1, 1, ((1, 2 if i in holes else 3),), ("p",))
+                      for i in range(20))
+        buffers = (*full, *split, Buffer("aligned", 1, 2, ((2, 3),), ("p",)))
+        instance = Instance("dense probes", (Pool("p", 640),), buffers)
+        rows = _search.greedy(instance, {"p": 640})
+        if not rows or rows[-1]["offset"] != expected:
+            raise ValueError("dense probe reference changed")
+        require_result(instance, native, rows)
+        checked += 1
+    for stride in (1, 3, 17, 53):
+        buffers = tuple(Buffer(str(i), 1 + i * stride % 19, 1 + i % 7,
+                               ((i % 71, i % 71 + 20 + i % 13),), ("p",)) for i in range(1025))
+        for cap in (4096, 32768):
+            instance = Instance("dense reuse", (Pool("p", cap),), buffers)
+            require_result(instance, native, _search.greedy(instance, {"p": cap}))
+            checked += 1
+    return checked
+
+
 def qualify(root, compiler, evaluated, native, prove):
     from scripts.generate_holdfast import check
 
@@ -239,10 +264,12 @@ def qualify(root, compiler, evaluated, native, prove):
             raise ValueError(f"offline placement changed for {count} simultaneous buffers")
     mixed = mixed_orders(native)
     limits = graph_limits(native)
+    probes = dense_probes(native)
     equations = word_checks(evaluated, native)
     translated = word_translation(root, native.source)
     gallina = compiler.translate(evaluated.source).gallina
-    prove(gallina, translated, observations(equations))
+    sweep = word_translation(root, native.sweep_source)
+    prove(gallina, translated, observations(equations), sweep)
     # Change one observed fit result. Only a proof failure in this unit counts.
     name, args, result = equations[-1]
     corrupt = [*equations[:-1], (name, args, not result)]
@@ -263,9 +290,13 @@ def qualify(root, compiler, evaluated, native, prove):
         "simultaneous_buffers_checked": counts,
         "mixed_orders_checked": mixed,
         "graph_limits_checked": limits,
+        "dense_probes_checked": probes,
+        "descriptor_audits": ["Place", "PlaceSparse", "SweepRows"],
         "search_decisions_checked": policies,
         "host_sha256": host_digest,
         "source_sha256": sha256(evaluated.source).hexdigest(),
         "native_source_sha256": sha256(native.source).hexdigest(),
         "lowered_c_sha256": native.lowered_c_sha256,
+        "sweep_source_sha256": sha256(native.sweep_source).hexdigest(),
+        "sweep_c_sha256": native.sweep_c_sha256,
     }

@@ -228,8 +228,19 @@ The planner then sorts rows by decreasing size and original index. For each
 row it sorts only the already placed blockers by address and scans their
 gaps. A candidate is checked before it can block a later row. The return
 value is the count or a failing index as above, 16385 for the dense sweep
-or 16386 for invalid input. Larger instances use native decisions from the
-host's large-interval planner.
+or 16386 for invalid input.
+
+For dense inputs the first call leaves two orders in the same workspace.
+Acquisitions sort by start, descending alignment, descending size and input
+index. Releases sort by end. A second call runs the [HoldFast time
+sweep](../arenaplan/native/sweep.hf). Releases win ties. Live buffers form
+a doubly linked list in address order. Each nonempty gap is identified by
+its predecessor and indexed by width and address. Binary search finds the
+first hole of sufficient width. After eight failed alignment probes, the
+search jumps to the first hole that can absorb the worst padding. Each
+release coalesces both neighboring holes before the next acquisition.
+Above 16,384 buffers the host's large-interval planner uses native
+decisions and its bounded free list.
 The host checks the final placement in every case.
 
 Numeric input fields are at most 2⁶³ − 1. Rounding up can take an offset
@@ -262,7 +273,8 @@ lifetime per buffer from `[0, 1)`, `[0, 2)` or `[1, 2)`, and capacities from
 one through six bytes. It checks both the exact offsets and failure to
 find a gap. Separate cases exercise the packed, sparse and dense paths,
 mixed orders across the 8-bit link and sparse cutoffs, the last sparse
-edge and the first dense edge, the workspace limit, exact capacity
+edge and the first dense edge, the eighth and ninth alignment probes,
+the workspace limit, exact capacity
 and one-byte shortfalls, regeneration, wide integer scores and preservation of a feasible baseline
 after first fit fails. The host still owns search orchestration, general
 constraint solving, certification, the public API and file handling.
@@ -271,7 +283,9 @@ For directed boundary cases, the command elaborates the exact
 `u64` source bytes bound by the lowering receipt and checks the observed
 native results in Rocq. This includes touching ranges, non-power-of-two
 alignment and saturating addition. Reversing a fit decision must cause
-the observation proof to fail. The JSON report includes counts and
+the observation proof to fail. The kernel also audits the base, length,
+tag and read and write permissions of the returned spans for all three
+placement entry points. The JSON report includes counts and
 source and lowered C digests. These observations establish agreement
 on the test vectors. General correctness of machine code and performance
 remain outside this qualification.

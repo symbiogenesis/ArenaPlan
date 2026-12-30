@@ -225,6 +225,34 @@ class TestHoldFast(unittest.TestCase):
             with self.assertRaisesRegex(PlannerError, "placement refused"):
                 native(many)
 
+        dense = 640
+        length = dense * 60 + 8 * 200000
+        frame = bytearray(b"\xff" * length + guard)
+        backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
+        sweep = native._lib.ap_sweep
+        self.assertEqual(sweep(backing, length, dense, dense), 16386)
+        for i in range(dense):
+            record.pack_into(frame, i * record.size, 1, 1, 0, 1, 99)
+        self.assertEqual(place(backing, length, dense, dense), 16385)
+        for n, size in ((0, length), (16385, length), (dense, length - 1), (dense, length + 1)):
+            before = frame.copy()
+            self.assertEqual(sweep(backing, size, n, dense), 16386)
+            self.assertEqual(frame, before)
+        self.assertEqual(sweep(backing, length, dense, dense - 1), dense - 1)
+        self.assertEqual(sweep(backing, length, dense, dense), dense)
+        self.assertEqual(frame[length:], guard)
+        for i in range(dense):
+            self.assertEqual(record.unpack_from(frame, i * record.size), (1, 1, 0, 1, i))
+
+        with (patch.object(native._lib, "ap_sweep", wraps=sweep) as call,
+              patch("arenaplan._large_intervals._neighbors", side_effect=AssertionError),
+              patch("arenaplan._large_intervals._sweep", side_effect=AssertionError),
+              patch.object(native._lib, "ap_fits", side_effect=AssertionError)):
+            instance = replace(many, buffers=tuple(replace(a, id=str(i), size=1) for i in range(dense)),
+                               pools=(replace(PIPELINE.pools[0], capacity=dense),))
+            self.assertEqual([row["offset"] for row in native(instance)], list(range(dense)))
+            self.assertEqual(call.call_count, 1)
+
     def test_cli_rejects_unused_options_and_preserves_baseline(self):
         def invoke(*args):
             return run(parser().parse_args(args), {})

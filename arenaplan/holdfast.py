@@ -8,7 +8,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Literal
 
-from . import _large_intervals, _search
+from . import _search
 from .core import (
     Instance,
     Placement,
@@ -17,6 +17,7 @@ from .core import (
     _check_placement,
     _snapshot,
 )
+lazy from . import _large_intervals
 
 type Evaluator = Callable[[bytes, str, Literal["Nat", "bool"]], Any]
 
@@ -72,6 +73,14 @@ word ap_sparse(unsigned char *bytes, word length, word count, word capacity) {
 """
 
 
+_SWEEP = """
+unsigned long ap_sweep(unsigned char *bytes, unsigned long length, unsigned long count, unsigned long capacity) {
+    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
+    return SweepRows(bytes, &data, count, capacity);
+}
+"""
+
+
 class NativeHoldFastCandidate:
     """Build once with the trusted HoldFast lower_file function and Linux C compiler."""
 
@@ -84,27 +93,35 @@ class NativeHoldFastCandidate:
 
         if sys.platform != "linux" or ctypes.sizeof(ctypes.c_ulong) != 8:
             raise UnsupportedError("native HoldFast requires LP64 Linux or WSL")
-        source = Path(__file__).parent / "native/first_fit_u64.hf"
-        self.source = source.read_bytes()
+        directory = Path(__file__).parent / "native"
         with tempfile.TemporaryDirectory(prefix="arenaplan-holdfast-") as tmp:
-            output = Path(tmp) / "first_fit.c"
             library = Path(tmp) / "first_fit.so"
-            receipt = lower_file(root.resolve(), source, output_c=output)
-            body = output.read_bytes()
-            self.lowered_c_sha256 = hashlib.sha256(body).hexdigest()
-            if (receipt.get("source_sha256") != hashlib.sha256(self.source).hexdigest()
-                    or receipt.get("lowered_c_sha256") != self.lowered_c_sha256):
-                raise PlannerError("HoldFast lowering receipt mismatch")
+
+            def checked(name, exports):
+                source = directory / (name + ".hf")
+                original = source.read_bytes()
+                output = Path(tmp) / (name + ".c")
+                receipt = lower_file(root.resolve(), source, output_c=output)
+                body = output.read_bytes()
+                digest = hashlib.sha256(body).hexdigest()
+                if (receipt.get("source_sha256") != hashlib.sha256(original).hexdigest()
+                        or receipt.get("lowered_c_sha256") != digest):
+                    raise PlannerError("HoldFast lowering receipt mismatch")
+                output.write_bytes(body + exports.encode())
+                return original, digest, str(output)
+
+            self.source, self.lowered_c_sha256, first = checked("first_fit_u64", _EXPORTS)
+            self.sweep_source, self.sweep_c_sha256, sweep = checked("sweep", _SWEEP)
             subprocess.run(
-                ["cc", "-std=c11", "-O2", "-fPIC", "-shared", "-x", "c", "-", "-o", str(library)],
-                input=body + _EXPORTS.encode(), check=True, timeout=60,
+                ["cc", "-std=c11", "-O2", "-fPIC", "-shared", first, sweep, "-o", str(library)],
+                check=True, timeout=60,
             )
             self._lib = ctypes.CDLL(str(library))
         self._lib.ap_advance.argtypes = [ctypes.c_ulong] * 9
         self._lib.ap_advance.restype = ctypes.c_ulong
         self._lib.ap_fits.argtypes = [ctypes.c_ulong] * 4
         self._lib.ap_fits.restype = ctypes.c_int
-        for entry in (self._lib.ap_place, self._lib.ap_sparse):
+        for entry in (self._lib.ap_place, self._lib.ap_sparse, self._lib.ap_sweep):
             entry.argtypes = [ctypes.POINTER(ctypes.c_ubyte)] + [ctypes.c_ulong] * 3
             entry.restype = ctypes.c_ulong
 
@@ -139,13 +156,7 @@ class NativeHoldFastCandidate:
         backing = (ctypes.c_ubyte * len(data)).from_buffer(data)
         status = place(backing, len(data), count, pool.capacity)
         if large and status == 16385:
-            # The native overlap count already selected the dense path.
-            jobs = [(*b.intervals[0], b.size, b.alignment) for b in instance.buffers]
-            offsets, _ = _large_intervals._sweep(jobs, pool.capacity, False, self._fits)
-            if offsets is None:
-                raise NoFit("HoldFast first fit exhausted capacity")
-            return [{"id": b.id, "pool": pool.id, "offset": pos}
-                    for b, pos in zip(instance.buffers, offsets, strict=True)]
+            status = self._lib.ap_sweep(backing, len(data), count, pool.capacity)
         if status < count:
             raise NoFit(f"HoldFast first fit exhausted capacity at {instance.buffers[status].id}")
         if status != count:
