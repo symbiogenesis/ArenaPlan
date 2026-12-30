@@ -97,7 +97,7 @@ def load_candidate(path: Path, inputs: dict[str, str], _: planner.Instance) -> p
 def run(args: argparse.Namespace, inputs: dict[str, str]) -> dict[str, Any]:
     # Refuse unused inputs and controls before dispatch can silently replace a
     # caller's standing plan, contract, evidence or requested work with defaults.
-    option_actions: dict[str, set[str]] = {
+    option_actions: dict[str, set[str] | frozenset[str]] = {
         **_native_cli.OPTIONS,
         "instance": {"plan", "check", "solve", "verify", "certify-lrat", "replay-lrat"},
         "mode": {"solve"},

@@ -9,15 +9,16 @@ from typing import Any
 from . import certificates, core
 lazy from . import idealloc
 
-LRAT = {"certify-lrat", "replay-lrat"}
-PLANNERS = {"plan", "solve"}
-OPTIONS = {
+_DEFAULT_LIMITS = frozendict(asdict(certificates.DEFAULT_LIMITS))
+LRAT = frozenset({"certify-lrat", "replay-lrat"})
+PLANNERS = frozenset({"plan", "solve"})
+OPTIONS = frozendict({
     "idealloc": PLANNERS, "idealloc_sha256": PLANNERS, "iterations": PLANNERS,
     "native_output": PLANNERS | LRAT, "native_timeout": PLANNERS | LRAT,
-    "cadical": LRAT, "lrat_checker": LRAT, "proof": {"certify-lrat"},
-    "conflict_budget": {"certify-lrat"},
-    **{name: LRAT for name in asdict(certificates.DEFAULT_LIMITS)},
-}
+    "cadical": LRAT, "lrat_checker": LRAT, "proof": frozenset({"certify-lrat"}),
+    "conflict_budget": frozenset({"certify-lrat"}),
+    **dict.fromkeys(_DEFAULT_LIMITS, LRAT),
+})
 
 
 def add_options(parser: argparse.ArgumentParser) -> None:
@@ -31,7 +32,7 @@ def add_options(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--lrat-checker", type=Path, help="trusted binary LRAT checker executable")
     group.add_argument("--proof", type=Path, help="supply an existing binary LRAT proof instead of CaDiCaL")
     group.add_argument("--conflict-budget", type=int, help="CaDiCaL conflict limit (default 10000)")
-    for name, value in asdict(certificates.DEFAULT_LIMITS).items():
+    for name, value in _DEFAULT_LIMITS.items():
         group.add_argument("--" + name.replace("_", "-"), type=int, help=f"LRAT limit (default {value})")
 
 
@@ -61,7 +62,7 @@ def validate(args: argparse.Namespace) -> None:
             raise ValueError("--conflict-budget requires --cadical and a nonnegative value")
     elif args.evidence is None:
         raise ValueError("replay-lrat requires --evidence")
-    for name in (*asdict(certificates.DEFAULT_LIMITS), "native_timeout"):
+    for name in (*_DEFAULT_LIMITS, "native_timeout"):
         value = getattr(args, name)
         if value is not None and not 1 <= value <= core.MAX_INTEGER:
             raise ValueError(f"--{name.replace('_', '-')} must be positive")
@@ -79,8 +80,7 @@ def run_lrat(args: argparse.Namespace, instance: core.Instance, inputs: dict[str
              payload: object, pool_limits: dict[str, int] | None) -> dict[str, Any]:
     backend = certificates.Backend.from_executables(
         args.native_output, checker=args.lrat_checker, producer=args.cadical)
-    limits = certificates.Limits(**{key: getattr(args, key) or value
-                                    for key, value in asdict(certificates.DEFAULT_LIMITS).items()})
+    limits = certificates.Limits(**{key: getattr(args, key) or value for key, value in _DEFAULT_LIMITS.items()})
     timeout = args.native_timeout or 30
     if args.action == "replay-lrat":
         return certificates.replay(instance, payload, backend, limits=limits, timeout=timeout, input_sha256=inputs)

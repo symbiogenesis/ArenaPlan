@@ -26,11 +26,11 @@ from arenaplan import core as planner
 
 ENCODING_VERSION = "portable-placement-one-hot-height-vector-v1"
 # These fields bind existing receipt consumers to the scope of the experiment.
-_EVIDENCE_SCOPE = (
-    ("evidence_tier", "portable-static-memory-experiment"),
-    ("grounds_refinement", False),
-    ("admitted_verdict", False),
-    ("instance_lrat_replayed_by_rocq", False),
+_EVIDENCE_SCOPE = frozendict(
+    evidence_tier="portable-static-memory-experiment",
+    grounds_refinement=False,
+    admitted_verdict=False,
+    instance_lrat_replayed_by_rocq=False,
 )
 
 

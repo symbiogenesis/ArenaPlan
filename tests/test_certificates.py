@@ -190,6 +190,11 @@ class TestEncoding(unittest.TestCase):
                 continue
             raise AssertionError("unbound certificate metadata reached external replay")
 
+    def test_evidence_scope_is_detached_from_policy(self) -> None:
+        scope = cert.evidence_scope()
+        scope["grounds_refinement"] = True
+        self.assertIs(cert.evidence_scope()["grounds_refinement"], False)
+
     def test_encoding_identity_and_staging(self) -> None:
         instance = _instance([_buffer("x", 1)], 2)
         placement = [{"id": "x", "pool": "a", "offset": 1}]

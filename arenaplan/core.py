@@ -23,11 +23,11 @@ from typing import Any
 MAX_INTEGER = (1 << 63) - 1
 CHECKER_VERSION = "portable-memory-checker-v2"
 CLAIM_VERSION = "arenaplan-claim-v2"
-_GUARANTEES = {
+_GUARANTEES = frozendict({
     "baseline": "selected pool heights <= checked retained baseline in every pool",
     "total-only": "individual pools may grow only for a strictly smaller total than the checked baseline",
-}
-_BASELINE_FIELDS = {"baseline_placement", "baseline_pool_heights", "non_regression"}
+})
+_BASELINE_FIELDS = frozenset({"baseline_placement", "baseline_pool_heights", "non_regression"})
 MODEL = "fixed-byte-extents-half-open-unions-direct-aliases-v1"
 
 
