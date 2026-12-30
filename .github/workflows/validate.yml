@@ -197,11 +197,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: '3.14.4'
+          python-version: '3.15'
       - run: python -m pip install "uv==${{ env.UV_VERSION }}"
-      - run: uv pip install --system --torch-backend cpu torch==2.14.0 executorch==1.5.1
-      - run: python -m benchmarks.executorch_run
-      - run: cat benchmarks/residual.json
+      - run: uv pip install --system --torch-backend cpu torch==2.16.0 executorch==1.7.0
+      - run: python -m benchmarks.executorch_run --output "$RUNNER_TEMP/residual.json"
+      - run: cat "$RUNNER_TEMP/residual.json"
 
   lrat:
     name: CaDiCaL and binary LRAT replay (manual and tags)

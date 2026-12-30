@@ -56,7 +56,7 @@ third-party notices and describe any imported material in [NOTICE](NOTICE).
 | idealloc | Build the [pinned bridge](docs/adapters.md#idealloc) with Rust and Cargo. Pass the reviewed executable digest to the adapter. |
 | SuperMalloc | Follow the [OmniMalloc guide](docs/omnimalloc.md) with a compatible 1.0.0 wheel. The retained layouts replay offline. |
 | PyPTO and dsa-solver | Follow the [pinned corpus and C++17 build instructions](docs/pypto.md). The driver accepts a reviewed executable digest. |
-| MiniMalloc and ExecuTorch | Follow the [MiniMalloc build](docs/minimalloc.md). For ExecuTorch, run `python -m benchmarks.executorch_run` on Linux ARM64 with Python 3.14.4, ExecuTorch 1.5.1 and PyTorch 2.14.0 CPU. See [interface pins and supported subsets](docs/adapters.md). |
+| MiniMalloc and ExecuTorch | Follow the [MiniMalloc build](docs/minimalloc.md) or the [ExecuTorch CPU export](docs/benchmarks.md#reproduce-the-measurements) on Linux ARM64 with ExecuTorch 1.7.0 and PyTorch 2.16.0 CPU. See [interface pins and supported subsets](docs/adapters.md). |
 | LRAT | Follow the [certificate guide](docs/certificates.md) with Linux `prlimit`, CaDiCaL and a compatible `lrat_isa` checker. Keep the proof, query and receipt together. |
 
 The validation workflow builds the distributions once. Its Linux, Windows

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* The [ExecuTorch adapter](docs/adapters.md#executorch) now checks the
+  1.7.0 interface and runs with PyTorch 2.16.0 CPU.
 * [Interval packing](docs/search.md#automatic-interval-packing) reuses
   block heights across search steps and updates only overlapping blocks.
 * Search and certification now skip loading the [alignment bounds](docs/planning.md#certification-and-replay)

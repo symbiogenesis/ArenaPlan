@@ -17,13 +17,13 @@
     ]
   },
   "executorch": {
-    "license_url": "https://github.com/pytorch/executorch/blob/3b60683923245cf472b7323426920e15623ba361/LICENSE",
+    "license_url": "https://github.com/pytorch/executorch/blob/4cf3601e4004596aa520e0e4d48de8c2d84a5208/LICENSE",
     "boundary": "MemoryPlanningAlgorithmSuite algorithm callback -> MemoryAlgoResult",
-    "sha256": "f141012f46c9a2d409fe22d1629b6bede532fcbc4f6405e0dfef6178c8a32550",
+    "sha256": "6972d86d2f30776fb15f6f5d6e1d7b474c617ad489855c093cf4f2208c2d8deb",
     "license": "BSD-3-Clause",
-    "commit": "3b60683923245cf472b7323426920e15623ba361",
-    "tag": "v1.5.1",
-    "identity_scope": "The sha256 is the file's bytes at the tag and in executorch 1.5.1's Linux and macOS wheels; the win_amd64 wheel stores CRLF line endings and does not match.",
+    "commit": "4cf3601e4004596aa520e0e4d48de8c2d84a5208",
+    "tag": "v1.7.0",
+    "identity_scope": "The sha256 is the file's bytes at the tag and in executorch 1.7.0's Linux and macOS wheels. The win_amd64 wheel stores CRLF line endings and does not match.",
     "interface": "exir/memory_planning.py"
   },
   "schema_version": 1,

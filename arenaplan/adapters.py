@@ -23,11 +23,11 @@ from urllib.request import urlopen
 from arenaplan.core import Instance, Placement, parse_instance, plan, pool_heights
 
 MINIMALLOC_COMMIT = "9f5cf810fec4494df473c23cffd0567989e81b69"
-# Tag v1.5.1. PyPI executorch 1.5.1's Linux and macOS wheels ship these exact
+# Tag v1.7.0. PyPI executorch 1.7.0's Linux and macOS wheels ship these exact
 # exir/memory_planning.py bytes; its win_amd64 wheel stores them with CRLF line
 # endings, so the byte identity deliberately refuses that installation.
-EXECUTORCH_COMMIT = "3b60683923245cf472b7323426920e15623ba361"
-EXECUTORCH_SHA256 = "f141012f46c9a2d409fe22d1629b6bede532fcbc4f6405e0dfef6178c8a32550"
+EXECUTORCH_COMMIT = "4cf3601e4004596aa520e0e4d48de8c2d84a5208"
+EXECUTORCH_SHA256 = "6972d86d2f30776fb15f6f5d6e1d7b474c617ad489855c093cf4f2208c2d8deb"
 INT64_MAX = (1 << 63) - 1
 INT64_MIN = -(1 << 63)
 
@@ -551,7 +551,7 @@ def executorch_algorithm(*, work_budget: int = 0) -> ExecuTorchAlgorithm:
     actual = hashlib.sha256(Path(upstream.__file__).read_bytes()).hexdigest()
     if actual != EXECUTORCH_SHA256:
         raise UnsupportedAdapterError(f"ExecuTorch memory_planning.py must match {EXECUTORCH_COMMIT} "
-                                      "(executorch 1.5.1's Linux or macOS wheel bytes)")
+                                      "(executorch 1.7.0's Linux or macOS wheel bytes)")
     return ExecuTorchAlgorithm(cast(ExecuTorchModule, cast(object, upstream)),
                               work_budget=work_budget)
 

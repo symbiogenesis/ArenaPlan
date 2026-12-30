@@ -44,7 +44,7 @@ suite = MemoryPlanningAlgorithmSuite(algo_list=[algorithm])
 ```
 
 The factory checks the exact source bytes of `exir/memory_planning.py`
-against the pinned v1.5.1 interface. The reviewed Linux and macOS wheels
+against the [pinned v1.7.0 interface](../arenaplan/native/interfaces.json). The reviewed Linux and macOS wheels
 match. The Windows x86-64 wheel uses different line endings and is refused.
 The check covers that file only.
 

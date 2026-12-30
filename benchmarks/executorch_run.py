@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Opt-in ExecuTorch integration and greedy comparison on single-pool traces."""
 
+import argparse
 import hashlib
 import json
 from importlib.metadata import version
@@ -108,5 +109,8 @@ def exercise() -> dict:
 
 
 if __name__ == "__main__":
-    Path(__file__).with_name("residual.json").write_text(
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path(__file__).with_name("residual.json"),
+                        help="save the new trace here instead of replacing benchmarks/residual.json")
+    parser.parse_args().output.write_text(
         json.dumps(exercise(), indent=2) + "\n", encoding="utf-8", newline="\n")

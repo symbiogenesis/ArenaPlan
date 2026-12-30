@@ -351,15 +351,15 @@ are synthetic and separate from this table.
 From the repository root, regenerate the audio and residual traces with
 the following commands. The recorded Linux build used Python 3.14.4 for
 ExecuTorch 1.5.1 at revision `3b60683923245cf472b7323426920e15623ba361`
-and PyTorch 2.14.0 CPU. Use a matching runtime build for the native
-bindings. The [adapter](adapters.md#executorch) checks the planning source
-digest before use.
+and PyTorch 2.14.0 CPU. The current [adapter](adapters.md#executorch)
+checks the ExecuTorch 1.7.0 planning source digest. Save the new export
+separately to preserve the original instance digest for offline replay.
 
 ```sh
 python -m benchmarks.audio
-uv venv --python 3.14.4 build/exir
-uv pip install --python build/exir/bin/python --torch-backend cpu torch==2.14.0 executorch==1.5.1
-build/exir/bin/python -m benchmarks.executorch_run
+uv venv --python 3.15 build/exir
+uv pip install --python build/exir/bin/python --torch-backend cpu torch==2.16.0 executorch==1.7.0
+build/exir/bin/python -m benchmarks.executorch_run --output build/exir/residual.json
 ```
 
 Follow the instructions for the [model traces](models.md), [TFLM
