@@ -40,6 +40,54 @@ packing because every buffer can start at zero in isolation and the
 live peak covers every individual size. [Differential tests](../tests/test_interval_greedy.py)
 compare both paths, including tight limits and interrupted searches.
 
+## HoldFast first fit
+
+The optional [HoldFast functions](../arenaplan/native/first_fit.hf) decide
+when two lifetimes and byte spans overlap, how far to move the candidate
+to restore alignment, and whether it fits. The [Python adapter](../arenaplan/holdfast.py)
+orders buffers by decreasing size, visits occupied spans in address order
+and returns the offsets in input order. It checks the entire proposal
+with ArenaPlan's independent placement checker.
+
+Use one unreserved pool and 1–64 positive-sized buffers, each with one
+lifetime after normalization. Views, fixed offsets and explicit conflicts
+are unsupported. The adapter makes one bounded static evaluation per
+preceding buffer and one fit decision per new buffer. This prototype
+uses the checked parser and evaluator. It has no native speed or proof
+claim. The [separate placement comparison](cross-check.md) exercises
+HoldFast's existing checker.
+
+Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/fd5e1735f4cf0bdedf55702de460873c8f197775)
+with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/fd5e1735f4cf0bdedf55702de460873c8f197775/tools/README.md#native-tooling).
+The driver imports Python code from that checkout. From ArenaPlan on
+Windows with WSL configured, run
+
+```sh
+python -B scripts/check_holdfast.py --holdfast-root ../HoldFast
+```
+
+The [driver](../scripts/check_holdfast.py) compares the result with Python
+first fit, including failure to find a gap. The default [pipeline](../examples/instance.json)
+uses seven bytes. Pass `--instance FILE` for another portable instance.
+A disagreement, unsupported input or evaluator error fails the command.
+If both searches run out of space, the result is `unknown`. Another order
+may fit. Set `ARENAPLAN_HOLDFAST_ROOT` to the trusted checkout when running
+`python -m unittest tests.test_holdfast` to include the [evaluator tests](../tests/test_holdfast.py).
+
+To use the candidate with the [Python example](../README.md#python-api),
+make the trusted checkout's `tools` directory importable in the HoldFast
+environment and pass the evaluator explicitly.
+
+```python
+import toolchain
+from arenaplan.holdfast import HoldFastCandidate
+
+result = ap.plan(instance, baseline, candidates=[HoldFastCandidate(toolchain.evaluate)])
+```
+
+A rejected proposal or evaluation failure leaves the checked baseline
+available. The default planner has no HoldFast dependency.
+
 ## Automatic interval packing
 
 When the cheapest checked candidate still exceeds the search lower bound

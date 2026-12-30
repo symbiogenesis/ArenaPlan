@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* The optional [HoldFast first-fit candidate](docs/search.md#holdfast-first-fit)
+  proposes layouts for up to 64 single-interval buffers in one pool.
+  ArenaPlan checks each layout before using it.
+
 * ArenaPlan now requires **Python 3.15 or newer**. Common commands defer
   loading optional adapters and contract tools. Interval checks and
   [contour packing](docs/search.md#automatic-interval-packing) use

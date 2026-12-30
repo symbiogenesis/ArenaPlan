@@ -35,7 +35,7 @@ def check_archives(wheel: Path, sdist: Path) -> dict[str, str]:
     licenses = {"LICENSE.md", "LICENSE-docs.md", "NOTICE"}
     package = {"arenaplan/py.typed"}
     package.update(path.relative_to(ROOT).as_posix() for path in (ROOT / "arenaplan").rglob("*")
-                   if path.suffix in {".py", ".cpp", ".h", ".rs", ".json", ".v"})
+                   if path.suffix in {".py", ".cpp", ".h", ".rs", ".json", ".v", ".hf"})
     if not any(name.endswith(".v") for name in package) or not any(
             name.endswith(".cpp") for name in package):
         raise ValueError("checkout lacks proof or native source files")

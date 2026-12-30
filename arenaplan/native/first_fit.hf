@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+module FirstFit;
+
+/// Visit occupied spans in increasing address order. Only simultaneous
+/// use of the same bytes can advance the first candidate address.
+public Nat Advance(Nat offset, Nat size, Nat alignment, Nat start, Nat end,
+                   Nat left, Nat right, Nat otherStart, Nat otherEnd)
+{
+    let live = start < otherEnd && otherStart < end;
+    let overlap = offset < right && left < offset + size;
+    if (live && overlap && alignment != 0)
+    {
+        if (right % alignment == 0)
+        {
+            return right;
+        }
+        else
+        {
+            return (right / alignment + 1) * alignment;
+        }
+    }
+    else
+    {
+        return offset;
+    }
+}
+
+/// A slot ending exactly at the pool boundary still fits.
+public bool Fits(Nat offset, Nat size, Nat alignment, Nat capacity)
+{
+    return 0 < size && alignment != 0 && offset % alignment == 0 && offset + size <= capacity;
+}

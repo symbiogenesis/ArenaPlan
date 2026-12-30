@@ -92,6 +92,7 @@ after your code returns.
 
 - [Input format](docs/planning.md#input-format) and [verification](docs/planning.md#certification-and-replay)
 - [Pool limits](docs/planning.md#when-a-pool-may-grow) and [buffer lifetimes](docs/contracts.md)
+- [HoldFast first fit](docs/search.md#holdfast-first-fit) and [placement cross-checks](docs/cross-check.md)
 - [Multi-pool bounds](docs/pool-bounds.md), [large intervals](docs/large-intervals.md) and [reuse costs](docs/reuse.md)
 - [SAT certificates](docs/certificates.md) and [reproducible stress cases](docs/stress.md)
 - [Interactive viewer](docs/viewer.md) and [planner integrations](docs/adapters.md)

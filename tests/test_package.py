@@ -42,7 +42,7 @@ raise SystemExit(status)
         loaded = set(result.stdout.splitlines()[-1].split())
         self.assertIn("arenaplan._search", loaded)
         self.assertFalse(loaded & {"arenaplan.adapters", "arenaplan.idealloc", "arenaplan.contracts",
-                                   "arenaplan.resources", "arenaplan._corpus", "arenaplan._packing",
+                                   "arenaplan.resources", "arenaplan.holdfast", "arenaplan._corpus", "arenaplan._packing",
                                    "arenaplan._pool_bounds", "arenaplan._large_intervals"})
 
     def test_documented_pipeline(self) -> None:
@@ -98,7 +98,7 @@ raise SystemExit(status)
     def test_source_inventory(self) -> None:
         package = Path(arenaplan.__file__).resolve().parent
         files = {p.relative_to(package.parent).as_posix() for p in package.rglob("*")
-                 if p.suffix in {".py", ".v", ".h", ".cpp", ".json", ".rs"}}
+                 if p.suffix in {".py", ".v", ".h", ".cpp", ".json", ".rs", ".hf"}}
         self.assertEqual(set(cli.source_identity()), files)
 
     def test_demo_rejects_wrong_download_before_compiling(self) -> None:
