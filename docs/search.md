@@ -53,12 +53,12 @@ Use one unreserved pool and 1–64 positive-sized buffers, each with one
 lifetime after normalization. Views, fixed offsets and explicit conflicts
 are unsupported. The adapter makes one bounded static evaluation per
 preceding buffer and one fit decision per new buffer. This prototype
-uses the checked parser and evaluator. It has no native speed or proof
-claim. The [separate placement comparison](cross-check.md) exercises
+uses the checked parser and evaluator. The [first-fit proof](#first-fit-proof)
+covers the translated decisions. The [separate placement comparison](cross-check.md) exercises
 HoldFast's existing checker.
 
-Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/fd5e1735f4cf0bdedf55702de460873c8f197775)
-with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/fd5e1735f4cf0bdedf55702de460873c8f197775/tools/README.md#native-tooling).
+Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/7e5b32b9ccb2552c98c5a9388f06ecf4be4f310b)
+with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/7e5b32b9ccb2552c98c5a9388f06ecf4be4f310b/tools/README.md#native-tooling).
 The driver imports Python code from that checkout. From ArenaPlan on
 Windows with WSL configured, run
 
@@ -87,6 +87,48 @@ result = ap.plan(instance, baseline, candidates=[HoldFastCandidate(toolchain.eva
 
 A rejected proposal or evaluation failure leaves the checked baseline
 available. The default planner has no HoldFast dependency.
+
+### First-fit proof
+
+The [Rocq development](../arenaplan/proofs/HoldFastFirstFit.v) imports
+a fresh Gallina translation of the exact source bytes used by the
+candidate. It checks four results without additional axioms.
+
+* `fits_spec` characterizes acceptance by size, alignment and capacity.
+* `advance_spec` shows that one step from an aligned offset gives the
+  least aligned offset at or after it that avoids one occupied span.
+* `scan_spec` extends that result to any list sorted by starting address.
+  Lifetimes and byte ranges are half-open. Alignment must be positive.
+* `fit_exists` proves that scanning from zero and testing the final
+  offset succeeds exactly when this buffer fits among the fixed spans.
+
+The proof models the ordered scan in Rocq. It trusts the translation
+and leaves the evaluator, Python ordering and loop, and machine code
+outside its scope. First fit can still miss a layout. In five bytes,
+placing a three-byte buffer at zero leaves no room for a simultaneous
+two-byte buffer aligned to four. Placing the second buffer at zero and
+the first at two works. The [regression test](../tests/test_holdfast.py)
+checks that the feasible incumbent survives.
+
+Use HoldFast's locked Linux environment with Rocq 9.3.1 and the checked
+parser. After setting up the sibling checkout, run from ArenaPlan in
+Linux or WSL.
+
+```sh
+hf_python=$(python3 -B -c '
+from pathlib import Path
+import sys
+root = Path("../HoldFast").resolve()
+sys.path.insert(0, str(root / "tools"))
+from toolchain.toolenv import environment_dir
+print(environment_dir(root, "linux") / "bin/python")
+')
+"$hf_python" -B scripts/check_holdfast.py --holdfast-root ../HoldFast --prove
+```
+
+The command compares the example, rebuilds both proof units, audits
+`Print Assumptions` and runs `rocqchk`. Only a successful replay adds
+`rocq_checked` to the report.
 
 ## Automatic interval packing
 

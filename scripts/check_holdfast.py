@@ -3,9 +3,11 @@
 
 import argparse
 import json
+import subprocess
 import sys
 from importlib import import_module
 from pathlib import Path
+from types import ModuleType
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -15,9 +17,10 @@ from arenaplan.cli import read_json
 from arenaplan.holdfast import HoldFastCandidate, NoFit
 
 ROOT = Path(__file__).resolve().parents[1]
+THEOREMS = ("fits_spec", "advance_spec", "scan_spec", "fit_exists")
 
 
-def load(root: Path) -> HoldFastCandidate:
+def compiler_at(root: Path) -> ModuleType:
     tools = root.resolve(strict=True) / "tools"
     entry = tools / "toolchain" / "__init__.py"
     if not entry.is_file():
@@ -29,7 +32,33 @@ def load(root: Path) -> HoldFastCandidate:
         sys.path.pop(0)
     if not compiler.__file__ or not entry.samefile(compiler.__file__):
         raise ValueError("another HoldFast toolchain is already loaded")
-    return HoldFastCandidate(compiler.evaluate)
+    return compiler
+
+
+def load(root: Path) -> HoldFastCandidate:
+    return HoldFastCandidate(compiler_at(root).evaluate)
+
+
+def prove(gallina: str) -> None:
+    """Replay the scan theorems over a fresh translation of the candidate."""
+    ledger = import_module("toolchain.solver_ledger")
+    rocq = import_module("toolchain.rocq_cache")
+    proof = ROOT / "arenaplan/proofs/HoldFastFirstFit.v"
+    units = [("FirstFitSource.v", gallina), (proof.name, proof.read_text(encoding="utf-8"))]
+    for name, unit in units:
+        ledger.check_kernel_profile(unit)
+        if ledger.ledger(unit):
+            raise ValueError(f"unexpected assumptions in {name}")
+    axioms, _, _ = rocq.verify_gallina_units(
+        [(name, unit.encode()) for name, unit in units],
+        audit_imports=("HoldFastFirstFit",),
+        theorem_refs=[f"FirstFitProof.{name}" for name in THEOREMS],
+        module_name="FirstFitProof",
+        prefix="arenaplan-first-fit-",
+        use_cache=False,
+    )
+    if axioms:
+        raise ValueError(f"unexpected axioms: {axioms}")
 
 
 def compare(instance: Instance, candidate: HoldFastCandidate) -> Placement | None:
@@ -47,14 +76,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--holdfast-root", type=Path, required=True, help="trusted HoldFast checkout")
     parser.add_argument("--instance", type=Path, default=ROOT / "examples/instance.json")
+    parser.add_argument("--prove", action="store_true", help="verify the first-fit scan in Rocq")
     args = parser.parse_args()
     try:
         instance = parse_instance(read_json(args.instance, {}))
-        placement = compare(instance, load(args.holdfast_root))
-    except (ImportError, OSError, ValueError, RuntimeError) as error:
+        compiler = compiler_at(args.holdfast_root)
+        candidate = HoldFastCandidate(compiler.evaluate)
+        placement = compare(instance, candidate)
+        if args.prove:
+            prove(compiler.translate(candidate.source).gallina)
+    except (ImportError, OSError, ValueError, RuntimeError, subprocess.SubprocessError, AssertionError) as error:
         parser.error(str(error))
     print(json.dumps({
         "instance": instance.name,
+        **({"rocq_checked": THEOREMS} if args.prove else {}),
         "status": "unknown" if placement is None else "checked feasible",
         "placement": placement,
         "pool_heights": None if placement is None else pool_heights(instance, placement),

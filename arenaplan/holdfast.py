@@ -30,6 +30,11 @@ class HoldFastCandidate:
         self._evaluate = evaluate
         self._source = (Path(__file__).parent / "native/first_fit.hf").read_bytes()
 
+    @property
+    def source(self) -> bytes:
+        """The exact HoldFast bytes supplied to the evaluator."""
+        return self._source
+
     def __call__(self, instance: Instance) -> Placement:
         instance = _snapshot(instance)
         if not _search._simple_intervals(instance) or not 1 <= len(instance.buffers) <= 64:

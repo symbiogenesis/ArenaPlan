@@ -4,7 +4,9 @@
 
 * The optional [HoldFast first-fit candidate](docs/search.md#holdfast-first-fit)
   proposes layouts for up to 64 single-interval buffers in one pool.
-  ArenaPlan checks each layout before using it.
+  ArenaPlan checks each layout before using it. The optional
+  [Rocq replay](docs/search.md#first-fit-proof) verifies the earliest
+  aligned gap for each buffer with all preceding placements fixed.
 
 * ArenaPlan now requires **Python 3.15 or newer**. Common commands defer
   loading optional adapters and contract tools. Interval checks and

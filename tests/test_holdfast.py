@@ -58,6 +58,19 @@ class TestHoldFast(unittest.TestCase):
                 HoldFastCandidate(evaluate)(case)
         evaluate.assert_not_called()
 
+    @unittest.skipUnless(os.getenv("ARENAPLAN_HOLDFAST_PROVE"), "supply HoldFast with Rocq")
+    def test_proof_catches_translatable_wrong_decisions(self):
+        compiler = check_holdfast.compiler_at(Path(os.environ["ARENAPLAN_HOLDFAST_PROVE"]))
+        candidate = HoldFastCandidate(compiler.evaluate)
+        check_holdfast.prove(compiler.translate(candidate.source).gallina)
+        for correct, wrong in ((b"start < otherEnd", b"start <= otherEnd"),
+                               (b"size <= capacity", b"size < capacity")):
+            faulty = candidate.source.replace(correct, wrong)
+            self.assertNotEqual(faulty, candidate.source)
+            translation = compiler.translate(faulty)
+            with self.assertRaisesRegex(RuntimeError, "Rocq compilation of HoldFastFirstFit.v failed"):
+                check_holdfast.prove(translation.gallina)
+
     def test_missing_checkout(self):
         with self.assertRaisesRegex(ValueError, "missing HoldFast"):
             check_holdfast.load(EXAMPLES)
