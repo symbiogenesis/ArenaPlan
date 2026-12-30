@@ -238,6 +238,22 @@ class TestHoldFast(unittest.TestCase):
             before = frame.copy()
             self.assertEqual(sweep(backing, size, n, dense), 16386)
             self.assertEqual(frame, before)
+        # Damage rows and late event slots that the sweep can finish without consuming.
+        index = Struct("<I")
+        starts, ends = Struct("<II").unpack_from(frame, dense * record.size)
+        last = (dense - 1) * record.size
+        word = Struct("<Q")
+        for codec, pos, value in (
+            (word, last, 0), (word, last + 8, 1 << 63), (word, last + 24, 0),
+            (index, (starts + dense - 1) * 4, 0), (index, (ends + dense - 1) * 4, dense),
+            (index, (ends + dense - 1) * 4, dense - 2),
+        ):
+            saved, = codec.unpack_from(frame, pos)
+            codec.pack_into(frame, pos, value)
+            before = frame.copy()
+            self.assertEqual(sweep(backing, length, dense, dense), 16386)
+            self.assertEqual(frame, before)
+            codec.pack_into(frame, pos, saved)
         self.assertEqual(sweep(backing, length, dense, dense - 1), dense - 1)
         self.assertEqual(sweep(backing, length, dense, dense), dense)
         self.assertEqual(frame[length:], guard)

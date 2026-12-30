@@ -233,7 +233,10 @@ or 16386 for invalid input.
 For dense inputs the first call leaves two orders in the same workspace.
 Acquisitions sort by start, descending alignment, descending size and input
 index. Releases sort by end. A second call runs the [HoldFast time
-sweep](../arenaplan/native/sweep.hf). Releases win ties. Live buffers form
+sweep](../arenaplan/native/sweep.hf). It checks every row and requires
+each event order to contain exactly one in-range index per buffer in
+strict order, including index tie breaks, before any write. Releases
+win ties. Live buffers form
 a doubly linked list in address order. Each nonempty gap is identified by
 its predecessor and indexed by width and address. Binary search finds the
 first hole of sufficient width. After eight failed alignment probes, the

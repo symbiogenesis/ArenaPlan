@@ -406,6 +406,69 @@ private usize Run(ref Span<byte> data, usize count, u64 capacity, usize starts, 
     return 16386usize;
 }
 
+/// The event tables cross an ABI boundary. Strict order on count valid
+/// indices establishes uniqueness and coverage without a separate bitmap.
+private bool Ordered(in Span<byte> data, usize left, usize right, bool starts)
+    ~> reads(data)
+{
+    let field = if (starts) 16usize else 24usize;
+    let x = Field(in data, left, field);
+    let y = Field(in data, right, field);
+    if (x != y)
+    {
+        return x < y;
+    }
+    if (starts)
+    {
+        let a = Field(in data, left, 8usize);
+        let b = Field(in data, right, 8usize);
+        if (a != b)
+        {
+            return a > b;
+        }
+        let p = Field(in data, left, 0usize);
+        let q = Field(in data, right, 0usize);
+        if (p != q)
+        {
+            return p > q;
+        }
+    }
+    return left < right;
+}
+
+private bool ValidEvents(in Span<byte> data, usize count, usize starts, usize ends)
+    ~> reads(data)
+{
+    var usize prevStart = count;
+    var usize prevEnd = count;
+    foreach (let i in 0usize..count)
+    {
+        let size = Field(in data, i, 0usize);
+        let step = Field(in data, i, 8usize);
+        let start = Field(in data, i, 16usize);
+        let end = Field(in data, i, 24usize);
+        if (size == 0u64 || size > 0x7FFFFFFFFFFFFFFFu64 ||
+            step == 0u64 || step > 0x7FFFFFFFFFFFFFFFu64 ||
+            start >= end || end > 0x7FFFFFFFFFFFFFFFu64)
+        {
+            return false;
+        }
+        let a = Index(in data, starts.SaturatingAdd(i));
+        let b = Index(in data, ends.SaturatingAdd(i));
+        if (a >= count || b >= count)
+        {
+            return false;
+        }
+        if (i != 0usize && (!Ordered(in data, prevStart, a, true) || !Ordered(in data, prevEnd, b, false)))
+        {
+            return false;
+        }
+        prevStart = a;
+        prevEnd = b;
+    }
+    return true;
+}
+
 /// Input is the dense frame prepared by PlaceSparse. Return the count
 /// on success, the failed row if no gap fits, or 16386 on invalid state.
 public usize SweepRows(ref Span<byte> data, usize count, u64 capacity)
@@ -420,6 +483,10 @@ public usize SweepRows(ref Span<byte> data, usize count, u64 capacity)
     let ends = Index(in data, count.SaturatingMul(10usize).SaturatingAdd(1usize));
     if ((starts != count.SaturatingMul(11usize) && starts != count.SaturatingMul(12usize)) ||
         (ends != count.SaturatingMul(13usize) && ends != count.SaturatingMul(14usize)))
+    {
+        return 16386usize;
+    }
+    if (!ValidEvents(in data, count, starts, ends))
     {
         return 16386usize;
     }
