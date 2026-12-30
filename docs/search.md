@@ -92,7 +92,7 @@ available. The default planner has no HoldFast dependency.
 
 The [Rocq development](../arenaplan/proofs/HoldFastFirstFit.v) imports
 a fresh Gallina translation of the exact source bytes used by the
-candidate. It checks four results without additional axioms.
+candidate. It checks the following results without additional axioms.
 
 * `fits_spec` characterizes acceptance by size, alignment and capacity.
 * `advance_spec` shows that one step from an aligned offset gives the
@@ -101,6 +101,8 @@ candidate. It checks four results without additional axioms.
   Lifetimes and byte ranges are half-open. Alignment must be positive.
 * `fit_exists` proves that scanning from zero and testing the final
   offset succeeds exactly when this buffer fits among the fixed spans.
+* `bounded_fits` and `bounded_advance` show that saturating arithmetic
+  preserves these decisions under the [native input bounds](#native-first-fit).
 
 The proof models the ordered scan in Rocq. It trusts the translation
 and leaves the evaluator, Python ordering and loop, and machine code
@@ -129,6 +131,51 @@ print(environment_dir(root, "linux") / "bin/python")
 The command compares the example, rebuilds both proof units, audits
 `Print Assumptions` and runs `rocqchk`. Only a successful replay adds
 `rocq_checked` to the report.
+
+### Native first fit
+
+On LP64 Linux or WSL, `--native` builds the
+[bounded HoldFast functions](../arenaplan/native/first_fit_u64.hf)
+and compares their placement or no-fit result with the evaluator and
+Python. Use the [proof environment](#first-fit-proof) above and a C11
+compiler on `PATH` as `cc`. HoldFast's own runner must have initialized
+its pinned CheriAsm package. The comparison checks that pin offline.
+
+```sh
+"$hf_python" -B scripts/check_holdfast.py --holdfast-root ../HoldFast --native --prove
+ARENAPLAN_HOLDFAST_ROOT=../HoldFast ARENAPLAN_HOLDFAST_NATIVE=../HoldFast \
+  ARENAPLAN_HOLDFAST_PROVE=../HoldFast "$hf_python" -B -m unittest -v tests.test_holdfast
+```
+
+To use native decisions without the evaluator, make the trusted sibling
+checkout's `tools` directory importable in that environment, for example
+with `PYTHONPATH=../HoldFast/tools`. Reuse the candidate across calls
+to the [Python API](../README.md#python-api).
+
+```python
+from pathlib import Path
+from toolchain.sync_lowering import lower_file
+from arenaplan.holdfast import NativeHoldFastCandidate
+
+candidate = NativeHoldFastCandidate(Path("../HoldFast"), lower_file)
+result = ap.plan(instance, baseline, candidates=[candidate])
+```
+
+Construction checks the source and generated C digests against HoldFast's
+lowering receipt. It builds and loads a temporary shared library in the
+current process. Use a trusted checkout and compiler. Python validates
+the input, visits the spans in order and checks the final placement.
+The native functions decide whether to advance, how far to round up and
+whether the slot fits.
+
+Numeric input fields are at most 2⁶³ − 1. Rounding up can take an offset
+above that value. Adding the size can then exceed the `u64` limit.
+Saturating at 2⁶⁴ − 1 preserves refusal because every valid capacity is
+smaller. The [tests](../tests/test_holdfast.py) cover both boundaries,
+a full pool, 64 simultaneous buffers and two deliberately incorrect
+pure functions. The proof covers the mathematical saturation rules.
+The correspondence to the separate `u64` source and the compiled library
+is tested by comparison. No native timing claim follows from this check.
 
 ## Automatic interval packing
 

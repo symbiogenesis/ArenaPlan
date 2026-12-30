@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Optional interval first fit using a caller-supplied HoldFast evaluator."""
+"""Optional interval first fit using evaluated or compiled HoldFast decisions."""
 
 from bisect import insort
 from collections.abc import Callable
@@ -35,33 +35,102 @@ class HoldFastCandidate:
         """The exact HoldFast bytes supplied to the evaluator."""
         return self._source
 
-    def __call__(self, instance: Instance) -> Placement:
-        instance = _snapshot(instance)
-        if not _search._simple_intervals(instance) or not 1 <= len(instance.buffers) <= 64:
-            raise UnsupportedError("HoldFast requires 1–64 simple interval buffers in one pool")
-        pool, = instance.pools
-        placed: list[tuple[int, int, int, int]] = []
-        offsets: dict[str, int] = {}
-        for b in sorted(instance.buffers, key=lambda b: -b.size):
-            start, end = b.intervals[0]
-            offset = 0
-            for left, right, other_start, other_end in placed:
-                # Only validated naturals enter the expression. Names stay in Python.
-                call = (f"Advance({offset}, {b.size}, {b.alignment}, {start}, {end}, "
-                        f"{left}, {right}, {other_start}, {other_end})")
-                offset = self._evaluate(self._source, call, "Nat").value
-                if type(offset) is not int or offset < 0:
-                    raise PlannerError("HoldFast returned an invalid offset")
-            call = f"Fits({offset}, {b.size}, {b.alignment}, {pool.capacity})"
-            fits = self._evaluate(self._source, call, "bool").value
-            if type(fits) is not bool:
-                raise PlannerError("HoldFast returned an invalid fit decision")
-            if not fits:
-                raise NoFit(f"HoldFast first fit exhausted capacity at {b.id}")
-            insort(placed, (offset, offset + b.size, start, end))
-            offsets[b.id] = offset
+    def _advance(self, *values: int) -> int:
+        call = f"Advance({', '.join(map(str, values))})"
+        return self._evaluate(self.source, call, "Nat").value
 
-        rows = [{"id": b.id, "pool": pool.id, "offset": offsets[b.id]} for b in instance.buffers]
-        if findings := _check_placement(instance, rows):
-            raise PlannerError("HoldFast placement refused: " + "; ".join(findings))
-        return rows
+    def _fits(self, *values: int) -> bool:
+        call = f"Fits({', '.join(map(str, values))})"
+        return self._evaluate(self.source, call, "bool").value
+
+    def __call__(self, instance: Instance) -> Placement:
+        return _place(instance, self._advance, self._fits)
+
+
+# HoldFast emits static inline functions. Export only the two typed entry points.
+_EXPORTS = """
+#include <limits.h>
+_Static_assert(ULONG_MAX == 18446744073709551615UL, "HoldFast u64 requires 64-bit unsigned long");
+typedef unsigned long word;
+word ap_advance(word pos, word size, word step, word start, word end,
+                word left, word right, word other_start, word other_end) {
+    return Advance(pos, size, step, start, end, left, right, other_start, other_end);
+}
+int ap_fits(word pos, word size, word step, word capacity) {
+    return Fits(pos, size, step, capacity);
+}
+"""
+
+
+class NativeHoldFastCandidate:
+    """Build once with the trusted HoldFast lower_file function and Linux C compiler."""
+
+    def __init__(self, root: Path, lower_file: Callable[..., dict[str, object]]) -> None:
+        import ctypes
+        import hashlib
+        import subprocess
+        import sys
+        import tempfile
+
+        if sys.platform != "linux" or ctypes.sizeof(ctypes.c_ulong) != 8:
+            raise UnsupportedError("native HoldFast requires LP64 Linux or WSL")
+        source = Path(__file__).parent / "native/first_fit_u64.hf"
+        with tempfile.TemporaryDirectory(prefix="arenaplan-holdfast-") as tmp:
+            output = Path(tmp) / "first_fit.c"
+            library = Path(tmp) / "first_fit.so"
+            receipt = lower_file(root.resolve(), source, output_c=output)
+            body = output.read_bytes()
+            if (receipt.get("source_sha256") != hashlib.sha256(source.read_bytes()).hexdigest()
+                    or receipt.get("lowered_c_sha256") != hashlib.sha256(body).hexdigest()):
+                raise PlannerError("HoldFast lowering receipt mismatch")
+            subprocess.run(
+                ["cc", "-std=c11", "-O2", "-fPIC", "-shared", "-x", "c", "-", "-o", str(library)],
+                input=body + _EXPORTS.encode(), check=True, timeout=60,
+            )
+            self._lib = ctypes.CDLL(str(library))
+        self._lib.ap_advance.argtypes = [ctypes.c_ulong] * 9
+        self._lib.ap_advance.restype = ctypes.c_ulong
+        self._lib.ap_fits.argtypes = [ctypes.c_ulong] * 4
+        self._lib.ap_fits.restype = ctypes.c_int
+
+    def _fits(self, *values: int) -> bool:
+        result = self._lib.ap_fits(*values)
+        if result not in (0, 1):
+            raise PlannerError("HoldFast returned an invalid fit decision")
+        return result == 1
+
+    def __call__(self, instance: Instance) -> Placement:
+        return _place(instance, self._lib.ap_advance, self._fits)
+
+
+def _place(instance: Instance, advance: Callable[..., int],
+           fits_slot: Callable[..., bool]) -> Placement:
+    # Revalidate every input before building expressions or converting to machine words.
+    instance = _snapshot(instance)
+    if not _search._simple_intervals(instance) or not 1 <= len(instance.buffers) <= 64:
+        raise UnsupportedError("HoldFast requires 1–64 simple interval buffers in one pool")
+    pool, = instance.pools
+    placed: list[tuple[int, int, int, int]] = []
+    offsets: dict[str, int] = {}
+    for b in sorted(instance.buffers, key=lambda b: -b.size):
+        start, end = b.intervals[0]
+        offset = 0
+        for left, right, other_start, other_end in placed:
+            offset = advance(offset, b.size, b.alignment, start, end,
+                             left, right, other_start, other_end)
+            if type(offset) is not int or offset < 0:
+                raise PlannerError("HoldFast returned an invalid offset")
+        fits = fits_slot(offset, b.size, b.alignment, pool.capacity)
+        if type(fits) is not bool:
+            raise PlannerError("HoldFast returned an invalid fit decision")
+        if not fits:
+            raise NoFit(f"HoldFast first fit exhausted capacity at {b.id}")
+        if offset + b.size > pool.capacity:
+            raise PlannerError("HoldFast accepted an out-of-bounds placement")
+        insort(placed, (offset, offset + b.size, start, end))
+        offsets[b.id] = offset
+
+    rows = [{"id": b.id, "pool": pool.id, "offset": offsets[b.id]} for b in instance.buffers]
+    if findings := _check_placement(instance, rows):
+        raise PlannerError("HoldFast placement refused: " + "; ".join(findings))
+    return rows

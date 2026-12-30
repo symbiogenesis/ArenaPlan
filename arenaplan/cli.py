@@ -80,7 +80,7 @@ def source_identity() -> dict[str, str]:
              "proofs/MemoryPlannerResources.v", "proofs/MemoryPlannerCertificates.v",
              "proofs/MemoryPlannerPlacement.v", "proofs/MemoryPlannerQuery.v", "native/interfaces.json",
              "idealloc.py", "supermalloc.py", "native/idealloc/bridge.rs",
-             "holdfast.py", "native/first_fit.hf", "proofs/HoldFastFirstFit.v",
+             "holdfast.py", "native/first_fit.hf", "native/first_fit_u64.hf", "proofs/HoldFastFirstFit.v",
              "certificates.py", "_bitcnf.py", "native/certificates/checker_main.cpp",
              "native/tflm_demo.cpp", "native/tflm_checked_plan.h")
     return {f"arenaplan/{name}": hashlib.sha256((package / name).read_bytes()).hexdigest()

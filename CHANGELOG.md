@@ -7,6 +7,8 @@
   ArenaPlan checks each layout before using it. The optional
   [Rocq replay](docs/search.md#first-fit-proof) verifies the earliest
   aligned gap for each buffer with all preceding placements fixed.
+  [Native first fit](docs/search.md#native-first-fit) compiles the
+  bounded HoldFast functions on LP64 Linux and WSL.
 
 * ArenaPlan now requires **Python 3.15 or newer**. Common commands defer
   loading optional adapters and contract tools. Interval checks and

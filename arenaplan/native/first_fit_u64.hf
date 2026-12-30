@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: Apache-2.0
+module FirstFitU64;
+
+/// ArenaPlan bounds all input fields by 2^63 - 1. While offset < right,
+/// offset + size fits in u64. Rounding advances by less than alignment.
+public u64 Advance(u64 offset, u64 size, u64 alignment, u64 start, u64 end,
+                   u64 left, u64 right, u64 otherStart, u64 otherEnd)
+{
+    let live = start < otherEnd && otherStart < end;
+    let overlap = offset < right && left < offset.SaturatingAdd(size);
+    if (live && overlap && alignment != 0)
+    {
+        if (right % alignment == 0)
+        {
+            return right;
+        }
+        else
+        {
+            return (right / alignment).SaturatingAdd(1u64).SaturatingMul(alignment);
+        }
+    }
+    else
+    {
+        return offset;
+    }
+}
+
+/// A rounded offset can exceed the pool. Even if the sum saturates,
+/// it remains greater than every admitted capacity.
+public bool Fits(u64 offset, u64 size, u64 alignment, u64 capacity)
+{
+    return 0 < size && alignment != 0 && offset % alignment == 0
+        && offset.SaturatingAdd(size) <= capacity;
+}

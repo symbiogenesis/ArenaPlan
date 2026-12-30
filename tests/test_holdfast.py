@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from arenaplan import PlannerError, UnsupportedError, parse_instance, plan
-from arenaplan.holdfast import HoldFastCandidate
+from arenaplan.holdfast import HoldFastCandidate, NativeHoldFastCandidate
 from scripts import check_holdfast
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -70,6 +70,49 @@ class TestHoldFast(unittest.TestCase):
             translation = compiler.translate(faulty)
             with self.assertRaisesRegex(RuntimeError, "Rocq compilation of HoldFastFirstFit.v failed"):
                 check_holdfast.prove(translation.gallina)
+
+    @unittest.skipUnless(os.getenv("ARENAPLAN_HOLDFAST_NATIVE"), "supply HoldFast in Linux or WSL")
+    def test_native_candidate(self):
+        root = Path(os.environ["ARENAPLAN_HOLDFAST_NATIVE"])
+        native = check_holdfast.load_native(root)
+        evaluated = check_holdfast.load(root)
+        selected = plan(PIPELINE, BASELINE, candidates=[native])
+        self.assertEqual(selected["evidence"]["pool_heights"], {"scratch": 7})
+
+        # A bad lowering receipt must fail before invoking the C compiler.
+        def mismatched_receipt(root, source, *, output_c):
+            output_c.write_bytes(b"")
+            return {}
+
+        with self.assertRaisesRegex(PlannerError, "receipt mismatch"):
+            NativeHoldFastCandidate(root, mismatched_receipt)
+
+        # The last two cases cross the signed and unsigned word limits respectively.
+        maximum = (1 << 63) - 1
+        for size, step, other, expected in [
+            (6, 3, 5, 6), (6, 4, 5, 8), (maximum - 1, maximum - 1, 1, maximum - 1),
+            (maximum, maximum - 1, 1, None), (maximum, maximum - 1, 5, None),
+        ]:
+            instance = parse_instance({
+                "name": "word bounds", "pools": [{"id": "p", "capacity": maximum}],
+                "buffers": [
+                    {"id": "a", "allowed_pools": ["p"], "size": size, "intervals": [[0, 1]]},
+                    {"id": "b", "allowed_pools": ["p"], "size": other,
+                     "alignment": step, "intervals": [[0, 1]]},
+                ],
+            })
+            for candidate in (native, evaluated):
+                rows = check_holdfast.compare(instance, candidate)
+                self.assertEqual(None if rows is None else rows[1]["offset"], expected)
+
+        # Fill the largest admitted scan, with all 64 buffers live simultaneously.
+        a = PIPELINE.buffers[0]
+        many = replace(PIPELINE, buffers=tuple(replace(a, id=str(i), size=1) for i in range(64)),
+                       pools=(replace(PIPELINE.pools[0], capacity=64),))
+        rows = check_holdfast.compare(many, native)
+        self.assertEqual([row["offset"] for row in rows], list(range(64)))
+        with self.assertRaises(PlannerError):
+            native(replace(many, pools=(replace(many.pools[0], capacity=1 << 64),)))
 
     def test_missing_checkout(self):
         with self.assertRaisesRegex(ValueError, "missing HoldFast"):

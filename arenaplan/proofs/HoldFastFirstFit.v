@@ -85,15 +85,16 @@ Qed.
 Theorem scan_spec : forall req xs pos, step req <> 0 ->
   StronglySorted ordered xs -> pos mod (step req) = 0 ->
   let p := scan req pos xs in
-  p mod (step req) = 0 /\ Forall (clear req p) xs /\
+  pos <= p /\ p mod (step req) = 0 /\ Forall (clear req p) xs /\
   forall q, pos <= q -> q mod (step req) = 0 -> Forall (clear req q) xs -> p <= q.
 Proof.
   intros req xs. induction xs as [|x xs IH]; intros pos Hstep Hsort Hp; cbn zeta.
-  - split; [assumption|]. split; [constructor|]. intros. assumption.
+  - split; [apply Nat.le_refl|].
+    split; [assumption|]. split; [constructor|]. intros. assumption.
   - inversion Hsort as [|? ? Hxs Horder]; subst.
-    destruct (advance_spec req pos x Hstep Hp) as (_ & Ha & Hx & _ & Hmin).
-    destruct (IH _ Hstep Hxs Ha) as (Hb & Hrest & Hleast).
-    cbn [scan]. split; [exact Hb|]. split.
+    destruct (advance_spec req pos x Hstep Hp) as (Hadvance & Ha & Hx & _ & Hmin).
+    destruct (IH _ Hstep Hxs Ha) as (Hscan & Hb & Hrest & Hleast).
+    cbn [scan]. split; [lia|]. split; [exact Hb|]. split.
     + constructor; [apply preserve; assumption|exact Hrest].
     + intros q Hpos Hmod Hall. inversion Hall; subst.
       apply Hleast; [apply Hmin| |]; assumption.
@@ -104,11 +105,43 @@ Theorem fit_exists : forall req xs cap, step req <> 0 -> StronglySorted ordered 
    exists q, 0 < (size req) /\ q mod (step req) = 0 /\ q + (size req) <= cap /\ Forall (clear req q) xs).
 Proof.
   intros req xs cap Hstep Hsort.
-  destruct (scan_spec req xs 0 Hstep Hsort (Nat.Div0.mod_0_l (step req))) as (Hp & Hclear & Hmin).
+  destruct (scan_spec req xs 0 Hstep Hsort (Nat.Div0.mod_0_l (step req))) as (_ & Hp & Hclear & Hmin).
   rewrite fits_spec. split.
   - intros. exists (scan req 0 xs). tauto.
   - intros (q & Hsize & Hq & Hcap & Hsafe).
     specialize (Hmin q (Nat.le_0_l q) Hq Hsafe). lia.
+Qed.
+
+(* Arithmetic used by the u64 specialization. Instantiate bound with
+   2^63 - 1 and top with 2^64 - 1. Saturation maps n to min n top.
+   Compiler and native ABI correspondence require separate evidence. *)
+Theorem bounded_fits : forall pos n a cap top, cap < top ->
+  f_Fits pos n a cap = true <->
+  0 < n /\ a <> 0 /\ pos mod a = 0 /\ Nat.min (pos + n) top <= cap.
+Proof. intros. rewrite fits_spec. lia. Qed.
+
+Theorem bounded_advance : forall pos n a s t l r u v bound top,
+  n <= bound -> a <= bound -> r <= bound -> bound + bound < top ->
+  f_Advance pos n a s t l r u v =
+  if (s <? v) && (u <? t) && ((pos <? r) && (l <? Nat.min (pos + n) top))
+        && negb (a =? 0)
+  then if r mod a =? 0 then r else Nat.min (Nat.min (r / a + 1) top * a) top
+  else pos.
+Proof.
+  intros pos n a s t l r u v bound top Hn Ha Hr Htop.
+  unfold f_Advance. cbn zeta.
+  destruct (pos <? r) eqn:Hpos.
+  - apply Nat.ltb_lt in Hpos. rewrite Nat.min_l by lia.
+    destruct (a =? 0) eqn:Hz.
+    + destruct (s <? v), (u <? t), (l <? pos + n); reflexivity.
+    + apply Nat.eqb_neq in Hz.
+      pose proof (round_up r a Hz) as (Hround & _).
+      destruct (r mod a =? 0).
+      * reflexivity.
+      * assert (r / a + 1 <= top) by nia.
+        rewrite (Nat.min_l (r / a + 1) top) by assumption.
+        rewrite Nat.min_l by lia. reflexivity.
+  - destruct (s <? v), (u <? t); reflexivity.
 Qed.
 
 End FirstFitProof.

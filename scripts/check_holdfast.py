@@ -5,6 +5,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
@@ -14,10 +15,11 @@ if __name__ == "__main__":
 
 from arenaplan import Instance, Placement, _search, parse_instance, pool_heights
 from arenaplan.cli import read_json
-from arenaplan.holdfast import HoldFastCandidate, NoFit
+from arenaplan.holdfast import HoldFastCandidate, NativeHoldFastCandidate, NoFit
 
 ROOT = Path(__file__).resolve().parents[1]
-THEOREMS = ("fits_spec", "advance_spec", "scan_spec", "fit_exists")
+THEOREMS = ("fits_spec", "advance_spec", "scan_spec", "fit_exists",
+            "bounded_fits", "bounded_advance")
 
 
 def compiler_at(root: Path) -> ModuleType:
@@ -37,6 +39,21 @@ def compiler_at(root: Path) -> ModuleType:
 
 def load(root: Path) -> HoldFastCandidate:
     return HoldFastCandidate(compiler_at(root).evaluate)
+
+
+def load_native(root: Path) -> NativeHoldFastCandidate:
+    compiler_at(root)
+    tools = root.resolve() / "tools"
+    import_module("toolchain.cheriasm_pin").verify(tools)
+    sys.path.insert(0, str(tools))
+    try:
+        assembler = import_module("cheriasm")
+        if not assembler.__file__ or not (tools / "cheriasm/__init__.py").samefile(assembler.__file__):
+            raise ValueError("another CheriAsm is already loaded")
+        lowering = import_module("toolchain.sync_lowering")
+        return NativeHoldFastCandidate(root, lowering.lower_file)
+    finally:
+        sys.path.pop(0)
 
 
 def prove(gallina: str) -> None:
@@ -61,7 +78,7 @@ def prove(gallina: str) -> None:
         raise ValueError(f"unexpected axioms: {axioms}")
 
 
-def compare(instance: Instance, candidate: HoldFastCandidate) -> Placement | None:
+def compare(instance: Instance, candidate: Callable[[Instance], Placement]) -> Placement | None:
     try:
         placement = candidate(instance)
     except NoFit:
@@ -77,18 +94,22 @@ def main() -> None:
     parser.add_argument("--holdfast-root", type=Path, required=True, help="trusted HoldFast checkout")
     parser.add_argument("--instance", type=Path, default=ROOT / "examples/instance.json")
     parser.add_argument("--prove", action="store_true", help="verify the first-fit scan in Rocq")
+    parser.add_argument("--native", action="store_true", help="also compile and compare u64 HoldFast")
     args = parser.parse_args()
     try:
         instance = parse_instance(read_json(args.instance, {}))
         compiler = compiler_at(args.holdfast_root)
         candidate = HoldFastCandidate(compiler.evaluate)
         placement = compare(instance, candidate)
+        if args.native:
+            compare(instance, load_native(args.holdfast_root))
         if args.prove:
             prove(compiler.translate(candidate.source).gallina)
     except (ImportError, OSError, ValueError, RuntimeError, subprocess.SubprocessError, AssertionError) as error:
         parser.error(str(error))
     print(json.dumps({
         "instance": instance.name,
+        **({"native_checked": True} if args.native else {}),
         **({"rocq_checked": THEOREMS} if args.prove else {}),
         "status": "unknown" if placement is None else "checked feasible",
         "placement": placement,
