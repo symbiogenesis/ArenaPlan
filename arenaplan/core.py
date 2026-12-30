@@ -20,6 +20,8 @@ from dataclasses import asdict, dataclass
 from math import gcd
 from typing import Any
 
+lazy from .holdfast import CheckoutCandidate
+
 MAX_INTEGER = (1 << 63) - 1
 CHECKER_VERSION = "portable-memory-checker-v2"
 CLAIM_VERSION = "arenaplan-claim-v2"
@@ -1062,7 +1064,6 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
               candidates: Iterable[Candidate], budget: int, certify: bool, replay_budget: int,
               auto: bool, idealloc: Candidate | None, reuse_penalties: object) -> dict[str, Any]:
     from . import _search, reuse
-    from .holdfast import CheckoutCandidate
     from .structure import TwoStackCandidate
 
     digest = _digest(instance)
