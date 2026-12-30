@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Qualification cases for ArenaPlan's evaluated and native HoldFast first fit."""
+
+from collections.abc import Iterator
+from functools import cache
+from hashlib import sha256
+from importlib import import_module
+from itertools import product
+from pathlib import Path
+
+from arenaplan import Instance, Placement, plan
+from arenaplan.core import MAX_INTEGER, Buffer, Pool
+from arenaplan.holdfast import HoldFastCandidate, NativeHoldFastCandidate, NoFit
+
+
+def small_instances() -> Iterator[Instance]:
+    shapes = tuple(product((1, 2), (1, 2), ((0, 1), (0, 2), (1, 2))))
+    for triple in product(shapes, repeat=3):
+        buffers = tuple(Buffer(str(i), n, a, (span,), ("p",))
+                        for i, (n, a, span) in enumerate(triple))
+        for cap in range(1, 7):
+            yield Instance("finite replay", (Pool("p", cap),), buffers)
+
+
+def enumerate_slots(instance: Instance) -> Placement | None:
+    """First fit by explicit (tick, byte) occupancy on the tiny instances."""
+    pool, = instance.pools
+    occupied = set()
+    offsets = {}
+    for b in sorted(instance.buffers, key=lambda b: -b.size):
+        start, end = b.intervals[0]
+        for pos in range(0, pool.capacity - b.size + 1, b.alignment):
+            cells = set(product(range(start, end), range(pos, pos + b.size)))
+            if occupied.isdisjoint(cells):
+                occupied.update(cells)
+                offsets[b.id] = pos
+                break
+        else:
+            return None
+    return [{"id": b.id, "pool": pool.id, "offset": offsets[b.id]} for b in instance.buffers]
+
+
+def require_result(instance, candidate, expected):
+    try:
+        result = candidate(instance)
+    except NoFit:
+        result = None
+    if result != expected:
+        raise ValueError(f"{instance!r}: expected {expected!r}, got {result!r}")
+
+
+def finite_replay(evaluated, native):
+    feasible = total = 0
+    for instance in small_instances():
+        expected = enumerate_slots(instance)
+        require_result(instance, evaluated, expected)
+        require_result(instance, native, expected)
+        feasible += expected is not None
+        total += 1
+    if total != 12**3 * 6 or not 0 < feasible < total:
+        raise ValueError("incomplete finite first-fit replay")
+    return {"feasible": feasible, "no_fit": total - feasible}
+
+
+type Observation = tuple[str, tuple[int, ...], int | bool]
+
+
+def word_checks(evaluated: HoldFastCandidate, native: NativeHoldFastCandidate) -> list[Observation]:
+    """Return Rocq equations for concrete results observed through both entry points."""
+    top = MAX_INTEGER
+    large = 2 * (top - 1)
+    steps = [
+        # Touching in time (both orders), touching in space, exact and rounded advances.
+        ((0, 1, 1, 1, 2, 0, 3, 0, 1), 0),
+        ((0, 1, 1, 0, 1, 0, 3, 1, 2), 0),
+        ((0, 2, 1, 0, 2, 2, 4, 1, 2), 0),
+        ((4, 2, 2, 0, 2, 2, 4, 1, 2), 4),
+        ((0, 2, 2, 0, 2, 1, 4, 1, 2), 4),
+        ((0, 2, 3, 0, 2, 1, 4, 1, 2), 6),
+        ((0, 1, top - 1, 0, top, 0, top, top - 1, top), large),
+        ((large, 5, top - 1, 0, top, 0, top, 0, top), large),
+    ]
+    slots = [
+        ((0, 1, 1, 1), True), ((0, 2, 1, 1), False),
+        ((6, 2, 3, 8), True), ((5, 2, 3, 8), False),
+        ((top - 1, 1, top - 1, top), True), ((top - 1, 2, top - 1, top), False),
+        ((large, 1, top - 1, top), False), ((large, 5, top - 1, top), False),
+    ]
+    equations = []
+    for name, cases, evaluate, run in (
+        ("holdfast_d0_Advance", steps, evaluated._advance, native._lib.ap_advance),
+        ("holdfast_d1_Fits", slots, evaluated._fits, native._fits),
+    ):
+        for values, expected in cases:
+            actual = run(*values)
+            for observed in (actual, evaluate(*values)):
+                if type(observed) is not type(expected) or observed != expected:
+                    raise ValueError(f"{name}{values}: expected {expected}, got {observed}")
+            equations.append((name, values, actual))
+    return equations
+
+
+def observations(equations: list[Observation]) -> str:
+    """Encode u64 literals as 64 most-significant-bit-first HoldFast bits."""
+    if not equations:
+        raise ValueError("no native observations")
+    lines = ["Require Import FirstFitWord. Import HoldFast_FirstFitU64.", "Module Observed."]
+    words = {v for _, args, result in equations for v in (*args, result) if type(v) is int}
+    for n in sorted(words):
+        if not 0 <= n < 2**64:
+            raise ValueError("observation outside u64")
+        term = "holdfast_bnil"
+        for digit in reversed(f"{n:016x}"):
+            term = f"(holdfast_x{digit} {term})"
+        lines.append(f"Definition w{n} := @holdfast_mk_int 3 {term}.")
+    goals = []
+    for name, values, actual in equations:
+        args = " ".join(f"w{v}" for v in values)
+        result = str(actual).lower() if type(actual) is bool else f"w{actual}"
+        goals.append(f"({name} {args} = {result})")
+    lines.append("Theorem decisions : " + " /\\\n".join(goals) + ".")
+    lines.append("Proof. repeat apply conj; vm_compute; reflexivity. Qed. End Observed.")
+    return "\n".join(lines) + "\n"
+
+
+def word_translation(root: Path, source: bytes) -> str:
+    lowering = import_module("toolchain.sync_lowering")
+    parser = lowering.holdfast_parser
+    with parser.cached_build(root.resolve()) as compiled:
+        parsed = parser.parse_source(compiled, source, surface=True)
+    return lowering.holdfast_elaborate.elaborate(source, parsed).gallina
+
+
+def check_incumbent(candidate):
+    # Greedy fails here even though the other order fits.
+    instance = Instance("baseline", (Pool("p", 5),), (
+        Buffer("a", 3, 1, ((0, 1),), ("p",)),
+        Buffer("b", 2, 4, ((0, 1),), ("p",)),
+    ))
+    baseline = [{"id": "a", "pool": "p", "offset": 2}, {"id": "b", "pool": "p", "offset": 0}]
+    require_result(instance, candidate, None)
+    result = plan(instance, baseline, candidates=[candidate])
+    if result["placement"] != baseline or not result["evidence"]["rejected"]:
+        raise ValueError("lost feasible incumbent after first-fit failure")
+
+
+def qualify(root, compiler, evaluated, native, prove):
+    # Memoize only exact calls, including source bytes, for the finite replay.
+    memo = HoldFastCandidate(cache(compiler.evaluate))
+    if memo.source != evaluated.source:
+        raise ValueError("first-fit source changed during qualification")
+    replay = finite_replay(memo, native)
+    for candidate in (evaluated, native):
+        check_incumbent(candidate)
+    many = Instance("full scan", (Pool("p", 64),), tuple(
+        Buffer(str(i), 1, 1, ((0, 1),), ("p",)) for i in range(64)))
+    require_result(many, native, enumerate_slots(many))
+    equations = word_checks(evaluated, native)
+    translated = word_translation(root, native.source)
+    gallina = compiler.translate(evaluated.source).gallina
+    prove(gallina, translated, observations(equations))
+    # Change one observed fit result. Only a proof failure in this unit counts.
+    name, args, result = equations[-1]
+    corrupt = [*equations[:-1], (name, args, not result)]
+    try:
+        prove(gallina, translated, observations(corrupt))
+    except RuntimeError as error:
+        if ("Rocq compilation of Observed.v failed" not in str(error)
+                or "Unable to unify" not in str(error)):
+            raise
+    else:
+        raise ValueError("Rocq accepted the corrupted native fit result")
+    return {
+        "scope": "simple interval first fit",
+        "finite_replay": replay,
+        "u64_observations": len(equations),
+        "corrupt_observation_rejected": True,
+        "incumbent_retained": True,
+        "max_buffers_checked": len(many.buffers),
+        "source_sha256": sha256(evaluated.source).hexdigest(),
+        "native_source_sha256": sha256(native.source).hexdigest(),
+        "lowered_c_sha256": native.lowered_c_sha256,
+    }

@@ -78,13 +78,15 @@ class NativeHoldFastCandidate:
         if sys.platform != "linux" or ctypes.sizeof(ctypes.c_ulong) != 8:
             raise UnsupportedError("native HoldFast requires LP64 Linux or WSL")
         source = Path(__file__).parent / "native/first_fit_u64.hf"
+        self.source = source.read_bytes()
         with tempfile.TemporaryDirectory(prefix="arenaplan-holdfast-") as tmp:
             output = Path(tmp) / "first_fit.c"
             library = Path(tmp) / "first_fit.so"
             receipt = lower_file(root.resolve(), source, output_c=output)
             body = output.read_bytes()
-            if (receipt.get("source_sha256") != hashlib.sha256(source.read_bytes()).hexdigest()
-                    or receipt.get("lowered_c_sha256") != hashlib.sha256(body).hexdigest()):
+            self.lowered_c_sha256 = hashlib.sha256(body).hexdigest()
+            if (receipt.get("source_sha256") != hashlib.sha256(self.source).hexdigest()
+                    or receipt.get("lowered_c_sha256") != self.lowered_c_sha256):
                 raise PlannerError("HoldFast lowering receipt mismatch")
             subprocess.run(
                 ["cc", "-std=c11", "-O2", "-fPIC", "-shared", "-x", "c", "-", "-o", str(library)],

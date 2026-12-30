@@ -17,7 +17,7 @@ from arenaplan.holdfast import (
     compiler_at,
     load_native,
 )
-from scripts import check_holdfast
+from scripts import check_holdfast, qualify_holdfast
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 PIPELINE = parse_instance(json.loads((EXAMPLES / "instance.json").read_bytes()))
@@ -154,6 +154,32 @@ class TestHoldFast(unittest.TestCase):
                              "holdfast-native" if native else "holdfast")
             self.assertEqual(result["evidence"]["pool_heights"], {"scratch": 7})
             self.assertEqual(result["evidence"]["search_work"], 0)
+
+    def test_qualification_corpus_and_oracle(self):
+        cases = list(qualify_holdfast.small_instances())
+        self.assertEqual(len(set(cases)), 10368)
+        self.assertEqual(len(cases), 10368)
+        self.assertEqual(qualify_holdfast.enumerate_slots(PIPELINE),
+                         _stub(True, 4, True, 0, 0, True)(PIPELINE))
+        self.assertIsNone(qualify_holdfast.enumerate_slots(cases[0]))
+        with self.assertRaisesRegex(ValueError, "expected"):
+            qualify_holdfast.require_result(PIPELINE, _stub(False),
+                                            qualify_holdfast.enumerate_slots(PIPELINE))
+        with patch.object(qualify_holdfast, "small_instances", return_value=()):
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                qualify_holdfast.finite_replay(None, None)
+
+    def test_qualification_rejects_empty_or_invalid_native_observations(self):
+        with self.assertRaisesRegex(ValueError, "no native observations"):
+            qualify_holdfast.observations([])
+        for value in (-1, 2**64):
+            with self.assertRaisesRegex(ValueError, "outside u64"):
+                qualify_holdfast.observations([("holdfast_d0_Advance", (value,), 1)])
+        for result in (True, False, 1):
+            native = Mock()
+            native._lib.ap_advance.return_value = result
+            with self.assertRaisesRegex(ValueError, "expected 0"):
+                qualify_holdfast.word_checks(Mock(), native)
 
     def test_missing_checkout(self):
         with self.assertRaisesRegex(ValueError, "missing HoldFast"):

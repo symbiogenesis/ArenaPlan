@@ -57,8 +57,8 @@ uses the checked parser and evaluator. The [first-fit proof](#first-fit-proof)
 covers the translated decisions. The [separate placement comparison](cross-check.md) exercises
 HoldFast's existing checker.
 
-Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/96aab803cadb72f305e3180306ba1d7d3a64eba7)
-with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/96aab803cadb72f305e3180306ba1d7d3a64eba7/tools/README.md#native-tooling).
+Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/a16705d9bdc6b65fe7b5f6cc78e80e6c4aa28b6a)
+with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/a16705d9bdc6b65fe7b5f6cc78e80e6c4aa28b6a/tools/README.md#native-tooling).
 The driver imports Python code from that checkout. From ArenaPlan on
 Windows with WSL configured, run
 
@@ -197,6 +197,37 @@ a full pool, 64 simultaneous buffers and two deliberately incorrect
 pure functions. The proof covers the mathematical saturation rules.
 The correspondence to the separate `u64` source and the compiled library
 is tested by comparison. No native timing claim follows from this check.
+
+### Qualify the first-fit decisions
+
+Use the [native environment](#native-first-fit) and run the entire check
+with a trusted HoldFast checkout. The reference revision for this command
+is [a16705d9](https://github.com/symbiogenesis/HoldFast/tree/a16705d9bdc6b65fe7b5f6cc78e80e6c4aa28b6a).
+HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/a16705d9bdc6b65fe7b5f6cc78e80e6c4aa28b6a/COPYRIGHT.md)
+is Apache-2.0.
+
+```sh
+"$hf_python" -B scripts/check_holdfast.py --holdfast-root ../HoldFast --qualify
+```
+
+This includes the example comparison, native build and [first-fit proof](#first-fit-proof).
+The [qualification cases](../scripts/qualify_holdfast.py) also compare
+the evaluator and native library with an independent search over every
+aligned start. The search marks occupied bytes at each live tick. It
+covers every ordered triple with sizes and alignments in {1, 2}, one
+lifetime per buffer from `[0, 1)`, `[0, 2)` or `[1, 2)`, and capacities from
+one through six bytes. It checks both the exact offsets and failure to
+find a gap. Separate cases exercise a full 64-buffer scan and preservation
+of a feasible baseline after first fit fails.
+
+For directed boundary cases, the command elaborates the exact
+`u64` source bytes bound by the lowering receipt and checks the observed
+native results in Rocq. This includes touching ranges, non-power-of-two
+alignment and saturating addition. Reversing a fit decision must cause
+the observation proof to fail. The JSON report includes counts and
+source and lowered C digests. These observations establish agreement
+on the test vectors. General correctness of machine code and performance
+remain outside this qualification.
 
 ## Automatic interval packing
 
