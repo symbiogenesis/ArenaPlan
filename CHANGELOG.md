@@ -3,7 +3,9 @@
 ## Unreleased
 
 * ArenaPlan now requires **Python 3.15 or newer**. Common commands defer
-  loading optional adapters and contract tools.
+  loading optional adapters and contract tools. Interval checks and
+  [contour packing](docs/search.md#automatic-interval-packing) use
+  unpacking comprehensions to collect intervals and blocks.
 * The [ExecuTorch adapter](docs/adapters.md#executorch) now checks the
   1.7.0 interface and runs with PyTorch 2.16.0 CPU. The
   [SuperMalloc guide](docs/omnimalloc.md#include-supermalloc) covers

@@ -348,7 +348,8 @@ def _disjoint(instance: Instance, by_id: dict[str, dict[str, Any]]) -> bool:
                     queue.append((finish, False, start, end))
             else:
                 merged: list[tuple[int, int]] = []
-                intervals = sorted(iv for m in members for iv in m.intervals)
+                intervals = [*member.intervals for member in members]
+                intervals.sort()
                 for begin, finish in intervals:
                     if merged and begin <= merged[-1][1]:
                         if finish > merged[-1][1]:

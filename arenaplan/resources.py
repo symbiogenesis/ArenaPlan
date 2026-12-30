@@ -99,7 +99,7 @@ def analyze_resources(raw: object, *, max_work: int = 1000000) -> dict[str, Any]
     assumptions = [contracts._name(s, "assumption")
                    for s in contracts._list(source.get("assumptions", []), "assumptions")]
     paths = extraction["evidence"]["paths"]
-    operations = {op for path in paths for op in path["operations"]}
+    operations = {*path["operations"] for path in paths}
     raw_bounds = contracts._object(source["step_bounds"], "step_bounds")
     if set(raw_bounds) != operations:
         raise ResourceError("step_bounds must name every used operation exactly once")
@@ -262,7 +262,7 @@ def demo_resources(*, compact: bool = False) -> dict[str, Any]:
         for obj, size in zip(contract["objects"], (4, 3), strict=True):
             obj.update(size=size, alignment=1)
     extraction = contracts.extract_contract(contract)
-    operations = {op for path in extraction["evidence"]["paths"] for op in path["operations"]}
+    operations = {*path["operations"] for path in extraction["evidence"]["paths"]}
     costs = dict.fromkeys(operations, 1)
     costs.update(complete=4, sweep=2, scrub=2)
     placement = [{"id": f"{name}@{slot}", "pool": "scratch", "offset": slot * 4 * unit}

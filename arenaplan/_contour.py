@@ -73,7 +73,7 @@ def _merge(blocks: list[_Block]) -> list[_Block]:
                 left = previous.pop()
                 b = _Block(left.start, b.end, b.size, left.members + b.members)
             chains.setdefault((b.end, b.size), []).append(b)
-        merged = [b for group in chains.values() for b in group]
+        merged = [*group for group in chains.values()]
         if len(merged) == len(blocks):
             return merged
         blocks = merged
