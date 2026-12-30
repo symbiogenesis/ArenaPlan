@@ -45,7 +45,7 @@ compare both paths, including tight limits and interrupted searches.
 The default [HoldFast functions](../arenaplan/native/first_fit.hf) decide
 when two lifetimes and byte spans overlap, how far to move the candidate
 to restore alignment, and whether it fits. The [Python adapter](../arenaplan/holdfast.py)
-orders buffers by decreasing size, visits occupied spans in address order
+for evaluated decisions orders buffers by decreasing size, visits occupied spans in address order
 and returns the offsets in input order. It checks the entire proposal
 with ArenaPlan's independent placement checker.
 
@@ -54,7 +54,9 @@ syntax of those functions and the [search rules](../arenaplan/native/search.hf).
 This keeps offline installs independent of the compiler. The planner uses the
 rules to jump over blocked ranges, measure pool growth, handle simultaneous
 release and acquisition, and rank pressure and alignment orders with exact
-integers. Regenerate with
+integers. They also compute the common-grid padding bound, the gap width
+that absorbs every alignment residue, and the sparse pass budget.
+Regenerate with
 `python scripts/generate_holdfast.py --holdfast-root ../HoldFast --write`.
 Omit `--write` to reject stale bindings.
 
@@ -67,8 +69,8 @@ next gap fits. Above 512 buffers, all three paths use the same
 covers the translated decisions. The [separate placement comparison](cross-check.md) exercises
 HoldFast's existing checker.
 
-Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/06974857c2c2458a9546718f022fc09723bc285b)
-with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/06974857c2c2458a9546718f022fc09723bc285b/tools/README.md#native-tooling).
+Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/8bd2fbfe51a5d79ca1a89ba8dc6bda1641769245)
+with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/8bd2fbfe51a5d79ca1a89ba8dc6bda1641769245/tools/README.md#native-tooling).
 The driver imports Python code from that checkout. From ArenaPlan on
 Windows with WSL configured, run
 
@@ -131,6 +133,10 @@ candidate. It checks the following results without additional axioms.
 The [search proof](../arenaplan/proofs/HoldFastSearch.v) checks the least
 point on the displaced alignment grid, growth for empty and nonempty roots,
 half-open boundary tests and the exact pressure and alignment formulas.
+It checks that the padding reaches the next grid point, that omitting the
+largest padding gives a lower bound when only the last item can skip its
+padding, that the fallback hole is wide enough and that the sparse pass
+budget charges both visits to every edge.
 The first-fit proof models the ordered scan in Rocq. It trusts the translation
 and leaves the evaluator, Python ordering and loop, and machine code
 outside its scope. First fit can still miss a layout. In five bytes,
@@ -198,19 +204,25 @@ result = ap.plan(instance, baseline, candidates=[candidate])
 Construction checks the source and generated C digests against HoldFast's
 lowering receipt. It builds and loads a temporary shared library in the
 current process. Use a trusted checkout and compiler. Python validates
-the input and maintains the address index. Up to 512 buffers, one call per
-buffer scans a read-only span of 32-byte records in HoldFast. Each contains
-four little-endian 64-bit fields giving the left and right byte boundaries
-and the two lifetime ticks. The scan checks the byte length and skips later
-records after the earliest gap. An all-ones result indicates refusal. Larger
-instances use native decisions in sparse placement or the dense sweep.
+the input. Up to 512 buffers, one call to HoldFast places the entire
+instance. Each 42-byte record holds the size, alignment, start, end and
+result offset as little-endian 64-bit words and one 16-bit link.
+HoldFast builds a descending size queue from the last record back to the
+first, keeping input order for equal sizes. As it removes each record it
+reuses that link to insert the placement in ascending address order.
+The scan stops at the first gap that can hold the buffer.
+
+A successful call returns the buffer count. A smaller return value identifies
+the first buffer that failed to fit by its original index. The value 513
+signals an invalid frame or input. The adapter discards partial results.
+Larger instances use native decisions in sparse placement or the dense sweep.
 The host checks the final placement in every case.
 
 Numeric input fields are at most 2⁶³ − 1. Rounding up can take an offset
 above that value. Adding the size can then exceed the `u64` limit.
 Saturating at 2⁶⁴ − 1 preserves refusal because every valid capacity is
 smaller. The [tests](../tests/test_holdfast.py) cover both boundaries,
-a full pool, malformed scan inputs and two deliberately incorrect
+a full pool, malformed frames, out-of-frame write guards and two deliberately incorrect
 pure functions. The proof covers the mathematical saturation rules.
 The correspondence to the separate `u64` source and the compiled library
 is tested by comparison. No native timing claim follows from this check.
@@ -219,8 +231,8 @@ is tested by comparison. No native timing claim follows from this check.
 
 Use the [native environment](#native-first-fit) and run the entire check
 with a trusted HoldFast checkout. The reference revision for this command
-is [06974857](https://github.com/symbiogenesis/HoldFast/tree/06974857c2c2458a9546718f022fc09723bc285b).
-HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/06974857c2c2458a9546718f022fc09723bc285b/COPYRIGHT.md)
+is [8bd2fbfe](https://github.com/symbiogenesis/HoldFast/tree/8bd2fbfe51a5d79ca1a89ba8dc6bda1641769245).
+HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/8bd2fbfe51a5d79ca1a89ba8dc6bda1641769245/COPYRIGHT.md)
 is Apache-2.0.
 
 ```sh
@@ -235,7 +247,8 @@ covers every ordered triple with sizes and alignments in {1, 2}, one
 lifetime per buffer from `[0, 1)`, `[0, 2)` or `[1, 2)`, and capacities from
 one through six bytes. It checks both the exact offsets and failure to
 find a gap. Separate cases exercise the packed, sparse and dense paths,
-regeneration, wide integer scores and preservation of a feasible baseline
+mixed orders on both sides of the 8-bit link boundary, exact capacity
+and one-byte shortfalls, regeneration, wide integer scores and preservation of a feasible baseline
 after first fit fails. The host still owns search orchestration, general
 constraint solving, certification, the public API and file handling.
 

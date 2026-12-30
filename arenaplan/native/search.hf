@@ -61,3 +61,45 @@ public Nat Tight(Nat size, Nat alignment, Nat pressure)
     let square = pressure * pressure;
     return (size + 2 * alignment) * square * square * pressure;
 }
+
+/// A common alignment forces padding between consecutive buffers.
+/// The last one can save at most the largest individual padding.
+public Nat Padding(Nat cursor, Nat step)
+{
+    if (step != 0)
+    {
+        let remainder = cursor % step;
+        if (remainder == 0)
+        {
+            return 0;
+        }
+        else
+        {
+            return Nat.SaturatingSub(step, remainder);
+        }
+    }
+    else
+    {
+        return 0;
+    }
+}
+
+public Nat GridBound(Nat demand, Nat padding, Nat largest) =>
+    demand + Nat.SaturatingSub(padding, largest);
+
+/// After probing tight holes, skip to one which fits at every residue.
+public Nat GuaranteedWidth(Nat size, Nat step) => size + Nat.SaturatingSub(step, 1);
+
+/// A sparse pass visits each edge in both directions. Without edges,
+/// preserve the original charge of one unit per pass.
+public Nat Passes(Nat budget, Nat edges)
+{
+    if (edges != 0)
+    {
+        return (budget / edges) / 2;
+    }
+    else
+    {
+        return budget;
+    }
+}

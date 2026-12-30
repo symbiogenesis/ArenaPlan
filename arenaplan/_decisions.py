@@ -20,7 +20,7 @@ def Fits(offset: int, size: int, alignment: int, capacity: int) -> bool:
     return ((((0 < size) and (alignment != 0)) and ((offset % alignment) == 0)) and ((offset + size) <= capacity))
 
 
-# search.hf SHA256 3115fef4c94ccf926e36c33f7641469f556ed3f2098cae648f7d654f379d8ca2
+# search.hf SHA256 c8581687f1f53d63cc04411dd8f5fa45bbd4e6ff1a684edbb2a83ea30f58ee17
 
 
 def Grid(origin: int, cursor: int, step: int) -> int:
@@ -69,3 +69,29 @@ def Sparse(size: int, alignment: int, pressure: int) -> int:
 def Tight(size: int, alignment: int, pressure: int) -> int:
     square = (pressure * pressure)
     return ((((size + (2 * alignment)) * square) * square) * pressure)
+
+
+def Padding(cursor: int, step: int) -> int:
+    if (step != 0):
+        remainder = (cursor % step)
+        if (remainder == 0):
+            return 0
+        else:
+            return max(0, step - remainder)
+    else:
+        return 0
+
+
+def GridBound(demand: int, padding: int, largest: int) -> int:
+    return (demand + max(0, padding - largest))
+
+
+def GuaranteedWidth(size: int, step: int) -> int:
+    return (size + max(0, step - 1))
+
+
+def Passes(budget: int, edges: int) -> int:
+    if (edges != 0):
+        return ((budget // edges) // 2)
+    else:
+        return budget

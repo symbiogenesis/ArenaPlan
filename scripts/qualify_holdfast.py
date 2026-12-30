@@ -156,6 +156,8 @@ def search_checks(compiler) -> int:
             (_decisions.Gap, (1, n, 4)), (_decisions.Pressure, (n, 3, n)),
             (_decisions.Weighted, (n, n + 1, 3, n)), (_decisions.Large, (n, 1, 160)),
             (_decisions.Sparse, (n, 2, n)), (_decisions.Tight, (n, 2, n)),
+            (_decisions.Padding, (n, 7)), (_decisions.GridBound, (n, 7, 4)),
+            (_decisions.GuaranteedWidth, (n, 13)), (_decisions.Passes, (800000, n)),
         ]:
             actual = fn(*args)
             call = f"{fn.__name__}({', '.join(map(str, args))})"
@@ -165,6 +167,28 @@ def search_checks(compiler) -> int:
                 raise ValueError(f"offline binding differs at {call}")
             calls += 1
     return calls
+
+
+def mixed_orders(native: NativeHoldFastCandidate) -> int:
+    """Stress both bytes of the reused links, stable ties and the first failed insertion."""
+    checked = 0
+    for count in (7, 15, 31, 255, 256, 257, 511, 512):
+        for stride in (1, 3, 17):
+            buffers = tuple(
+                Buffer(str(i), 1 + i * stride % 11, 1 + i % 5,
+                       ((i % 7, i % 7 + 1 + i % 3),), ("p",)) for i in range(count)
+            )
+            cap = 16 * count
+            instance = Instance("mixed order", (Pool("p", cap),), buffers)
+            expected = _search.greedy(instance, {"p": cap})
+            if expected is None or (count <= 31 and expected != enumerate_slots(instance)):
+                raise ValueError("mixed order reference changed")
+            peak = max(row["offset"] + b.size for row, b in zip(expected, buffers, strict=True))
+            for limit in (peak - 1, peak):
+                tight = Instance("mixed capacity", (Pool("p", limit),), buffers)
+                require_result(tight, native, expected if limit == peak else None)
+                checked += 1
+    return checked
 
 
 def qualify(root, compiler, evaluated, native, prove):
@@ -189,6 +213,7 @@ def qualify(root, compiler, evaluated, native, prove):
         require_result(many, native, expected)
         if _search.greedy(many, {"p": count}) != expected:
             raise ValueError(f"offline placement changed for {count} simultaneous buffers")
+    mixed = mixed_orders(native)
     equations = word_checks(evaluated, native)
     translated = word_translation(root, native.source)
     gallina = compiler.translate(evaluated.source).gallina
@@ -211,6 +236,7 @@ def qualify(root, compiler, evaluated, native, prove):
         "corrupt_observation_rejected": True,
         "incumbent_retained": True,
         "simultaneous_buffers_checked": counts,
+        "mixed_orders_checked": mixed,
         "search_decisions_checked": policies,
         "host_sha256": host_digest,
         "source_sha256": sha256(evaluated.source).hexdigest(),

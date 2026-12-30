@@ -19,7 +19,8 @@ from arenaplan.holdfast import HoldFastCandidate, NoFit, compiler_at, load_nativ
 ROOT = Path(__file__).resolve().parents[1]
 THEOREMS = ("fits_spec", "advance_spec", "scan_spec", "fit_exists",
             "bounded_fits", "bounded_advance")
-SEARCH = ("grid_spec", "growth_spec", "half_open", "priorities")
+SEARCH = ("grid_spec", "growth_spec", "half_open", "priorities",
+          "padding_spec", "hole_spec", "grid_bound", "sparse_budget")
 
 
 def prove(gallina: str, word: str | None = None, observed: str | None = None) -> None:

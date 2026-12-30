@@ -82,8 +82,8 @@ def discover(roots: Sequence[Buffer], pool: Pool, floor: int, *,
                 continue
             members = group if grid == common else [b for b in group if b.alignment % grid == 0]
             step = gcd(*(b.alignment for b in members))
-            padding = [(-b.size) % step for b in members]
-            bound = sum(b.size for b in members) + sum(padding) - max(padding)
+            padding = [_decisions.Padding(b.size, step) for b in members]
+            bound = _decisions.GridBound(sum(b.size for b in members), sum(padding), max(padding))
             if bound > floor:
                 floor = bound
                 best = bound, tick, members, "grid-v1"

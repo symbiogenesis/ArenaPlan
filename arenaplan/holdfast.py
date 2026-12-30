@@ -61,10 +61,9 @@ word ap_advance(word pos, word size, word step, word start, word end,
 int ap_fits(word pos, word size, word step, word capacity) {
     return Fits(pos, size, step, capacity);
 }
-word ap_scan(unsigned char *bytes, word length, word count, word size, word step,
-             word start, word end, word capacity) {
-    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 0};
-    return Scan(bytes, &data, count, size, step, start, end, capacity);
+word ap_place(unsigned char *bytes, word length, word count, word capacity) {
+    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
+    return Place(bytes, &data, count, capacity);
 }
 """
 
@@ -101,8 +100,8 @@ class NativeHoldFastCandidate:
         self._lib.ap_advance.restype = ctypes.c_ulong
         self._lib.ap_fits.argtypes = [ctypes.c_ulong] * 4
         self._lib.ap_fits.restype = ctypes.c_int
-        self._lib.ap_scan.argtypes = [ctypes.POINTER(ctypes.c_ubyte)] + [ctypes.c_ulong] * 7
-        self._lib.ap_scan.restype = ctypes.c_ulong
+        self._lib.ap_place.argtypes = [ctypes.POINTER(ctypes.c_ubyte)] + [ctypes.c_ulong] * 3
+        self._lib.ap_place.restype = ctypes.c_ulong
 
     def _fits(self, *values: int) -> bool:
         result = self._lib.ap_fits(*values)
@@ -114,32 +113,24 @@ class NativeHoldFastCandidate:
         return _place(instance, self._lib.ap_advance, self._fits, self._packed)
 
     def _packed(self, instance: Instance) -> Placement:
-        """Maintain the sorted span index and perform one native call per buffer."""
+        """Pass one frame to HoldFast and consume only a complete layout."""
         import ctypes
-        from bisect import bisect_right
         from struct import Struct
 
         pool, = instance.pools
-        record = Struct("<QQQQ")
-        data = bytearray(record.size * len(instance.buffers))
+        record = Struct("<QQQQQH")
+        count = len(instance.buffers)
+        data = bytearray(record.size * count)
+        for i, b in enumerate(instance.buffers):
+            record.pack_into(data, i * record.size, b.size, b.alignment, *b.intervals[0], 0, 0)
         backing = (ctypes.c_ubyte * len(data)).from_buffer(data)
-        lefts: list[int] = []
-        offsets = {}
-        for b in sorted(instance.buffers, key=lambda b: b.size, reverse=True):
-            start, end = b.intervals[0]
-            used = len(lefts) * record.size
-            pos = self._lib.ap_scan(backing, used, len(lefts), b.size, b.alignment, start, end, pool.capacity)
-            if pos == 2**64 - 1:
-                raise NoFit(f"HoldFast first fit exhausted capacity at {b.id}")
-            if pos + b.size > pool.capacity or pos % b.alignment:
-                raise PlannerError("HoldFast returned an invalid native span")
-            index = bisect_right(lefts, pos)
-            lefts.insert(index, pos)
-            at = index * record.size
-            data[at + record.size:used + record.size] = data[at:used]
-            record.pack_into(data, at, pos, pos + b.size, start, end)
-            offsets[b.id] = pos
-        return [{"id": b.id, "pool": pool.id, "offset": offsets[b.id]} for b in instance.buffers]
+        status = self._lib.ap_place(backing, len(data), count, pool.capacity)
+        if status < count:
+            raise NoFit(f"HoldFast first fit exhausted capacity at {instance.buffers[status].id}")
+        if status != count:
+            raise PlannerError("HoldFast returned an invalid layout decision")
+        return [{"id": b.id, "pool": pool.id, "offset": record.unpack_from(data, i * record.size)[4]}
+                for i, b in enumerate(instance.buffers)]
 
 
 def compiler_at(root: Path) -> ModuleType:

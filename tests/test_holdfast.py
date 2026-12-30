@@ -14,6 +14,7 @@ from arenaplan.cli import parser, run
 from arenaplan.holdfast import (
     HoldFastCandidate,
     NativeHoldFastCandidate,
+    NoFit,
     compiler_at,
     load_native,
 )
@@ -44,6 +45,15 @@ class TestHoldFast(unittest.TestCase):
         with patch.object(generate_holdfast, "render", return_value=b"stale"):
             with self.assertRaisesRegex(ValueError, "stale HoldFast"):
                 generate_holdfast.check(None)
+
+    def test_alignment_and_work_rules(self):
+        for n in (*range(81), 2**63 - 1, 2**96 + 17):
+            for step in (1, 2, 3, 5, 7, 13, 2**63 - 1):
+                self.assertEqual(_decisions.Padding(n, step), -n % step)
+                self.assertEqual(_decisions.GuaranteedWidth(n, step), n + step - 1)
+            for edges in (0, 1, 2, 3, 400000, 2**63):
+                self.assertEqual(_decisions.Passes(n, edges), n // max(1, 2 * edges))
+            self.assertEqual(_decisions.GridBound(n, 19, 7), n + 12)
 
     def test_checked_candidate_and_retained_incumbent(self):
         # The last buffer reaches a gap before the second occupied span.
@@ -99,15 +109,37 @@ class TestHoldFast(unittest.TestCase):
         self.check_cli(root, native=True)
         native = load_native(root)
         evaluated = HoldFastCandidate(compiler_at(root).evaluate)
-        # One native scan per buffer on the small path, including the first empty scan.
-        with patch.object(native._lib, "ap_scan", wraps=native._lib.ap_scan) as scan:
+        # One frame in input order. The raw entry also overwrites dirty links and offsets.
+        with patch.object(native._lib, "ap_place", wraps=native._lib.ap_place) as place:
             self.assertEqual(native(PIPELINE), qualify_holdfast.enumerate_slots(PIPELINE))
-            self.assertEqual(scan.call_count, len(PIPELINE.buffers))
+            self.assertEqual(place.call_count, 1)
         import ctypes
+        from struct import Struct
 
-        empty = (ctypes.c_ubyte * 1)()
-        for length, count in ((0, 1), (0, 513), (1, 0)):
-            self.assertEqual(native._lib.ap_scan(empty, length, count, 1, 1, 0, 1, 1), 2**64 - 1)
+        record = Struct("<QQQQQH")
+        guard = b"outside"
+        frame = bytearray(record.pack(1, 1, 1, 2, 99, 65535) + guard)
+        backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
+        for length, count in ((0, 1), (0, 513), (1, 0), (41, 1), (43, 1), (42, 2)):
+            before = frame.copy()
+            self.assertEqual(native._lib.ap_place(backing, length, count, 1), 513)
+            self.assertEqual(frame, before)
+        for fields in ((0, 1, 1, 2), (1, 0, 1, 2), (1, 1, 2, 2), (1, 1, 0, 1 << 63)):
+            record.pack_into(frame, 0, *fields, 99, 65535)
+            self.assertEqual(native._lib.ap_place(backing, record.size, 1, 1), 513)
+        record.pack_into(frame, 0, 1, 1, 1, 2, 99, 65535)
+        self.assertEqual(native._lib.ap_place(backing, record.size, 1, 1), 1)
+        self.assertEqual(record.unpack_from(frame), (1, 1, 1, 2, 0, 1))
+        self.assertEqual(frame[record.size:], guard)
+        tight = replace(PIPELINE, pools=(replace(PIPELINE.pools[0], capacity=6),))
+        with self.assertRaisesRegex(NoFit, "at filter"):
+            native(tight)
+        with patch.object(native._lib, "ap_place", return_value=513):
+            with self.assertRaisesRegex(PlannerError, "invalid layout"):
+                native(PIPELINE)
+        with patch.object(native._lib, "ap_place", return_value=3):
+            with self.assertRaisesRegex(PlannerError, "placement refused"):
+                native(PIPELINE)
         selected = plan(PIPELINE, BASELINE, candidates=[native])
         self.assertEqual(selected["evidence"]["pool_heights"], {"scratch": 7})
 

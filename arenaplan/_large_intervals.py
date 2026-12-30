@@ -136,7 +136,7 @@ def _sweep(jobs: list[_Job], limit: int, reverse: bool, fits=_decisions.Fits) ->
             if fits(base, size, align, lo + length):
                 break
         else:
-            pos = bisect_left(gaps, (size + align - 1, 0))
+            pos = bisect_left(gaps, (_decisions.GuaranteedWidth(size, align), 0))
             if pos == len(gaps):
                 return None, work
             length, lo = gaps[pos]
@@ -164,7 +164,7 @@ def _clique(jobs: list[_Job], limit: int) -> _Attempt:
     offsets = [0] * len(jobs)
     end = 0
     for work in range(1, len(jobs) + 1):
-        align = min(groups, key=lambda a: (-end % a, -a))
+        align = min(groups, key=lambda a: (_decisions.Padding(end, a), -a))
         i = groups[align].pop()
         if not groups[align]:
             del groups[align]
@@ -236,7 +236,7 @@ def propose(instance: Instance, target: int, limit: int, budget: int) -> tuple[P
             (lambda i: _decisions.Tight(jobs[i][2], jobs[i][3], pressure[i]), True),
             (lambda i: (pressure[i], jobs[i][1], jobs[i][0]), True),
         )
-        for priority, tight in orders[:_EDGE_VISITS // max(1, 2 * edges)]:
+        for priority, tight in orders[:_decisions.Passes(_EDGE_VISITS, edges)]:
             order = sorted(range(n), key=priority, reverse=True)
             if keep(_fill(jobs, order, adjacent, limit, tight)):
                 break
