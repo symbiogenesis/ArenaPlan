@@ -69,8 +69,8 @@ next gap fits. Above 512 buffers, all three paths use the same
 covers the translated decisions. The [separate placement comparison](cross-check.md) exercises
 HoldFast's existing checker.
 
-Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/8bd2fbfe51a5d79ca1a89ba8dc6bda1641769245)
-with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/8bd2fbfe51a5d79ca1a89ba8dc6bda1641769245/tools/README.md#native-tooling).
+Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/5a4934dca8afefd21a3fc1381d06ccd623a13079)
+with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/5a4934dca8afefd21a3fc1381d06ccd623a13079/tools/README.md#native-tooling).
 The driver imports Python code from that checkout. From ArenaPlan on
 Windows with WSL configured, run
 
@@ -242,9 +242,22 @@ its predecessor and indexed by width and address. Binary search finds the
 first hole of sufficient width. After eight failed alignment probes, the
 search jumps to the first hole that can absorb the worst padding. Each
 release coalesces both neighboring holes before the next acquisition.
-Above 16,384 buffers the host's large-interval planner uses native
-decisions and its bounded free list.
-The host checks the final placement in every case.
+
+Above 16,384 buffers both placement strategies use 64-bit indices.
+HoldFast computes the required frame size. Each row takes 40 bytes plus
+40 bytes for its five index slots. The remaining workspace holds either
+200,000 edge pairs or the address links and gap index, whichever needs
+more room. The dense and invalid status codes become 2⁶⁴ − 3 and
+2⁶⁴ − 2 so both compact status codes can identify failed rows.
+
+The sweep reuses the checked release table as a min-heap. It releases
+buffers in order of end tick, then address. At 16,384 free spans, the
+sweep keeps a new span only if it is strictly wider than the smallest
+one. Among equal minima it evicts the lowest address. For a split it
+offers the leading fragment first. A discarded hole leaves a permanent
+boundary at each neighboring live buffer. Releasing that buffer later
+cannot recover the discarded bytes. The host checks the final placement
+in every case.
 
 Numeric input fields are at most 2⁶³ − 1. Rounding up can take an offset
 above that value. Adding the size can then exceed the `u64` limit.
@@ -259,8 +272,8 @@ is tested by comparison. No native timing claim follows from this check.
 
 Use the [native environment](#native-first-fit) and run the entire check
 with a trusted HoldFast checkout. The reference revision for this command
-is [8bd2fbfe](https://github.com/symbiogenesis/HoldFast/tree/8bd2fbfe51a5d79ca1a89ba8dc6bda1641769245).
-HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/8bd2fbfe51a5d79ca1a89ba8dc6bda1641769245/COPYRIGHT.md)
+is [5a4934dc](https://github.com/symbiogenesis/HoldFast/tree/5a4934dca8afefd21a3fc1381d06ccd623a13079).
+HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/5a4934dca8afefd21a3fc1381d06ccd623a13079/COPYRIGHT.md)
 is Apache-2.0.
 
 ```sh
@@ -277,8 +290,8 @@ one through six bytes. It checks both the exact offsets and failure to
 find a gap. Separate cases exercise the packed, sparse and dense paths,
 mixed orders across the 8-bit link and sparse cutoffs, the last sparse
 edge and the first dense edge, the eighth and ninth alignment probes,
-the workspace limit, exact capacity
-and one-byte shortfalls, regeneration, wide integer scores and preservation of a feasible baseline
+the switch to wide indices, tied releases, gap eviction, exact capacity,
+one-byte shortfalls, regeneration, wide integer scores and preservation of a feasible baseline
 after first fit fails. The host still owns search orchestration, general
 constraint solving, certification, the public API and file handling.
 

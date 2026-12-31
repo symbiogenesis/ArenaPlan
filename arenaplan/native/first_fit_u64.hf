@@ -39,7 +39,7 @@ private u64 ReadWord(in Span<byte> data, usize pos)
     ~> reads(data)
 {
     var u64 value = 0u64;
-    if (data.CanRead && pos <= 655352usize && pos + 8usize <= data.Length)
+    if (data.CanRead && pos <= 0x7ffffffffffffff8usize && pos + 8usize <= data.Length)
     {
         let window = data.Slice(pos, 8usize);
         foreach (let part in 0usize..8usize)
@@ -66,7 +66,7 @@ private u8 Low(u64 v)
 private Unit PutWord(ref Span<byte> data, usize pos, u64 value)
     ~> writes(data)
     requires data.CanRead && data.CanWrite
-    requires pos <= 655352usize && pos + 8usize <= data.Length
+    requires pos <= 0x7ffffffffffffff8usize && pos + 8usize <= data.Length
 {
     var window = data.Slice(pos, 8usize);
     foreach (let part in 0usize..8usize)
@@ -242,7 +242,7 @@ public usize Place(ref Span<byte> data, usize count, u64 capacity)
         }
         let tail = Next(in data, row);
         let slot = pos.SaturatingAdd(32usize);
-        if (data.CanRead && data.CanWrite && slot <= 655352usize && slot + 8usize <= data.Length)
+        if (data.CanRead && data.CanWrite && slot <= 0x7ffffffffffffff8usize && slot + 8usize <= data.Length)
         {
             PutWord(ref data, slot, offset);
             let prev = Before(in data, head, row, count, false);
@@ -280,35 +280,104 @@ public usize Place(ref Span<byte> data, usize count, u64 capacity)
 }
 
 /// Large batches keep separate indices. Each key or offset is one little-endian
-/// word. Index slots are four bytes, including the singly linked edge lists.
+/// word. Indices include the singly linked edge lists.
+public usize Dense(usize count)
+    ~> none
+{
+    return if (count <= 16384usize) 16385usize else 0xfffffffffffffffdusize;
+}
+
+private usize Invalid(usize count)
+{
+    return Dense(count).SaturatingAdd(1usize);
+}
+
+/// Ten compact or five wide slots hold one 40-byte row.
+private usize Table(usize count, usize number)
+{
+    let stride = if (count <= 16384usize) 10usize else 5usize;
+    return count.SaturatingMul(stride.SaturatingAdd(number));
+}
+
+/// Reuse graph storage for two link tables (including permanent boundaries)
+/// and the capped gap index. Allocate only the larger workspace.
+public usize FrameBytes(usize count)
+    ~> none
+{
+    if (count <= 16384usize)
+    {
+        return count * 60usize + 1600000usize;
+    }
+    let sweep = count.SaturatingMul(32usize).SaturatingAdd(131088usize);
+    let extra = if (sweep < 3200000usize) 3200000usize else sweep;
+    return count.SaturatingMul(80usize).SaturatingAdd(extra);
+}
+
+private bool ValidLength(usize count, usize length)
+{
+    return length <= 0x7fffffffffffffffusize && length == FrameBytes(count);
+}
+
 private usize Index(in Span<byte> data, usize slot)
     ~> reads(data)
 {
-    if (data.CanRead && slot < 645760usize)
+    if (data.CanRead && slot < 0x1000000000000000usize)
     {
-        let pos = slot * 4usize;
-        if (pos + 4usize <= data.Length)
+        if (data.Length <= 2583040usize && slot * 4usize + 4usize <= data.Length)
         {
-            let link = data.Slice(pos, 4usize);
+            let link = data.Slice(slot * 4usize, 4usize);
             return usize.From(link[0usize]) | usize.From(link[1usize]).ShiftLeft(8usize)
                 | usize.From(link[2usize]).ShiftLeft(16usize) | usize.From(link[3usize]).ShiftLeft(24usize);
         }
+        if (data.Length > 2583040usize && slot * 8usize + 8usize <= data.Length)
+        {
+            let wide = data.Slice(slot * 8usize, 8usize);
+            var usize value = 0usize;
+            foreach (let k in 0usize..8usize)
+            {
+                value = value | usize.From(wide[k]).ShiftLeft(k * 8usize);
+            }
+            return value;
+        }
     }
-    return 200001usize;
+    return 0xffffffffffffffffusize;
+}
+
+private Unit WriteIndex(ref Span<byte> data, usize slot, usize value)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
+{
+    if (data.Length <= 2583040usize)
+    {
+        var link = data.Slice(slot * 4usize, 4usize);
+        link[0usize] = LinkByte(value);
+        link[1usize] = LinkByte(value.ShiftRight(8usize));
+        link[2usize] = LinkByte(value.ShiftRight(16usize));
+        link[3usize] = LinkByte(value.ShiftRight(24usize));
+        return ();
+    }
+    if (slot * 8usize + 8usize <= data.Length)
+    {
+        var wide = data.Slice(slot * 8usize, 8usize);
+        foreach (let k in 0usize..8usize)
+        {
+            wide[k] = LinkByte(value.ShiftRight(k * 8usize));
+        }
+    }
+    return ();
 }
 
 private Unit SetIndex(ref Span<byte> data, usize slot, usize value)
     ~> writes(data)
     requires data.CanRead && data.CanWrite
-    requires slot < 645760usize && slot * 4usize + 4usize <= data.Length
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
 {
-    var link = data.Slice(slot * 4usize, 4usize);
-    link[0usize] = LinkByte(value);
-    link[1usize] = LinkByte(value.ShiftRight(8usize));
-    link[2usize] = LinkByte(value.ShiftRight(16usize));
-    link[3usize] = LinkByte(value.ShiftRight(24usize));
+    var frame = data.Slice(0usize, data.Length);
+    WriteIndex(ref frame, slot, value);
     return ();
 }
+
 
 private u64 Field(in Span<byte> data, usize row, usize field)
     ~> reads(data)
@@ -371,7 +440,7 @@ private bool MergeRuns(ref Span<byte> data, usize src, usize dst, usize count, u
         let stop = if (end < limit) end else limit;
         let take = PickLeft(in data, left, right, half, stop, field);
         let selected = Index(in data, if (take) left else right);
-        if (data.CanRead && data.CanWrite && outSlot < 645760usize && outSlot * 4usize + 4usize <= data.Length)
+        if (data.CanRead && data.CanWrite && outSlot < 0x1000000000000000usize && outSlot * 4usize + 4usize <= data.Length)
         {
             SetIndex(ref data, outSlot, selected);
             left = left.SaturatingAdd(if (take) 1usize else 0usize);
@@ -401,7 +470,7 @@ private usize SortRows(ref Span<byte> data, usize rows, usize scratch, usize cou
         let ok = MergeRuns(ref data, src, dst, count, width, field);
         if (!ok)
         {
-            return 645760usize;
+            return 0x1000000000000000usize;
         }
         width = width.SaturatingMul(2usize);
         let saved = src;
@@ -423,7 +492,7 @@ private bool Valid(in Span<byte> data, usize row)
         step != 0u64 && step <= 0x7FFFFFFFFFFFFFFFu64;
 }
 
-/// The rows occupy ten slots each. Follow them with one head per row,
+/// Follow the rows with one head per row,
 /// two tables for the global order, and two for the current blockers.
 private bool Initialize(ref Span<byte> data, usize count)
     ~> writes(data)
@@ -434,11 +503,11 @@ private bool Initialize(ref Span<byte> data, usize count)
         {
             return false;
         }
-        let head = count.SaturatingMul(10usize).SaturatingAdd(i);
+        let head = Table(count, 0usize).SaturatingAdd(i);
         let row = head.SaturatingAdd(count);
         if (data.CanRead && data.CanWrite &&
-            head < 645760usize && head * 4usize + 4usize <= data.Length &&
-            row < 645760usize && row * 4usize + 4usize <= data.Length)
+            head < 0x1000000000000000usize && head * 4usize + 4usize <= data.Length &&
+            row < 0x1000000000000000usize && row * 4usize + 4usize <= data.Length)
         {
             SetIndex(ref data, head, 200000usize);
             SetIndex(ref data, row, i);
@@ -477,11 +546,11 @@ private usize AddNeighbors(ref Span<byte> data, usize count, usize order, usize 
             return 200001usize;
         }
         let first = Earlier(in data, a, b, 0usize);
-        let node = count.SaturatingMul(15usize).SaturatingAdd(edges.SaturatingMul(2usize));
+        let node = Table(count, 5usize).SaturatingAdd(edges.SaturatingMul(2usize));
         let link = node.SaturatingAdd(1usize);
         if (data.CanRead && data.CanWrite &&
-            node < 645760usize && node * 4usize + 4usize <= data.Length &&
-            link < 645760usize && link * 4usize + 4usize <= data.Length)
+            node < 0x1000000000000000usize && node * 4usize + 4usize <= data.Length &&
+            link < 0x1000000000000000usize && link * 4usize + 4usize <= data.Length)
         {
             SetIndex(ref data, node, if (first) a else b);
             SetIndex(ref data, link, if (first) b else a);
@@ -501,17 +570,17 @@ private bool LinkEdges(ref Span<byte> data, usize count, usize edges)
 {
     foreach (let i in 0usize..edges)
     {
-        let link = count.SaturatingMul(15usize).SaturatingAdd(i.SaturatingMul(2usize)).SaturatingAdd(1usize);
+        let link = Table(count, 5usize).SaturatingAdd(i.SaturatingMul(2usize)).SaturatingAdd(1usize);
         let row = Index(in data, link);
-        let head = count.SaturatingMul(10usize).SaturatingAdd(row);
+        let head = Table(count, 0usize).SaturatingAdd(row);
         if (row >= count)
         {
             return false;
         }
         let previous = Index(in data, head);
         if (data.CanRead && data.CanWrite &&
-            head < 645760usize && head * 4usize + 4usize <= data.Length &&
-            link < 645760usize && link * 4usize + 4usize <= data.Length)
+            head < 0x1000000000000000usize && head * 4usize + 4usize <= data.Length &&
+            link < 0x1000000000000000usize && link * 4usize + 4usize <= data.Length)
         {
             SetIndex(ref data, link, previous);
             SetIndex(ref data, head, i);
@@ -547,18 +616,18 @@ private usize BuildGraph(ref Span<byte> data, usize count, usize order)
 private usize Gather(ref Span<byte> data, usize count, usize row, usize rows)
     ~> writes(data)
 {
-    var usize edge = Index(in data, count.SaturatingMul(10usize).SaturatingAdd(row));
+    var usize edge = Index(in data, Table(count, 0usize).SaturatingAdd(row));
     foreach (let k in 0usize..count)
     {
         if (edge == 200000usize)
         {
             return k;
         }
-        let node = count.SaturatingMul(15usize).SaturatingAdd(edge.SaturatingMul(2usize));
+        let node = Table(count, 5usize).SaturatingAdd(edge.SaturatingMul(2usize));
         let other = Index(in data, node);
         let next = Index(in data, node.SaturatingAdd(1usize));
         let dst = rows.SaturatingAdd(k);
-        if (other < count && data.CanRead && data.CanWrite && dst < 645760usize && dst * 4usize + 4usize <= data.Length)
+        if (other < count && data.CanRead && data.CanWrite && dst < 0x1000000000000000usize && dst * 4usize + 4usize <= data.Length)
         {
             SetIndex(ref data, dst, other);
             edge = next;
@@ -592,14 +661,14 @@ private u64 GapOffset(in Span<byte> data, usize rows, usize degree, u64 size, u6
 private u64 FindSlot(ref Span<byte> data, usize count, usize row)
     ~> writes(data)
 {
-    let rows = count.SaturatingMul(13usize);
+    let rows = Table(count, 3usize);
     let scratch = rows.SaturatingAdd(count);
     let degree = Gather(ref data, count, row, rows);
     let spans = SortRows(ref data, rows, scratch, degree, 32usize);
     let size = Field(in data, row, 0usize);
     let step = Field(in data, row, 8usize);
     let offset = GapOffset(in data, spans, degree, size, step);
-    return if (degree >= count || spans >= 645760usize) 0xffffffffffffffffu64 else offset;
+    return if (degree >= count || spans >= 0x1000000000000000usize) 0xffffffffffffffffu64 else offset;
 }
 
 private usize CheckRow(in Span<byte> data, usize row, usize count, u64 capacity)
@@ -610,7 +679,7 @@ private usize CheckRow(in Span<byte> data, usize row, usize count, u64 capacity)
     let step = Field(in data, row, 8usize);
     if (row >= count || offset == 0xffffffffffffffffu64)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     return if (Fits(offset, size, step, capacity)) count else row;
 }
@@ -631,7 +700,7 @@ private usize FillRows(ref Span<byte> data, usize count, usize order, u64 capaci
         }
         let row = Index(in data, order.SaturatingAdd(i));
         let slot = row.SaturatingMul(40usize).SaturatingAdd(32usize);
-        if (row < count && data.CanRead && data.CanWrite && slot <= 655352usize && slot + 8usize <= data.Length)
+        if (row < count && data.CanRead && data.CanWrite && slot <= 0x7ffffffffffffff8usize && slot + 8usize <= data.Length)
         {
             let offset = FindSlot(ref data, count, row);
             PutWord(ref data, slot, offset);
@@ -639,7 +708,7 @@ private usize FillRows(ref Span<byte> data, usize count, usize order, u64 capaci
         }
         else
         {
-            return 16386usize;
+            return Invalid(count);
         }
     }
     return CheckRow(in data, previous, count, capacity);
@@ -650,49 +719,48 @@ private usize FillRows(ref Span<byte> data, usize count, usize order, u64 capaci
 private usize Events(ref Span<byte> data, usize count, usize time)
     ~> writes(data)
 {
-    let rows = count.SaturatingMul(13usize);
+    let rows = Table(count, 3usize);
     let scratch = rows.SaturatingAdd(count);
     let copied = MergeRuns(ref data, time, rows, count, count, 24usize);
     if (!copied)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let ends = SortRows(ref data, rows, scratch, count, 24usize);
-    let a = count.SaturatingMul(10usize);
+    let a = Table(count, 0usize);
     let b = a.SaturatingAdd(1usize);
-    if (ends < 645760usize && data.CanRead && data.CanWrite &&
-        a < 645760usize && a * 4usize + 4usize <= data.Length &&
-        b < 645760usize && b * 4usize + 4usize <= data.Length)
+    if (ends < 0x1000000000000000usize && data.CanRead && data.CanWrite &&
+        a < 0x1000000000000000usize && a * 4usize + 4usize <= data.Length &&
+        b < 0x1000000000000000usize && b * 4usize + 4usize <= data.Length)
     {
         SetIndex(ref data, a, time);
         SetIndex(ref data, b, ends);
-        return 16385usize;
+        return Dense(count);
     }
-    return 16386usize;
+    return Invalid(count);
 }
 
-/// Reserve 60 bytes per row and 8 bytes per edge. Fall back to the
+/// Reserve the complete graph workspace up front. Fall back to the
 /// time sweep only on the 200001st overlap. A malformed frame never
 /// requests that fallback. No offsets are written during graph building.
 public usize PlaceSparse(ref Span<byte> data, usize count, u64 capacity)
     ~> writes(data)
 {
-    if (!data.CanRead || !data.CanWrite || count == 0usize || count > 16384usize ||
-        data.Length != count * 60usize + 1600000usize || capacity > 0x7FFFFFFFFFFFFFFFu64)
+    if (!data.CanRead || !data.CanWrite || count == 0usize || !ValidLength(count, data.Length) || capacity > 0x7FFFFFFFFFFFFFFFu64)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let ready = Initialize(ref data, count);
     if (!ready)
     {
-        return 16386usize;
+        return Invalid(count);
     }
-    let rows = count.SaturatingMul(11usize);
+    let rows = Table(count, 1usize);
     let scratch = rows.SaturatingAdd(count);
     let time = SortRows(ref data, rows, scratch, count, 16usize);
-    if (time >= 645760usize)
+    if (time >= 0x1000000000000000usize)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let edges = BuildGraph(ref data, count, time);
     if (edges > 200000usize)
@@ -702,18 +770,18 @@ public usize PlaceSparse(ref Span<byte> data, usize count, u64 capacity)
             let status = Events(ref data, count, time);
             return status;
         }
-        return 16386usize;
+        return Invalid(count);
     }
     let linked = LinkEdges(ref data, count, edges);
     if (!linked)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let other = if (time == rows) scratch else rows;
     let sizeOrder = SortRows(ref data, time, other, count, 0usize);
-    if (sizeOrder >= 645760usize)
+    if (sizeOrder >= 0x1000000000000000usize)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let result = FillRows(ref data, count, sizeOrder, capacity);
     return result;

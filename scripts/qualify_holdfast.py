@@ -206,7 +206,7 @@ def graph_limits(native: NativeHoldFastCandidate) -> int:
                 raise ValueError("unexpected graph-limit reference outcome")
             require_result(instance, native, expected)
             checked += 1
-    # At the workspace bound, every row can reuse the same range.
+    # Straddle the index-width transition with a single reusable range.
     for n in (16384, 16385):
         buffers = tuple(Buffer(str(i), MAX_INTEGER, 13, ((i, i + 1),), ("p",)) for i in range(n))
         instance = Instance("workspace limit", (Pool("p", MAX_INTEGER),), buffers)
@@ -240,6 +240,47 @@ def dense_probes(native: NativeHoldFastCandidate) -> int:
     return checked
 
 
+def wide_orders(native: NativeHoldFastCandidate) -> int:
+    """Force full-list eviction and check the observable order of tied releases."""
+    from unittest.mock import patch
+
+    checked = 0
+
+    def compare(buffers: tuple[Buffer, ...], cap: int, tail: list[int] | None):
+        nonlocal checked
+        instance = Instance("wide sweep", (Pool("p", cap),), buffers)
+        rows = _search.greedy(instance, {"p": cap})
+        actual = None if rows is None else [r["offset"] for r in rows[-2:]]
+        if actual != tail:
+            raise ValueError(f"wide sweep reference changed: {actual}")
+        with patch.object(_search, "_intervals", side_effect=AssertionError("host fallback")):
+            require_result(instance, native, rows)
+        checked += 1
+
+    n = 16385
+    full = tuple(Buffer(str(i), 1, 1, ((0, 1),), ("p",)) for i in range(n + 2))
+    # Both old status codes are now ordinary failing row indices.
+    for cap in (n, n + 1):
+        compare(full, cap, None)
+    compare(full, n + 2, [n, n + 1])
+    # A two-byte tail evicts the hole at one. Releasing both neighboring
+    # rows must never recover that byte.
+    split = tuple(Buffer(str(i), 1, 2, ((0, 1 if i in (0, 1, n - 1) else 3),), ("p",))
+                  for i in range(n))
+    probes = (Buffer("pair", 2, 1, ((1, 3),), ("p",)), Buffer("single", 1, 1, ((1, 3),), ("p",)))
+    for spare in (0, 1, 2, 10):
+        compare(split + probes, 2 * n - 1 + spare, [32767 if spare < 2 else 2, 5])
+
+    # Acquisition reverses input order. Among 16,385 equal holes only
+    # the first 16,384 releases survive. Address order keeps the hole at zero.
+    count = 32770
+    reverse = tuple(Buffer(str(i), 1, 1, ((i, count + (i % 2)),), ("p",))
+                    for i in reversed(range(count)))
+    probe = Buffer("aligned", 1, 32768, ((count, count + 1),), ("p",))
+    compare((*reverse, probe), count, [0, 0])
+    return checked
+
+
 def qualify(root, compiler, evaluated, native, prove):
     from scripts.generate_holdfast import check
 
@@ -265,6 +306,7 @@ def qualify(root, compiler, evaluated, native, prove):
     mixed = mixed_orders(native)
     limits = graph_limits(native)
     probes = dense_probes(native)
+    wide = wide_orders(native)
     equations = word_checks(evaluated, native)
     translated = word_translation(root, native.source)
     gallina = compiler.translate(evaluated.source).gallina
@@ -291,6 +333,7 @@ def qualify(root, compiler, evaluated, native, prove):
         "mixed_orders_checked": mixed,
         "graph_limits_checked": limits,
         "dense_probes_checked": probes,
+        "wide_orders_checked": wide,
         "descriptor_audits": ["Place", "PlaceSparse", "SweepRows"],
         "search_decisions_checked": policies,
         "host_sha256": host_digest,

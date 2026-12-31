@@ -17,7 +17,6 @@ from .core import (
     _check_placement,
     _snapshot,
 )
-lazy from . import _large_intervals
 
 type Evaluator = Callable[[bytes, str, Literal["Nat", "bool"]], Any]
 
@@ -62,6 +61,8 @@ word ap_advance(word pos, word size, word step, word start, word end,
 int ap_fits(word pos, word size, word step, word capacity) {
     return Fits(pos, size, step, capacity);
 }
+word ap_frame_bytes(word count) { return FrameBytes(count); }
+word ap_dense(word count) { return Dense(count); }
 word ap_place(unsigned char *bytes, word length, word count, word capacity) {
     struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
     return Place(bytes, &data, count, capacity);
@@ -121,6 +122,9 @@ class NativeHoldFastCandidate:
         self._lib.ap_advance.restype = ctypes.c_ulong
         self._lib.ap_fits.argtypes = [ctypes.c_ulong] * 4
         self._lib.ap_fits.restype = ctypes.c_int
+        for entry in (self._lib.ap_frame_bytes, self._lib.ap_dense):
+            entry.argtypes = [ctypes.c_ulong]
+            entry.restype = ctypes.c_ulong
         for entry in (self._lib.ap_place, self._lib.ap_sparse, self._lib.ap_sweep):
             entry.argtypes = [ctypes.POINTER(ctypes.c_ubyte)] + [ctypes.c_ulong] * 3
             entry.restype = ctypes.c_ulong
@@ -132,7 +136,8 @@ class NativeHoldFastCandidate:
         return result == 1
 
     def __call__(self, instance: Instance) -> Placement:
-        return _place(instance, self._lib.ap_advance, self._fits, self._packed)
+        instance = _validated(instance)
+        return _checked(instance, self._packed(instance))
 
     def _packed(self, instance: Instance) -> Placement:
         """Pass one frame to HoldFast and consume only a complete layout."""
@@ -144,7 +149,7 @@ class NativeHoldFastCandidate:
         large = count > _search.INTERVAL_LIMIT
         if large:
             record = Struct("<QQQQQ")
-            data = bytearray(60 * count + 8 * _large_intervals._MAX_EDGES)
+            data = bytearray(self._lib.ap_frame_bytes(count))
             place = self._lib.ap_sparse
         else:
             record = Struct("<QQQQQH")
@@ -155,7 +160,7 @@ class NativeHoldFastCandidate:
             fields.pack_into(data, i * record.size, b.size, b.alignment, *b.intervals[0])
         backing = (ctypes.c_ubyte * len(data)).from_buffer(data)
         status = place(backing, len(data), count, pool.capacity)
-        if large and status == 16385:
+        if large and status == self._lib.ap_dense(count):
             status = self._lib.ap_sweep(backing, len(data), count, pool.capacity)
         if status < count:
             raise NoFit(f"HoldFast first fit exhausted capacity at {instance.buffers[status].id}")
@@ -212,12 +217,17 @@ class CheckoutCandidate:
         return HoldFastCandidate(compiler_at(self.root).evaluate)(instance)
 
 
-def _place(instance: Instance, advance: Callable[..., int],
-           fits_slot: Callable[..., bool], packed: Callable[[Instance], Placement] | None = None) -> Placement:
+def _validated(instance: Instance) -> Instance:
     # Revalidate every input before building expressions or converting to machine words.
     instance = _snapshot(instance)
     if not _search._simple_intervals(instance) or not instance.buffers:
         raise UnsupportedError("HoldFast requires simple interval buffers in one pool")
+
+    return instance
+
+
+def _place(instance: Instance, advance: Callable[..., int], fits_slot: Callable[..., bool]) -> Placement:
+    instance = _validated(instance)
 
     def checked_advance(*values: int) -> int:
         offset = advance(*values)
@@ -233,10 +243,11 @@ def _place(instance: Instance, advance: Callable[..., int],
             raise PlannerError("HoldFast accepted an out-of-bounds placement")
         return fits
 
-    if packed is not None and len(instance.buffers) <= _large_intervals._MAX_BUFFERS:
-        rows = packed(instance)
-    else:
-        rows = _search._intervals(instance, instance.pools[0].capacity, checked_advance, checked_fit)
+    rows = _search._intervals(instance, instance.pools[0].capacity, checked_advance, checked_fit)
+    return _checked(instance, rows)
+
+
+def _checked(instance: Instance, rows: Placement | None) -> Placement:
     if rows is None:
         raise NoFit("HoldFast first fit exhausted capacity")
     if findings := _check_placement(instance, rows):

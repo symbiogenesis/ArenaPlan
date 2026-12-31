@@ -197,7 +197,7 @@ class TestHoldFast(unittest.TestCase):
         for n, size, limit in ((0, length, count), (16385, length, count), (count, length - 1, count),
                                (count, length + 1, count), (count, length, 1 << 63)):
             before = frame.copy()
-            self.assertEqual(place(backing, size, n, limit), 16386)
+            self.assertEqual(place(backing, size, n, limit), 16386 if n <= 16384 else 2**64 - 2)
             self.assertEqual(frame, before)
         for fields in ((0, 1, 0, 1), (1, 0, 0, 1), (1, 1, 1, 1), (1, 1, 0, 1 << 63)):
             record.pack_into(frame, 0, *fields, 99)
@@ -236,7 +236,7 @@ class TestHoldFast(unittest.TestCase):
         self.assertEqual(place(backing, length, dense, dense), 16385)
         for n, size in ((0, length), (16385, length), (dense, length - 1), (dense, length + 1)):
             before = frame.copy()
-            self.assertEqual(sweep(backing, size, n, dense), 16386)
+            self.assertEqual(sweep(backing, size, n, dense), 16386 if n <= 16384 else 2**64 - 2)
             self.assertEqual(frame, before)
         # Damage rows and late event slots that the sweep can finish without consuming.
         index = Struct("<I")
@@ -268,6 +268,43 @@ class TestHoldFast(unittest.TestCase):
                                pools=(replace(PIPELINE.pools[0], capacity=dense),))
             self.assertEqual([row["offset"] for row in native(instance)], list(range(dense)))
             self.assertEqual(call.call_count, 1)
+
+        self.check_wide(native)
+
+    def check_wide(self, native):
+        import ctypes
+        from struct import Struct
+
+        size = native._lib.ap_frame_bytes
+        self.assertEqual(size(16384), 2583040)
+        self.assertEqual(size(16385), 80 * 16385 + 3200000)
+        self.assertEqual(size(100000), 112 * 100000 + 131088)
+        self.assertEqual(size(2**64 - 1), 2**64 - 1)
+        count = 16387
+        length = size(count)
+        guard = b"protected"
+        frame = bytearray(b"\xff" * length + guard)
+        backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
+        record = Struct("<QQQQQ")
+        index = Struct("<Q")
+        for i in range(count):
+            record.pack_into(frame, 40 * i, 1, 1, 0, 1, 99)
+        place, sweep = native._lib.ap_sparse, native._lib.ap_sweep
+        for entry in (place, sweep):
+            for n, width in ((count, length - 1), (count, length + 1), (2**64 - 1, length)):
+                before = frame.copy()
+                self.assertEqual(entry(backing, width, n, count), 2**64 - 2)
+                self.assertEqual(frame, before)
+        self.assertEqual(place(backing, length, count, count), 2**64 - 3)
+        ends, = index.unpack_from(frame, 40 * count + 8)
+        pos = (ends + count - 1) * 8
+        index.pack_into(frame, pos, (1 << 32) + count - 1)
+        before = frame.copy()
+        self.assertEqual(sweep(backing, length, count, count), 2**64 - 2)
+        self.assertEqual(frame, before)
+        index.pack_into(frame, pos, count - 1)
+        self.assertEqual(sweep(backing, length, count, count), count)
+        self.assertEqual(frame[length:], guard)
 
     def test_cli_rejects_unused_options_and_preserves_baseline(self):
         def invoke(*args):

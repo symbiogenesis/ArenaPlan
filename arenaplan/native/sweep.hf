@@ -5,7 +5,7 @@ private u64 ReadWord(in Span<byte> data, usize pos)
     ~> reads(data)
 {
     var u64 value = 0u64;
-    if (data.CanRead && pos <= 655352usize && pos + 8usize <= data.Length)
+    if (data.CanRead && pos <= 0x7ffffffffffffff8usize && pos + 8usize <= data.Length)
     {
         let window = data.Slice(pos, 8usize);
         foreach (let part in 0usize..8usize)
@@ -29,7 +29,7 @@ private u8 Low(u64 v)
 private Unit PutWord(ref Span<byte> data, usize pos, u64 value)
     ~> writes(data)
     requires data.CanRead && data.CanWrite
-    requires pos <= 655352usize && pos + 8usize <= data.Length
+    requires pos <= 0x7ffffffffffffff8usize && pos + 8usize <= data.Length
 {
     var window = data.Slice(pos, 8usize);
     foreach (let part in 0usize..8usize)
@@ -48,34 +48,101 @@ private u8 LinkByte(usize v)
     }
 }
 
+private usize Dense(usize count)
+{
+    return if (count <= 16384usize) 16385usize else 0xfffffffffffffffdusize;
+}
+
+private usize Invalid(usize count)
+{
+    return Dense(count).SaturatingAdd(1usize);
+}
+
+/// Ten compact or five wide slots hold one 40-byte row.
+private usize Table(usize count, usize number)
+{
+    let stride = if (count <= 16384usize) 10usize else 5usize;
+    return count.SaturatingMul(stride.SaturatingAdd(number));
+}
+
+/// Reuse graph storage for two link tables (including permanent boundaries)
+/// and the capped gap index. Allocate only the larger workspace.
+private usize FrameBytes(usize count)
+{
+    if (count <= 16384usize)
+    {
+        return count * 60usize + 1600000usize;
+    }
+    let sweep = count.SaturatingMul(32usize).SaturatingAdd(131088usize);
+    let extra = if (sweep < 3200000usize) 3200000usize else sweep;
+    return count.SaturatingMul(80usize).SaturatingAdd(extra);
+}
+
+private bool ValidLength(usize count, usize length)
+{
+    return length <= 0x7fffffffffffffffusize && length == FrameBytes(count);
+}
+
 private usize Index(in Span<byte> data, usize slot)
     ~> reads(data)
 {
-    if (data.CanRead && slot < 645760usize)
+    if (data.CanRead && slot < 0x1000000000000000usize)
     {
-        let pos = slot * 4usize;
-        if (pos + 4usize <= data.Length)
+        if (data.Length <= 2583040usize && slot * 4usize + 4usize <= data.Length)
         {
-            let link = data.Slice(pos, 4usize);
+            let link = data.Slice(slot * 4usize, 4usize);
             return usize.From(link[0usize]) | usize.From(link[1usize]).ShiftLeft(8usize)
                 | usize.From(link[2usize]).ShiftLeft(16usize) | usize.From(link[3usize]).ShiftLeft(24usize);
         }
+        if (data.Length > 2583040usize && slot * 8usize + 8usize <= data.Length)
+        {
+            let wide = data.Slice(slot * 8usize, 8usize);
+            var usize value = 0usize;
+            foreach (let k in 0usize..8usize)
+            {
+                value = value | usize.From(wide[k]).ShiftLeft(k * 8usize);
+            }
+            return value;
+        }
     }
-    return 200001usize;
+    return 0xffffffffffffffffusize;
+}
+
+private Unit WriteIndex(ref Span<byte> data, usize slot, usize value)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
+{
+    if (data.Length <= 2583040usize)
+    {
+        var link = data.Slice(slot * 4usize, 4usize);
+        link[0usize] = LinkByte(value);
+        link[1usize] = LinkByte(value.ShiftRight(8usize));
+        link[2usize] = LinkByte(value.ShiftRight(16usize));
+        link[3usize] = LinkByte(value.ShiftRight(24usize));
+        return ();
+    }
+    if (slot * 8usize + 8usize <= data.Length)
+    {
+        var wide = data.Slice(slot * 8usize, 8usize);
+        foreach (let k in 0usize..8usize)
+        {
+            wide[k] = LinkByte(value.ShiftRight(k * 8usize));
+        }
+    }
+    return ();
 }
 
 private Unit SetIndex(ref Span<byte> data, usize slot, usize value)
     ~> writes(data)
     requires data.CanRead && data.CanWrite
-    requires slot < 645760usize && slot * 4usize + 4usize <= data.Length
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
 {
-    var link = data.Slice(slot * 4usize, 4usize);
-    link[0usize] = LinkByte(value);
-    link[1usize] = LinkByte(value.ShiftRight(8usize));
-    link[2usize] = LinkByte(value.ShiftRight(16usize));
-    link[3usize] = LinkByte(value.ShiftRight(24usize));
+    var frame = data.Slice(0usize, data.Length);
+    WriteIndex(ref frame, slot, value);
     return ();
 }
+
 
 private u64 Field(in Span<byte> data, usize row, usize field)
     ~> reads(data)
@@ -86,20 +153,21 @@ private u64 Field(in Span<byte> data, usize row, usize field)
 
 /// The edge workspace now holds predecessor and successor indices of
 /// live rows in address order. Row count is the sentinel for both ends.
+/// Each table includes another count slots for permanent boundaries.
 /// A free gap is identified by its predecessor, including the sentinel.
 private usize Prev(usize count, usize row)
 {
-    return count.SaturatingMul(15usize).SaturatingAdd(row);
+    return Table(count, 5usize).SaturatingAdd(row);
 }
 
 private usize Next(usize count, usize row)
 {
-    return count.SaturatingMul(16usize).SaturatingAdd(1usize).SaturatingAdd(row);
+    return Table(count, 7usize).SaturatingAdd(1usize).SaturatingAdd(row);
 }
 
 private usize Gap(usize count, usize index)
 {
-    return count.SaturatingMul(17usize).SaturatingAdd(2usize).SaturatingAdd(index);
+    return Table(count, 9usize).SaturatingAdd(2usize).SaturatingAdd(index);
 }
 
 private bool Join(ref Span<byte> data, usize count, usize left, usize right)
@@ -111,11 +179,11 @@ private bool Join(ref Span<byte> data, usize count, usize left, usize right)
     foreach (let k in 0usize..slots)
     {
         let dst = if (k == 0usize) a else b;
-        if (left > count || right > count)
+        if (left > count.SaturatingMul(2usize) || right > count.SaturatingMul(2usize))
         {
             return false;
         }
-        if (data.CanRead && data.CanWrite && dst < 645760usize && dst * 4usize + 4usize <= data.Length)
+        if (data.CanRead && data.CanWrite && dst < 0x1000000000000000usize && dst * 4usize + 4usize <= data.Length)
         {
             SetIndex(ref data, dst, if (k == 0usize) right else left);
         }
@@ -134,6 +202,10 @@ private u64 Start(in Span<byte> data, usize count, usize left)
     {
         return 0u64;
     }
+    if (left > count)
+    {
+        return Field(in data, left.SaturatingSub(count).SaturatingSub(1usize), 32usize);
+    }
     return Field(in data, left, 32usize).SaturatingAdd(Field(in data, left, 0usize));
 }
 
@@ -141,6 +213,11 @@ private u64 End(in Span<byte> data, usize count, usize left, u64 capacity)
     ~> reads(data)
 {
     let right = Index(in data, Next(count, left));
+    if (right > count)
+    {
+        let row = right.SaturatingSub(count).SaturatingSub(1usize);
+        return Field(in data, row, 32usize).SaturatingAdd(Field(in data, row, 0usize));
+    }
     return if (right == count) capacity else Field(in data, right, 32usize);
 }
 
@@ -179,13 +256,13 @@ private usize Shift(ref Span<byte> data, usize count, usize gaps, usize pos, usi
     let steps = gaps.SaturatingSub(pos).SaturatingAdd(1usize);
     foreach (let k in 0usize..steps)
     {
-        if (pos == 16387usize)
+        if (pos == 0xffffffffffffffffusize)
         {
             return gaps;
         }
-        if (pos > gaps || gaps > count.SaturatingAdd(1usize))
+        if (pos > gaps || gaps > 16384usize)
         {
-            return 16386usize;
+            return Invalid(count);
         }
         let at = if (insert) gaps.SaturatingSub(k) else pos.SaturatingAdd(k);
         let src = if (insert) at.SaturatingSub(1usize) else at.SaturatingAdd(1usize);
@@ -195,13 +272,13 @@ private usize Shift(ref Span<byte> data, usize count, usize gaps, usize pos, usi
             return gaps.SaturatingSub(1usize);
         }
         let value = if (insert && at == pos) left else Index(in data, Gap(count, src));
-        if (data.CanRead && data.CanWrite && dst < 645760usize && dst * 4usize + 4usize <= data.Length)
+        if (data.CanRead && data.CanWrite && dst < 0x1000000000000000usize && dst * 4usize + 4usize <= data.Length)
         {
             SetIndex(ref data, dst, value);
         }
         else
         {
-            return 16386usize;
+            return Invalid(count);
         }
     }
     return gaps.SaturatingAdd(1usize);
@@ -212,28 +289,135 @@ private usize Position(in Span<byte> data, usize count, usize gaps, u64 capacity
 {
     let lo = Start(in data, count, left);
     let hi = End(in data, count, left, capacity);
-    if (left > count || gaps > count.SaturatingAdd(1usize) || hi < lo)
+    if (left > count.SaturatingMul(2usize) || gaps > 16384usize || hi < lo)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     if (hi == lo)
     {
-        return 16387usize;
+        return 0xffffffffffffffffusize;
     }
     let pos = Lower(in data, count, gaps, capacity, hi.SaturatingSub(lo), lo);
     if (!insert && (pos >= gaps || Index(in data, Gap(count, pos)) != left))
     {
-        return 16386usize;
+        return Invalid(count);
     }
     return pos;
 }
 
+/// Cut a discarded gap out of the address chain. At each live endpoint
+/// attach a permanent boundary at that row's own start or end. These
+/// coordinates remain valid after release because rows never move.
+/// The two link tables keep the start and end boundaries independent.
+private bool Forget(ref Span<byte> data, usize count, usize left)
+    ~> writes(data)
+{
+    let right = Index(in data, Next(count, left));
+    let links = 4usize;
+    foreach (let k in 0usize..links)
+    {
+        let row = if (k < 2usize) left else right;
+        if (row > count.SaturatingMul(2usize))
+        {
+            return false;
+        }
+        let boundary = count.SaturatingAdd(1usize).SaturatingAdd(row);
+        let a = if (k < 2usize) row else boundary;
+        let b = if (k < 2usize) boundary else row;
+        let even = k == 0usize || k == 2usize;
+        let dst = if (even) Next(count, a) else Prev(count, b);
+        if (row < count)
+        {
+            if (data.CanRead && data.CanWrite && dst < 0x1000000000000000usize && dst * 4usize + 4usize <= data.Length)
+            {
+                SetIndex(ref data, dst, if (even) b else a);
+            }
+            else
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// At capacity replace the first hole only for a strictly wider offer.
+private usize AtLimit(ref Span<byte> data, usize count, u64 capacity, usize left, usize pos)
+    ~> writes(data)
+{
+    let first = Index(in data, Gap(count, 0usize));
+    let width = End(in data, count, left, capacity).SaturatingSub(Start(in data, count, left));
+    let minimum = End(in data, count, first, capacity).SaturatingSub(Start(in data, count, first));
+    let keep = width > minimum;
+    let ok = Forget(ref data, count, if (keep) first else left);
+    if (!ok || (keep && pos == 0usize))
+    {
+        return Invalid(count);
+    }
+    let steps = if (keep) pos else 0usize;
+    foreach (let k in 0usize..steps)
+    {
+        let next = k.SaturatingAdd(1usize);
+        let dst = Gap(count, k);
+        let value = if (next == pos) left else Index(in data, Gap(count, next));
+        if (pos > 16384usize)
+        {
+            return Invalid(count);
+        }
+        if (data.CanRead && data.CanWrite && dst < 0x1000000000000000usize && dst * 4usize + 4usize <= data.Length)
+        {
+            SetIndex(ref data, dst, value);
+        }
+        else
+        {
+            return Invalid(count);
+        }
+    }
+    return 16384usize;
+}
+
+private Unit Change(ref Span<byte> data, usize count, usize gaps, u64 capacity, usize left, bool insert, usize slot)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
+{
+    let pos = Position(in data, count, gaps, capacity, left, insert);
+    var frame = data.Slice(0usize, data.Length);
+    if (insert && gaps == 16384usize && pos <= gaps)
+    {
+        let kept = AtLimit(ref frame, count, capacity, left, pos);
+        SetIndex(ref data, slot, kept);
+        return ();
+    }
+    let total = Shift(ref frame, count, gaps, pos, left, insert);
+    SetIndex(ref data, slot, total);
+    return ();
+}
+
+/// Thread the updated length through a spare head slot to keep both
+/// changes to the free list within the caller's descriptor.
 private usize Update(ref Span<byte> data, usize count, usize gaps, u64 capacity, usize left, bool insert)
     ~> writes(data)
 {
-    let pos = Position(in data, count, gaps, capacity, left, insert);
-    let total = Shift(ref data, count, gaps, pos, left, insert);
-    return total;
+    let slot = Table(count, 0usize).SaturatingAdd(2usize);
+    let steps = 1usize;
+    foreach (let k in 0usize..steps)
+    {
+        if (gaps > 16384usize)
+        {
+            return Invalid(count);
+        }
+        if (data.CanRead && data.CanWrite && slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length)
+        {
+            var frame = data.Slice(0usize, data.Length);
+            Change(ref frame, count, gaps, capacity, left, insert, slot);
+        }
+        else
+        {
+            return Invalid(count);
+        }
+    }
+    return Index(in data, slot);
 }
 
 private u64 Align(u64 start, u64 step)
@@ -245,25 +429,33 @@ private u64 Align(u64 start, u64 step)
     return (start / step).SaturatingAdd(1u64).SaturatingMul(step);
 }
 
-/// Probe at most eight holes starting at the requested width. If padding
-/// spoils all eight, jump to the first width that absorbs any padding.
-private usize Choose(in Span<byte> data, usize count, usize gaps, u64 capacity, u64 size, u64 step)
+private bool Room(in Span<byte> data, usize count, usize left, u64 capacity, u64 size, u64 step)
     ~> reads(data)
 {
-    let first = Lower(in data, count, gaps, capacity, size, 0u64);
-    foreach (let k in 0usize..8usize)
+    let offset = Align(Start(in data, count, left), step);
+    return offset.SaturatingAdd(size) <= End(in data, count, left, capacity);
+}
+
+/// Probe at most eight holes starting at the requested width. If padding
+/// spoils all eight, jump to the first width that absorbs any padding.
+private usize Choose(in Span<byte> data, usize count, usize gaps, u64 capacity, u64 size, u64 step, usize first)
+    ~> reads(data)
+{
+    let remaining = gaps.SaturatingSub(first);
+    let probes = if (remaining < 8usize) remaining else 8usize;
+    var usize choice = gaps;
+    foreach (let k in 0usize..probes)
     {
         let at = first.SaturatingAdd(k);
-        if (at >= gaps)
-        {
-            return gaps;
-        }
         let left = Index(in data, Gap(count, at));
-        let offset = Align(Start(in data, count, left), step);
-        if (offset.SaturatingAdd(size) <= End(in data, count, left, capacity))
+        if (choice == gaps && Room(in data, count, left, capacity, size, step))
         {
-            return at;
+            choice = at;
         }
+    }
+    if (choice < gaps || remaining <= 8usize)
+    {
+        return choice;
     }
     return Lower(in data, count, gaps, capacity, size.SaturatingAdd(step).SaturatingSub(1u64), 0u64);
 }
@@ -277,9 +469,10 @@ private usize Acquire(ref Span<byte> data, usize count, usize gaps, u64 capacity
     let step = Field(in data, row, 8usize);
     if (row >= count || size == 0u64 || step == 0u64)
     {
-        return 16386usize;
+        return Invalid(count);
     }
-    let pos = Choose(in data, count, gaps, capacity, size, step);
+    let first = Lower(in data, count, gaps, capacity, size, 0u64);
+    let pos = Choose(in data, count, gaps, capacity, size, step, first);
     if (pos >= gaps)
     {
         return 16387usize;
@@ -290,22 +483,22 @@ private usize Acquire(ref Span<byte> data, usize count, usize gaps, u64 capacity
     let slot = row.SaturatingMul(40usize).SaturatingAdd(32usize);
     if (base.SaturatingAdd(size) > End(in data, count, left, capacity))
     {
-        return 16386usize;
+        return Invalid(count);
     }
-    if (data.CanRead && data.CanWrite && slot <= 655352usize && slot + 8usize <= data.Length)
+    if (data.CanRead && data.CanWrite && slot <= 0x7ffffffffffffff8usize && slot + 8usize <= data.Length)
     {
         PutWord(ref data, slot, base);
     }
     else
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let remaining = Shift(ref data, count, gaps, pos, left, false);
     let a = Join(ref data, count, left, row);
     let b = Join(ref data, count, row, right);
     if (!a || !b)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let before = Update(ref data, count, remaining, capacity, left, true);
     let after = Update(ref data, count, before, capacity, row, true);
@@ -317,20 +510,107 @@ private usize Release(ref Span<byte> data, usize count, usize gaps, u64 capacity
 {
     let left = Index(in data, Prev(count, row));
     let right = Index(in data, Next(count, row));
-    if (row >= count || left > count || right > count ||
+    if (row >= count || left > count.SaturatingMul(2usize) || right > count.SaturatingMul(2usize) ||
         Index(in data, Next(count, left)) != row || Index(in data, Prev(count, right)) != row)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let before = Update(ref data, count, gaps, capacity, left, false);
     let remaining = Update(ref data, count, before, capacity, row, false);
     let ok = Join(ref data, count, left, right);
     if (!ok)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let combined = Update(ref data, count, remaining, capacity, left, true);
     return combined;
+}
+
+/// The host releases equal end times by address. Once the free list
+/// can fill up, release order can affect which hole gets discarded.
+/// Reuse the checked end table as a min-heap of live rows. Their
+/// positive, disjoint spans give distinct addresses at each live tick.
+private bool Sooner(in Span<byte> data, usize a, usize b)
+    ~> reads(data)
+{
+    let x = Field(in data, a, 24usize);
+    let y = Field(in data, b, 24usize);
+    return x < y || (x == y && Field(in data, a, 32usize) < Field(in data, b, 32usize));
+}
+
+private usize Child(in Span<byte> data, usize base, usize length, usize at)
+    ~> reads(data)
+{
+    let left = at.SaturatingMul(2usize).SaturatingAdd(1usize);
+    let right = left.SaturatingAdd(1usize);
+    if (right < length)
+    {
+        let a = Index(in data, base.SaturatingAdd(left));
+        let b = Index(in data, base.SaturatingAdd(right));
+        return if (Sooner(in data, b, a)) right else left;
+    }
+    return left;
+}
+
+private usize Sift(in Span<byte> data, usize base, usize last, usize at, usize entry, bool add)
+    ~> reads(data)
+{
+    if (add)
+    {
+        let parent = at.SaturatingSub(1usize).ShiftRight(1usize);
+        if (at > 0usize && Sooner(in data, entry, Index(in data, base.SaturatingAdd(parent))))
+        {
+            return parent;
+        }
+        return at;
+    }
+    let child = Child(in data, base, last, at);
+    if (child < last && Sooner(in data, Index(in data, base.SaturatingAdd(child)), entry))
+    {
+        return child;
+    }
+    return at;
+}
+
+private Unit MoveEntry(ref Span<byte> data, usize base, usize live, usize entry, bool add, usize at, usize dst, usize slot)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+    requires dst < 0x1000000000000000usize && dst * 4usize + 4usize <= data.Length
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
+{
+    let next = Sift(in data, base, live.SaturatingSub(1usize), at, entry, add);
+    let moveUp = next != at;
+    let other = if (moveUp) Index(in data, base.SaturatingAdd(next)) else entry;
+    SetIndex(ref data, dst, other);
+    SetIndex(ref data, slot, if (moveUp) next else live.SaturatingAdd(1usize));
+    return ();
+}
+
+/// On acquisition move parents down to open a slot for the new row.
+/// On release move smaller children up to place the last live row.
+private bool Schedule(ref Span<byte> data, usize base, usize live, usize entry, bool add, usize start, usize slot)
+    ~> writes(data)
+{
+    let bound = live.SaturatingAdd(1usize);
+    foreach (let k in 0usize..bound)
+    {
+        let at = if (k == 0usize) start else Index(in data, slot);
+        if (at > live)
+        {
+            return true;
+        }
+        let dst = base.SaturatingAdd(at);
+        if (data.CanRead && data.CanWrite && dst < 0x1000000000000000usize && dst * 4usize + 4usize <= data.Length &&
+            slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length)
+        {
+            MoveEntry(ref data, base, live, entry, add, at, dst, slot);
+        }
+        else
+        {
+            return false;
+        }
+    }
+    return Index(in data, slot) > live;
 }
 
 /// Use the first free head slot to communicate the new gap count
@@ -338,7 +618,7 @@ private usize Release(ref Span<byte> data, usize count, usize gaps, u64 capacity
 private Unit Dispatch(ref Span<byte> data, usize count, usize gaps, u64 capacity, usize row, bool add, usize slot)
     ~> writes(data)
     requires data.CanRead && data.CanWrite
-    requires slot < 645760usize && slot * 4usize + 4usize <= data.Length
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
 {
     if (add)
     {
@@ -351,13 +631,40 @@ private Unit Dispatch(ref Span<byte> data, usize count, usize gaps, u64 capacity
     return ();
 }
 
-private Unit Step(ref Span<byte> data, usize count, usize gaps, u64 capacity, usize row, bool add, usize slot)
+private Unit Enqueue(ref Span<byte> data, usize count, usize row, bool add, usize slot, usize ends, usize live)
     ~> writes(data)
     requires data.CanRead && data.CanWrite
-    requires slot < 645760usize && slot * 4usize + 4usize <= data.Length
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
+{
+    let updated = Index(in data, slot);
+    if (count > 16384usize && updated <= 16384usize)
+    {
+        var frame = data.Slice(0usize, data.Length);
+        let entry = if (add) row else Index(in data, ends.SaturatingAdd(live.SaturatingSub(1usize)));
+        let ok = Schedule(ref frame, ends, live, entry, add, if (add) live else 0usize, slot);
+        SetIndex(ref data, slot, if (ok) updated else Invalid(count));
+    }
+    return ();
+}
+
+private Unit PlaceEvent(ref Span<byte> data, usize count, usize gaps, u64 capacity, usize row, bool add, usize slot)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
 {
     var frame = data.Slice(0usize, data.Length);
     Dispatch(ref frame, count, gaps, capacity, row, add, slot);
+    return ();
+}
+
+private Unit Step(ref Span<byte> data, usize count, usize gaps, u64 capacity, usize row, bool add, usize slot, usize ends, usize live)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
+{
+    PlaceEvent(ref data, count, gaps, capacity, row, add, slot);
+    var queue = data.Slice(0usize, data.Length);
+    Enqueue(ref queue, count, row, add, slot, ends, live);
     return ();
 }
 
@@ -368,7 +675,7 @@ private usize Run(ref Span<byte> data, usize count, u64 capacity, usize starts, 
     ~> writes(data)
 {
     var usize entered = 0usize;
-    let slot = count.SaturatingMul(10usize).SaturatingAdd(2usize);
+    let slot = Table(count, 0usize).SaturatingAdd(2usize);
     let events = count.SaturatingMul(2usize);
     foreach (let k in 0usize..events)
     {
@@ -377,9 +684,9 @@ private usize Run(ref Span<byte> data, usize count, u64 capacity, usize starts, 
         {
             return Index(in data, starts.SaturatingAdd(entered.SaturatingSub(1usize)));
         }
-        if (gaps > count.SaturatingAdd(1usize))
+        if (gaps > 16384usize)
         {
-            return 16386usize;
+            return Invalid(count);
         }
         if (entered == count)
         {
@@ -387,23 +694,25 @@ private usize Run(ref Span<byte> data, usize count, u64 capacity, usize starts, 
         }
         let released = k.SaturatingSub(entered);
         let a = Index(in data, starts.SaturatingAdd(entered));
-        let b = Index(in data, ends.SaturatingAdd(released));
+        let live = entered.SaturatingSub(released);
+        let next = if (count > 16384usize) ends else ends.SaturatingAdd(released);
+        let b = if (live == 0usize) a else Index(in data, next);
         if (a >= count || b >= count || released > entered)
         {
-            return 16386usize;
+            return Invalid(count);
         }
         let add = Field(in data, b, 24usize) > Field(in data, a, 16usize);
-        if (data.CanRead && data.CanWrite && slot < 645760usize && slot * 4usize + 4usize <= data.Length)
+        if (data.CanRead && data.CanWrite && slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length)
         {
-            Step(ref data, count, gaps, capacity, if (add) a else b, add, slot);
+            Step(ref data, count, gaps, capacity, if (add) a else b, add, slot, ends, live);
             entered = entered.SaturatingAdd(if (add) 1usize else 0usize);
         }
         else
         {
-            return 16386usize;
+            return Invalid(count);
         }
     }
-    return 16386usize;
+    return Invalid(count);
 }
 
 /// The event tables cross an ABI boundary. Strict order on count valid
@@ -470,30 +779,29 @@ private bool ValidEvents(in Span<byte> data, usize count, usize starts, usize en
 }
 
 /// Input is the dense frame prepared by PlaceSparse. Return the count
-/// on success, the failed row if no gap fits, or 16386 on invalid state.
+/// on success, the failed row if no gap fits, or Invalid(count) on invalid state.
 public usize SweepRows(ref Span<byte> data, usize count, u64 capacity)
     ~> writes(data)
 {
-    if (!data.CanRead || !data.CanWrite || count < 3usize || count > 16384usize ||
-        data.Length != count * 60usize + 1600000usize || capacity > 0x7FFFFFFFFFFFFFFFu64)
+    if (!data.CanRead || !data.CanWrite || count < 3usize || !ValidLength(count, data.Length) || capacity > 0x7FFFFFFFFFFFFFFFu64)
     {
-        return 16386usize;
+        return Invalid(count);
     }
-    let starts = Index(in data, count.SaturatingMul(10usize));
-    let ends = Index(in data, count.SaturatingMul(10usize).SaturatingAdd(1usize));
-    if ((starts != count.SaturatingMul(11usize) && starts != count.SaturatingMul(12usize)) ||
-        (ends != count.SaturatingMul(13usize) && ends != count.SaturatingMul(14usize)))
+    let starts = Index(in data, Table(count, 0usize));
+    let ends = Index(in data, Table(count, 0usize).SaturatingAdd(1usize));
+    if ((starts != Table(count, 1usize) && starts != Table(count, 2usize)) ||
+        (ends != Table(count, 3usize) && ends != Table(count, 4usize)))
     {
-        return 16386usize;
+        return Invalid(count);
     }
     if (!ValidEvents(in data, count, starts, ends))
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let ready = Join(ref data, count, count, count);
     if (!ready)
     {
-        return 16386usize;
+        return Invalid(count);
     }
     let gaps = Update(ref data, count, 0usize, capacity, count, true);
     let status = Run(ref data, count, capacity, starts, ends, gaps);
