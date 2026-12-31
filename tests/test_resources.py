@@ -3,11 +3,13 @@
 """Independent credit oracle, physical-budget checks and delayed-reuse mutations."""
 
 import copy
+import re
 import unittest
 from collections.abc import Callable
 from itertools import product
 
 from arenaplan import contracts, resources
+from scripts.check_holdfast import _resource_inventory
 from tests import ensure
 
 
@@ -132,6 +134,7 @@ class TestResources(unittest.TestCase):
         _reject(lambda: resources.analyze_resources(raw), "expected an integer")
         _reject(lambda: resources.analyze_resources(resources.demo_resources(), max_work=10), "budget")
         _reject(lambda: resources.emit_resource_certificate(resources.demo_resources(), max_work=10), "budget")
+        _reject(lambda: resources.emit_holdfast_certificate(resources.demo_resources(), max_work=10), "budget")
         _reject(lambda: resources.required_credit([("invent", 1)]), "invalid credit")
 
     def test_certificate_is_fresh_and_numeric(self) -> None:
@@ -143,11 +146,39 @@ class TestResources(unittest.TestCase):
                "certificate must recompute request-to-reuse addition including release inside Rocq")
         ensure("Input SHA256:" in emitted and "report SHA256:" in emitted, "both endpoints need identities")
 
+    def test_holdfast_resource_inventory(self) -> None:
+        raw = resources.demo_resources(compact=True)
+        report = resources.analyze_resources(raw)
+        client = resources.emit_holdfast_certificate(raw)
+        legacy = resources.emit_resource_certificate(raw)
+        self.assertIn(report["input_sha256"], client)
+        self.assertIn("Sum(Items(4, 4, 4, 4)) + 1 <= 17", client)
+        self.assertIn("Items(Take(4), Return(4), Take(3), Return(3))", client)
+        self.assertIn("required_credit(events_0()) == 4", client)
+        self.assertIn("run_credit(events_0(), 4) == Some(4)", client)
+        self.assertIn("sum_ticks(Items(1, 1, 4, 2, 2, 1)) <= 11", client)
+        names = tuple(re.findall(r"public theorem (\w+)\(", client))
+        _resource_inventory(report, legacy, names)
+        for name in ("backing_0", "credit_0", "deadline_4"):
+            missing = tuple(n for n in names if n != name)
+            altered = legacy.replace(f"Example {name} ", "Example other ")
+            _reject(lambda: _resource_inventory(report, legacy, missing), "obligations")
+            _reject(lambda: _resource_inventory(report, altered, names), "obligations")
+            # Both outputs agreeing on the same omission must still fail.
+            omitted = legacy.replace(f"Example {name} ", "")
+            _reject(lambda: _resource_inventory(report, omitted, missing), "obligations")
+        extra = legacy + "Lemma extra : True. Proof. trivial. Qed.\n"
+        _reject(lambda: _resource_inventory(report, extra, names), "obligations")
+
     def test_binary_replay_boundaries(self) -> None:
         raw = resources.demo_resources()
         raw["step_bounds"]["complete"] = 4_000_000_000
         raw["reuse_deadline"] = 4_000_000_007
         emitted = resources.emit_resource_certificate(raw)
+        client = resources.emit_holdfast_certificate(raw)
+        self.assertIn("16777216 + 64 <= 16777280", client)
+        self.assertIn("required_credit(events_0()) == 4194304", client)
+        self.assertIn("sum_ticks(Items(1, 1, 4000000000, 2, 2, 1)) <= 4000000007", client)
         self.assertIn("Local Open Scope N_scope.", emitted)
         self.assertIn("16777216 + 64 <= 16777280", emitted)
         self.assertIn("fold_right N.add 64 [4194304; 4194304; 4194304; 4194304] <= 16777280", emitted)
@@ -157,7 +188,11 @@ class TestResources(unittest.TestCase):
         raw["step_bounds"]["complete"] += 1
         with self.assertRaisesRegex(resources.ResourceError, "refused resource contract"):
             resources.emit_resource_certificate(raw)
+        with self.assertRaisesRegex(resources.ResourceError, "refused resource contract"):
+            resources.emit_holdfast_certificate(raw)
         raw["reuse_deadline"] += 1
         raw["reserved_bytes"]["scratch"] -= 1
         with self.assertRaisesRegex(resources.ResourceError, "refused resource contract"):
             resources.emit_resource_certificate(raw)
+        with self.assertRaisesRegex(resources.ResourceError, "refused resource contract"):
+            resources.emit_holdfast_certificate(raw)

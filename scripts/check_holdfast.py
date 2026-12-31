@@ -69,10 +69,24 @@ REQUIRED = {
 }
 
 
+def _resource_inventory(report: dict, client: str, extra: tuple[str, ...]) -> None:
+    """Require one theorem in each client per pool, slot meter and release."""
+    names = [f"backing_{i}" for i in range(len(report["pools"]))]
+    serial = 0
+    for path in report["paths"]:
+        for kind, key in (("credit", "meters"), ("deadline", "releases")):
+            for _ in path[key]:
+                names.append(f"{kind}_{serial}")
+                serial += 1
+    legacy = re.findall(r"\b(?:Example|Theorem|Lemma|Corollary|Remark|Proposition|Fact)\s+(\w+)", client)
+    if not names or tuple(names) != extra or legacy != names:
+        raise ValueError("resource client obligations differ from the checked report")
+
+
 def replay_models(dimacs: Path | None = None, placement: bytes | None = None,
-                  query: bytes | None = None) -> dict[str, int]:
+                  query: bytes | None = None, resource: bytes | None = None) -> dict[str, int]:
     """Check every model and concrete client against the imported HoldFast compiler."""
-    from arenaplan.resources import demo_resources, emit_resource_certificate
+    from arenaplan.resources import _render_certificates, analyze_resources, demo_resources
 
     def cases(module: str, *args: str) -> bytes:
         # The native compiler loads its own tests package during qualification.
@@ -103,10 +117,10 @@ def replay_models(dimacs: Path | None = None, placement: bytes | None = None,
         units.append((label + ".v", model.gallina.encode()))
         inventory[name] = len(model.theorems)
         refs.extend(f"{label}.{theorem}" for theorem in model.theorems)
-    for label, client in (("Placement", placement), ("Query", query)):
+    for label, client in (("Placement", placement), ("Query", query), ("Resources", resource)):
         if client is None:
             continue
-        inputs = [sources["Placement"]]
+        inputs = [sources["Resources" if label == "Resources" else "Placement"]]
         if label == "Query":
             inputs.append(sources["Query"])
         base = translate(*inputs)
@@ -120,7 +134,16 @@ def replay_models(dimacs: Path | None = None, placement: bytes | None = None,
     raw = demo_resources()
     raw["step_bounds"]["complete"] = 4_000_000_000
     raw["reuse_deadline"] = 4_000_000_007
-    units.append(("ResourceClient.v", emit_resource_certificate(raw).encode()))
+    report = analyze_resources(raw)
+    clients = _render_certificates(report)
+    concrete = translate(sources["Resources"], clients["holdfast_source"].encode())
+    obligations = concrete.theorems[inventory["Resources"]:]
+    _resource_inventory(report, clients["rocq_source"], obligations)
+    units.append(("HoldFastResourceClient.v", concrete.gallina.encode()))
+    units.append(("ResourceClient.v", clients["rocq_source"].encode()))
+    for label in ("HoldFastResourceClient", "ResourceClient"):
+        inventory[label] = len(obligations)
+        refs.extend(f"{label}.{theorem}" for theorem in obligations)
     ledger = import_module("toolchain.solver_ledger")
     for name, source in units:
         ledger.check_kernel_profile(source.decode())
@@ -252,10 +275,11 @@ def main() -> None:
     parser.add_argument("--dimacs", type=Path, help="external one-byte query for --models")
     parser.add_argument("--placement-client", type=Path, help="extra HoldFast placement cases")
     parser.add_argument("--query-client", type=Path, help="extra HoldFast query cases")
+    parser.add_argument("--resource-client", type=Path, help="extra HoldFast resource cases")
     args = parser.parse_args()
     if args.models and (args.prove or args.native or args.qualify):
         parser.error("--models runs separately, and is included in --qualify")
-    if not args.models and any((args.dimacs, args.placement_client, args.query_client)):
+    if not args.models and any((args.dimacs, args.placement_client, args.query_client, args.resource_client)):
         parser.error("extra inputs require --models")
     if args.qualify:
         args.native = args.prove = True
@@ -265,7 +289,7 @@ def main() -> None:
             revision = verify_compiler(args.holdfast_root)
         compiler = compiler_at(args.holdfast_root)
         if args.models:
-            inputs = (args.placement_client, args.query_client)
+            inputs = (args.placement_client, args.query_client, args.resource_client)
             checks = replay_models(args.dimacs, *(p.read_bytes() if p else None for p in inputs))
             if verify_compiler(args.holdfast_root) != revision:
                 raise ValueError("HoldFast pin changed during model replay")

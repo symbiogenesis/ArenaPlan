@@ -3,9 +3,11 @@
 ## Unreleased
 
 * The [five planner models](docs/contracts.md#replay-the-holdfast-models)
-  and generated [placement](docs/placement-proof.md) and [query](docs/query-proof.md)
+  and generated [placement](docs/placement-proof.md), [query](docs/query-proof.md)
+  and [resource](docs/contracts.md#check-physical-backing-and-deadlines)
   cases now use HoldFast. The compiler emits kernel input during replay.
-  The existing resource certificate API still emits a standalone Rocq client.
+  `resource-proof` emits `holdfast_source` alongside `rocq_source`. Replay
+  checks both clients against the same list of resource obligations.
 
 * HoldFast checks the [first-fit and search laws](docs/search.md#first-fit-proof)
   and computes [credit and budget decisions](docs/contracts.md#rocq-models).

@@ -56,6 +56,14 @@ need 16 MiB of scratch and 64 bytes of overhead. Each release can take up
 to 11 synthetic ticks. The Python helper still accepts `compact=True`
 for small fixtures.
 
+The `resource-proof` action emits `holdfast_source` for replay and retains
+`rocq_source` for consumers of the original format. Both come from one
+fresh analysis and carry the input and report hashes. The library exposes
+`arenaplan.resources.emit_holdfast_certificate(raw)` and keeps
+`emit_resource_certificate(raw)` for the original format. A refused
+contract yields neither certificate. Generation alone leaves kernel
+checking to the [replay step](#replay-the-holdfast-models).
+
 Pass a JSON file with `--resource-budget FILE` to either command.
 [demo_resources](../arenaplan/resources.py) gives the complete input shape.
 It combines a contract and placement with per-pool `reserved_bytes` and
@@ -111,19 +119,34 @@ uv run --project "$HF/tools" --locked --no-dev python scripts/check_holdfast.py 
 
 The [model check](../scripts/check_holdfast.py) verifies the revision and
 compiler checkout before and after replay. HoldFast elaborates the five
-models and generated placement and query clients from surface syntax.
-Rocq 9.3.1 checks the resulting proof terms and the concrete resource
-certificate. The check rejects missing obligations and additional assumptions,
-then verifies the units independently with rocqchk. The trusted boundary
-includes HoldFast elaboration, the mathematical library mapping and
-translation of input data. Passing this check also requires an example
+models and generated placement, query and resource clients from surface
+syntax. Each of the two built-in resource clients must contain one theorem
+per pool, meter and release in report order. Rocq 9.3.1 checks the proof
+terms and the compatibility client. The check audits every theorem in
+both clients for assumptions and verifies the units independently with
+rocqchk. The trusted boundary includes HoldFast elaboration, the
+mathematical library mapping and translation of input data. Passing this check also requires an example
 with a completion bound of 4,000,000,000 ticks and a reuse deadline of
 4,000,000,007 ticks. The full `--qualify` path runs this replay too.
+
+To check a generated HoldFast resource client alongside these cases,
+run these commands from the same shell. Supply `--resource-budget FILE`
+to `resource-proof` to replay a different input. The extra client check
+audits its supplied theorems without reconstructing the original report.
+
+```sh
+client=$(mktemp)
+python -m arenaplan resource-proof --json |
+  python -c 'import json, sys; sys.stdout.write(json.load(sys.stdin)["holdfast_source"])' > "$client"
+uv run --project "$HF/tools" --locked --no-dev python scripts/check_holdfast.py \
+  --holdfast-root "$HF" --models --resource-client "$client"
+rm "$client"
+```
 
 The example reaches its deadline exactly. Increasing `complete` by one
 tick or reducing `reserved_bytes["scratch"]` by one byte causes the
 [Python checker](../tests/test_resources.py) to refuse proof generation.
-The Rocq model separately proves that 4,194,303 bytes cannot pay a
+The HoldFast model separately proves that 4,194,303 bytes cannot pay a
 4 MiB request and that a one-tick overrun violates the deadline.
 
 The emitted examples check concrete arithmetic. The theorems rely on the
