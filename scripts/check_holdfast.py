@@ -27,6 +27,113 @@ SEARCH = ("grid_spec", "growth_spec", "half_open", "priorities",
           "padding_spec", "hole_spec", "grid_bound", "sparse_budget", "skip_block", "subset_cost")
 
 
+# Keep the public laws and counterexamples even when helper lemmas change.
+REQUIRED = {
+    "Contracts": (
+        "barrier_sound", "late_device_blocks_barrier", "retained_alias_blocks_barrier",
+        "retained_aliases_block_reuse", "drained_barrier_accepted", "late_device_barrier_rejected",
+        "lexical_release_alone_is_not_reuse", "memberb_spec", "conflict_extraction_exact",
+        "extracted_placement_safe", "coexisting_objects_cannot_touch_one_byte",
+        "independent_slots_conflict", "exceptional_path_in_contract", "late_overlap_in_graph",
+        "demo_members", "safe_layout_checked", "aliased_layout_rejected", "selection_preserves",
+        "selection_nonregression", "selector_rejects_invalid_and_regressions",
+        "selector_witness_valid_and_nonregressing", "invalid_baseline_violates_premise",
+    ),
+    "Certificates": (
+        "legal_selection_has_encoded_witness", "decode_row_present", "encoded_witness_decodes_safely",
+        "finite_encoding_equivalent", "unsat_excludes_every_legal_selection",
+        "optimum_requires_encoding_completeness", "demo_selection_legal", "demo_assignment_satisfies",
+        "conflicting_assignment_rejected",
+    ),
+    "Resources": (
+        "required_credit_exact", "below_requirement_fails", "required_credit_app",
+        "balanced_prefix_composes_by_max", "credit_conservation", "required_credit_prefix_exact",
+        "run_credit_prefix_exact", "balanced_trace_restores_credit", "run_credit_app",
+        "repeated_balanced_traces_fit", "resource_aware_refines_partial", "elapsed_bounds_sum",
+        "release_deadline_sound", "crossing_credit_requirement", "enough_credit_guarantees_success",
+        "insufficient_credit_rejected", "lost_obligation_is_not_restored",
+        "equal_totals_have_different_prefix_requirements", "balanced_phases_reuse_the_larger_requirement",
+        "an_unbalanced_first_phase_cannot_use_the_plain_maximum", "serial_prefixes_fit_four",
+        "overlapping_prefix_exceeds_six", "equal_final_credit_does_not_equalize_peaks",
+        "balanced_trace_can_require_any_credit", "final_balance_has_no_uniform_credit_bound",
+        "cleanup_bound_satisfied", "delayed_cleanup_refuted", "mib_slot_full", "mib_slot_one_byte_over",
+        "one_tick_over",
+    ),
+    "Placement": (
+        "check_iff_legal", "reject_iff_illegal",
+    ),
+    "Query": (
+        "unique_owner", "domain_covers", "layouts_cover", "valuations_exact", "verify_sound",
+        "refutation_excludes_permitted",
+    ),
+}
+
+
+def replay_models(dimacs: Path | None = None, placement: bytes | None = None,
+                  query: bytes | None = None) -> dict[str, int]:
+    """Check every model and concrete client against the imported HoldFast compiler."""
+    from arenaplan.resources import demo_resources, emit_resource_certificate
+
+    def cases(module: str, *args: str) -> bytes:
+        # The native compiler loads its own tests package during qualification.
+        return subprocess.check_output([sys.executable, "-B", "-m", f"tests.test_{module}_proof", *args],
+                                       cwd=ROOT, timeout=60)
+
+    translate = import_module("toolchain.finite_contracts").finite_contracts
+    directory = ROOT / "arenaplan/proofs"
+    sources = {name: (directory / f"MemoryPlanner{name}.hf").read_bytes() for name in REQUIRED}
+    units = []
+    inventory = {}
+    refs = []
+    for name, required in REQUIRED.items():
+        label = f"MemoryPlanner{name}"
+        inputs = [sources[name]]
+        if name == "Placement":
+            inputs.append(cases("placement"))
+            required = (*required, *(f"decision_{i}" for i in range(18)))
+        elif name == "Query":
+            inputs.insert(0, sources["Placement"])
+            inputs.append(cases("query", "--dimacs", str(dimacs.resolve())) if dimacs else cases("query"))
+            required = (*required, *(f"agreement_{i}" for i in range(7)),
+                        "changed_bytes", "changed_bound", "missing_requirement")
+        model = translate(*inputs)
+        expected = "MemoryPlannerPlacement" if name == "Query" else label
+        if model.name != expected or not set(required) <= set(model.theorems):
+            raise ValueError(f"missing proof obligations in {label}")
+        units.append((label + ".v", model.gallina.encode()))
+        inventory[name] = len(model.theorems)
+        refs.extend(f"{label}.{theorem}" for theorem in model.theorems)
+    for label, client in (("Placement", placement), ("Query", query)):
+        if client is None:
+            continue
+        inputs = [sources["Placement"]]
+        if label == "Query":
+            inputs.append(sources["Query"])
+        base = translate(*inputs)
+        model = translate(*inputs, client)
+        extra = set(model.theorems) - set(base.theorems)
+        if not extra:
+            raise ValueError(f"empty {label} replay")
+        units.append((label + "Client.v", model.gallina.encode()))
+        inventory[label + "Client"] = len(extra)
+        refs.extend(f"{label}Client.{theorem}" for theorem in sorted(extra))
+    raw = demo_resources()
+    raw["step_bounds"]["complete"] = 4_000_000_000
+    raw["reuse_deadline"] = 4_000_000_007
+    units.append(("ResourceClient.v", emit_resource_certificate(raw).encode()))
+    ledger = import_module("toolchain.solver_ledger")
+    for name, source in units:
+        ledger.check_kernel_profile(source.decode())
+        if ledger.ledger(source.decode()):
+            raise ValueError(f"unexpected assumptions in {name}")
+    axioms, _, _ = import_module("toolchain.rocq_cache").verify_gallina_units(
+        units, audit_imports=[name[:-2] for name, _ in units], theorem_refs=refs,
+        module_name="PlannerModels", prefix="arenaplan-models-", use_cache=False)
+    if axioms:
+        raise ValueError(f"unexpected axioms: {axioms}")
+    return inventory
+
+
 def verify_compiler(root: Path) -> str:
     """Check the exact compiler before import and again before accepting evidence."""
     root = root.resolve(strict=True)
@@ -141,15 +248,30 @@ def main() -> None:
     parser.add_argument("--prove", action="store_true", help="verify the first-fit scan in Rocq")
     parser.add_argument("--native", action="store_true", help="also compile and compare u64 HoldFast")
     parser.add_argument("--qualify", action="store_true", help="require differential and kernel replay")
+    parser.add_argument("--models", action="store_true", help="audit the planner models and example clients")
+    parser.add_argument("--dimacs", type=Path, help="external one-byte query for --models")
+    parser.add_argument("--placement-client", type=Path, help="extra HoldFast placement cases")
+    parser.add_argument("--query-client", type=Path, help="extra HoldFast query cases")
     args = parser.parse_args()
+    if args.models and (args.prove or args.native or args.qualify):
+        parser.error("--models runs separately, and is included in --qualify")
+    if not args.models and any((args.dimacs, args.placement_client, args.query_client)):
+        parser.error("extra inputs require --models")
     if args.qualify:
         args.native = args.prove = True
     report = {}
     try:
-        instance = parse_instance(read_json(args.instance, {}))
-        if args.qualify:
+        if args.qualify or args.models:
             revision = verify_compiler(args.holdfast_root)
         compiler = compiler_at(args.holdfast_root)
+        if args.models:
+            inputs = (args.placement_client, args.query_client)
+            checks = replay_models(args.dimacs, *(p.read_bytes() if p else None for p in inputs))
+            if verify_compiler(args.holdfast_root) != revision:
+                raise ValueError("HoldFast pin changed during model replay")
+            print(json.dumps({"holdfast_revision": revision, "model_checks": checks}, indent=2))
+            return
+        instance = parse_instance(read_json(args.instance, {}))
         candidate = HoldFastCandidate(compiler.evaluate)
         placement = compare(instance, candidate)
         if args.native:
@@ -159,6 +281,7 @@ def main() -> None:
                 from scripts.qualify_holdfast import qualify
 
                 report = qualify(args.holdfast_root, compiler, candidate, native, prove)
+                report["model_checks"] = replay_models()
                 if verify_compiler(args.holdfast_root) != revision:
                     raise ValueError("HoldFast pin changed during qualification")
                 report["holdfast_revision"] = revision

@@ -36,20 +36,26 @@ def check_archives(wheel: Path, sdist: Path) -> dict[str, str]:
     package = {"arenaplan/py.typed"}
     package.update(path.relative_to(ROOT).as_posix() for path in (ROOT / "arenaplan").rglob("*")
                    if path.suffix in {".py", ".cpp", ".h", ".rs", ".json", ".v", ".hf"})
-    if not any(name.endswith(".v") for name in package) or not any(
+    models = {f"arenaplan/proofs/MemoryPlanner{name}.hf"
+              for name in ("Contracts", "Resources", "Certificates", "Placement", "Query")}
+    if not models <= package or any(name.endswith(".v") for name in package) or not any(
             name.endswith(".cpp") for name in package):
-        raise ValueError("checkout lacks proof or native source files")
+        raise ValueError("expected HoldFast planner models and native sources without legacy proof files")
     extras = {"CHANGELOG.md", "CONTRIBUTING.md", "README.md"}
     for directory in ("examples", "docs", "tests", "viewer", "scripts", "schemas", "benchmarks"):
         extras.update(path.relative_to(ROOT).as_posix() for path in (ROOT / directory).rglob("*")
                       if path.is_file() and "__pycache__" not in path.parts)
     with zipfile.ZipFile(wheel) as archive:
+        if any(name.endswith(".v") for name in archive.namelist()):
+            raise ValueError("unexpected legacy proof in wheel")
         check_python_requirement(wheel, archive.read(f"{STEM}.dist-info/METADATA"))
         for name in sorted(package | licenses):
             member = f"{STEM}.dist-info/licenses/{name}" if name in licenses else name
             if archive.read(member) != (ROOT / name).read_bytes():
                 raise ValueError(f"{wheel.name} differs from checkout at {member}")
     with tarfile.open(sdist, "r:gz") as archive:
+        if any(name.endswith(".v") for name in archive.getnames()):
+            raise ValueError("unexpected legacy proof in source distribution")
         metadata = archive.extractfile(f"{STEM}/PKG-INFO")
         if metadata is None:
             raise ValueError(f"{sdist.name} lacks release metadata")

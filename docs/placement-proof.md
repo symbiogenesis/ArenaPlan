@@ -1,6 +1,6 @@
 # Replay a placement decision in Rocq
 
-[MemoryPlannerPlacement.v](../arenaplan/proofs/MemoryPlannerPlacement.v)
+[MemoryPlannerPlacement.hf](../arenaplan/proofs/MemoryPlannerPlacement.hf)
 defines `legal` on [parsed instances](planning.md#input-format) and typed
 placement rows. It constructs a terminating decision procedure and proves
 `check_iff_legal` and `reject_iff_illegal` for every such input. The
@@ -21,28 +21,26 @@ A layout is legal when all of these conditions hold.
 
 ## Check a concrete Python decision
 
-With Rocq 9.3.0 and Stdlib 9.2.0, run from a clean checkout in a POSIX shell.
+Use the [HoldFast replay environment](contracts.md#replay-the-holdfast-models).
+The model check includes the shared cases automatically. To add a layout,
+run the following from the project root.
 
 ```sh
 mkdir -p build/proofs
-cp arenaplan/proofs/MemoryPlannerPlacement.v build/proofs/
-python -m scripts.placement_proof examples/instance.json examples/baseline.json > build/proofs/Layout.v
-python -m tests.test_placement_proof > build/proofs/Cases.v
-cd build/proofs
-rocq compile MemoryPlannerPlacement.v
-rocq compile Layout.v
-rocq compile Cases.v
+python -m scripts.placement_proof examples/instance.json examples/baseline.json > build/proofs/Layout.hf
+uv run --project "$HF/tools" --locked --no-dev python scripts/check_holdfast.py \
+  --holdfast-root "$HF" --models --placement-client build/proofs/Layout.hf
 ```
 
 [The generator](../scripts/placement_proof.py) calls the shipped
-`check_placement` and emits a proposition asserting legality if it
+`check_placement` and emits a HoldFast theorem asserting legality if it
 accepted and illegality if it rejected. Rocq computes the decision on
 the translated values. A disagreement makes compilation fail. The
 [shared cases](../tests/test_placement_proof.py) include nontrivial
 alignment, missing and duplicate rows, zero-size addresses inside a
 reservation, aliases, multiple pools, late completion and conflict edges.
 
-The general theorem applies to the Gallina procedure. Each compiled case
+The general theorem applies to the translated HoldFast procedure. Each compiled case
 establishes agreement for those particular typed inputs. The Python
 implementation has no general refinement proof. Trusted steps include
 JSON decoding, rejection of malformed fields, normalized range and alias

@@ -1,8 +1,8 @@
 # Check a concrete SAT query
 
-The [one-hot theorem](../arenaplan/proofs/MemoryPlannerCertificates.v)
+The [one-hot theorem](../arenaplan/proofs/MemoryPlannerCertificates.hf)
 relates finite choices to Boolean constraints. A separate executable
-[query validator](../arenaplan/proofs/MemoryPlannerQuery.v) checks a
+[query validator](../arenaplan/proofs/MemoryPlannerQuery.hf) checks a
 particular numbered formula against a normalized placement problem and
 the exact DIMACS bytes. It can catch a missing domain value or clause
 even when the native solver and LRAT checker both work correctly.
@@ -15,19 +15,15 @@ one byte. A query for a strictly better layout has inclusive bound zero.
 The corresponding three-variable, five-clause DIMACS file has SHA-256
 `cb6695fa90301ed582b41d1d2352799cecd6999040a6dcebf256df8ceef45088`.
 
-From the repository root with Rocq 9.3.0 and Stdlib 9.2.0, run the
-following in a POSIX shell.
+Use the [HoldFast replay environment](contracts.md#replay-the-holdfast-models).
+The model check includes valid and invalid query cases. Run these commands
+from the project root to include a separate query.
 
 ```sh
 mkdir -p build/proofs
-cp arenaplan/proofs/MemoryPlannerPlacement.v arenaplan/proofs/MemoryPlannerQuery.v build/proofs/
-python -m scripts.query_proof examples/query.json --objective-bound 0 > build/proofs/Query.v
-python -m tests.test_query_proof > build/proofs/Queries.v
-cd build/proofs
-rocq compile MemoryPlannerPlacement.v
-rocq compile MemoryPlannerQuery.v
-rocq compile Query.v
-rocq compile Queries.v
+python -m scripts.query_proof examples/query.json --objective-bound 0 > build/proofs/Query.hf
+uv run --project "$HF/tools" --locked --no-dev python scripts/check_holdfast.py \
+  --holdfast-root "$HF" --models --query-client build/proofs/Query.hf
 ```
 
 Pass `--dimacs PATH` to [the generator](../scripts/query_proof.py) to
@@ -38,7 +34,7 @@ feasibility. A bound of −1 excludes even a zero-byte layout.
 On manual and tagged CI runs, the LRAT job checks the digest on both
 production and replay and supplies the replayed file to the Rocq job.
 To use that file locally, add `--dimacs build/verified.cnf` to the
-`python -m tests.test_query_proof` command above.
+`--models` command above.
 
 ## What compilation establishes
 

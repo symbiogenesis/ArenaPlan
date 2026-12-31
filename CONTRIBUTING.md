@@ -51,7 +51,7 @@ third-party notices and describe any imported material in [NOTICE](NOTICE).
 
 | Check | Requirements and instructions |
 | --- | --- |
-| Rocq | Follow the [resource](docs/contracts.md#rocq-models), [placement](docs/placement-proof.md) and [query](docs/query-proof.md) replays with Rocq 9.3.0 and Stdlib 9.2.0. Use a clean build directory. |
+| HoldFast models | Run [kernel replay](docs/contracts.md#replay-the-holdfast-models) with the pinned compiler and Rocq 9.3.1. See [placement](docs/placement-proof.md) and [query](docs/query-proof.md) for custom clients. |
 | TFLite Micro | `python -m arenaplan demo-tflm --json` requires C++17 and HTTPS access to the [pinned headers](arenaplan/native/interfaces.json). For inference, follow the [Linux model build](docs/models.md). |
 | idealloc | Build the [pinned bridge](docs/adapters.md#idealloc) with Rust and Cargo. Pass the reviewed executable digest to the adapter. |
 | SuperMalloc | Follow the [OmniMalloc guide](docs/omnimalloc.md#include-supermalloc) to build 1.0.0 for Python 3.15. The retained layouts replay offline. |

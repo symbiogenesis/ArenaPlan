@@ -198,7 +198,7 @@ the LRAT rules. Run only tools you trust to execute on the host. The default
 runner limits CPU time, elapsed time, address space and file size with
 `prlimit` and a subprocess timeout. It provides no isolation from the host.
 
-The [Rocq model](../arenaplan/proofs/MemoryPlannerCertificates.v) covers the
+The [HoldFast model](../arenaplan/proofs/MemoryPlannerCertificates.hf) covers the
 one-hot choice constraints. A [second validator](query-proof.md) checks
 small concrete one-hot formulas against the placement model and exact DIMACS
 serialization. The [binary tests](../tests/test_bitcnf.py) independently

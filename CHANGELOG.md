@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* The [five planner models](docs/contracts.md#replay-the-holdfast-models)
+  and generated [placement](docs/placement-proof.md) and [query](docs/query-proof.md)
+  cases now use HoldFast. The compiler emits kernel input during replay.
+  The existing resource certificate API still emits a standalone Rocq client.
+
 * HoldFast checks the [first-fit and search laws](docs/search.md#first-fit-proof)
   and computes [credit and budget decisions](docs/contracts.md#rocq-models).
   Kernel replay covers ordered scans of arbitrary length and the relationship

@@ -259,7 +259,7 @@ jobs:
           if-no-files-found: error
 
   proofs:
-    name: Rocq 9.3.0 and Stdlib 9.2.0 (manual and tags)
+    name: HoldFast models and Rocq 9.3.1 (manual and tags)
     needs: lrat
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -269,32 +269,39 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: '3.15'
+          python-version: '3.15.3'
       - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3
         with:
-          ocaml-compiler: '5.4.1'
-      - run: opam install -y rocq-core.9.3.0 rocq-stdlib.9.2.0
+          ocaml-compiler: '5.5.2'
+      - name: Read the reviewed compiler revision
+        id: compiler
+        run: |
+          revision=$(cat scripts/holdfast-revision)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: symbiogenesis/HoldFast
+          ref: ${{ steps.compiler.outputs.revision }}
+          path: build/HoldFast
+          persist-credentials: false
+      - name: Install the pinned parser and kernel switches
+        run: |
+          python -m pip install "uv==${{ env.UV_VERSION }}"
+          opam switch create holdfast-menhir-ocaml-5.5.2 --repos=default --empty --no-switch -y
+          opam switch import build/HoldFast/tools/opam/menhir.lock --switch=holdfast-menhir-ocaml-5.5.2 -y
+          opam switch create holdfast-rocq-9.3.1-ocaml-5.5.2 --repos=default --empty --no-switch -y
+          opam switch import build/HoldFast/tools/opam/rocq.lock --switch=holdfast-rocq-9.3.1-ocaml-5.5.2 -y
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: lrat-query
           path: build
-      - name: Compile the models and generated resource, placement and query facts
+      - name: Replay HoldFast models, concrete cases and the LRAT input bytes
         run: |
-          mkdir -p build/proofs
-          cp arenaplan/proofs/*.v build/proofs/
-          python - <<'PY' > build/proofs/Example.v
-          from arenaplan.resources import demo_resources, emit_resource_certificate
-          raw = demo_resources()
-          raw["step_bounds"]["complete"] = 4_000_000_000
-          raw["reuse_deadline"] = 4_000_000_007
-          print(emit_resource_certificate(raw))
-          PY
-          python -m tests.test_placement_proof > build/proofs/Cases.v
-          python -m tests.test_query_proof --dimacs build/verified.cnf > build/proofs/Queries.v
-          cd build/proofs
-          for source in MemoryPlanner*.v Example.v Cases.v Queries.v; do
-            opam exec -- rocq compile "$source"
-          done
+          export VOS_BUILD_ROOT="$RUNNER_TEMP/holdfast"
+          export OPAMROOT="$(opam var root)"
+          uv run --project build/HoldFast/tools --locked --no-dev python scripts/check_holdfast.py \
+            --holdfast-root build/HoldFast --models --dimacs build/verified.cnf
 
   publish:
     name: Publish validated distributions to PyPI

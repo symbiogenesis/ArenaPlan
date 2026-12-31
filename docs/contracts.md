@@ -77,45 +77,48 @@ The [HoldFast replay](search.md#first-fit-proof) checks these properties
 over arbitrary naturals. The separate trace model below covers sequences
 of events. Its correspondence to the host loops remains open.
 
-[MemoryPlannerContracts.v](../arenaplan/proofs/MemoryPlannerContracts.v)
+[MemoryPlannerContracts.hf](../arenaplan/proofs/MemoryPlannerContracts.hf)
 models separation, reuse barriers and candidate selection.
 [The placement decision](placement-proof.md) covers every constraint of
 the normalized model and can replay individual Python checks.
-[MemoryPlannerResources.v](../arenaplan/proofs/MemoryPlannerResources.v)
+[MemoryPlannerResources.hf](../arenaplan/proofs/MemoryPlannerResources.hf)
 models credit and duration bounds with Rocq's binary natural numbers
 (`N`). The generated source checks each trace's minimum credit and final
 balance, the sum of slot credits and overhead, the positioned span plus
 overhead and each release-to-reuse deadline. Amounts retain their original
 units. Regenerate older unary proof files from the same resource input
 before using this model. The JSON resource contract is unchanged.
-[MemoryPlannerCertificates.v](../arenaplan/proofs/MemoryPlannerCertificates.v)
+[MemoryPlannerCertificates.hf](../arenaplan/proofs/MemoryPlannerCertificates.hf)
 relates finite constrained selections to Boolean formulas. The separate
 [query check](query-proof.md) validates concrete small DIMACS queries.
-Native LRAT replay uses an external checker. The proof sources omit FreeHold's generated register
-manifests. FreeHold regenerates them when importing these files.
-Requirement IDs in their comments refer
-to the [FreeHold source register](https://github.com/symbiogenesis/FreeHold/blob/056e221f458b884ddd6fc1cedc7c46444468a9bf/docs/requirements-register.md)
-at extraction.
+Native LRAT replay uses an external checker. The requirement IDs in
+source comments refer to the [FreeHold register](https://github.com/symbiogenesis/FreeHold/blob/056e221f458b884ddd6fc1cedc7c46444468a9bf/docs/requirements-register.md)
+at extraction. FreeHold keeps its original three Rocq inputs separately.
 
-To replay the example with Rocq 9.3.0 and Stdlib 9.2.0, run the following
-in a POSIX shell from the project root.
+### Replay the HoldFast models
+
+Use Linux or WSL with Python 3.15.3, uv 0.14.0 and the two opam switches
+from the pinned HoldFast checkout. Follow its `tools/README.md` to install
+`tools/opam/menhir.lock` and `tools/opam/rocq.lock`. The first parser
+build also requires the pinned Menhir source. Set `HF` to a clean
+checkout at the exact [compiler revision](../scripts/holdfast-revision).
+From the ArenaPlan root, run the following in a POSIX shell.
 
 ```sh
-mkdir -p build/proofs
-cp arenaplan/proofs/*.v build/proofs/
-python - <<'PY' > build/proofs/Example.v
-from arenaplan.resources import demo_resources, emit_resource_certificate
-raw = demo_resources()
-raw["step_bounds"]["complete"] = 4_000_000_000
-raw["reuse_deadline"] = 4_000_000_007
-print(emit_resource_certificate(raw))
-PY
-cd build/proofs
-rocq compile MemoryPlannerContracts.v
-rocq compile MemoryPlannerResources.v
-rocq compile MemoryPlannerCertificates.v
-rocq compile Example.v
+export VOS_BUILD_ROOT="$HOME/build"
+uv run --project "$HF/tools" --locked --no-dev python scripts/check_holdfast.py --holdfast-root "$HF" --models
 ```
+
+The [model check](../scripts/check_holdfast.py) verifies the revision and
+compiler checkout before and after replay. HoldFast elaborates the five
+models and generated placement and query clients from surface syntax.
+Rocq 9.3.1 checks the resulting proof terms and the concrete resource
+certificate. The check rejects missing obligations and additional assumptions,
+then verifies the units independently with rocqchk. The trusted boundary
+includes HoldFast elaboration, the mathematical library mapping and
+translation of input data. Passing this check also requires an example
+with a completion bound of 4,000,000,000 ticks and a reuse deadline of
+4,000,000,007 ticks. The full `--qualify` path runs this replay too.
 
 The example reaches its deadline exactly. Increasing `complete` by one
 tick or reducing `reserved_bytes["scratch"]` by one byte causes the
