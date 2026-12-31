@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: Apache-2.0
+// Adapted from FreeHold for ArenaPlan. See NOTICE for provenance.
+//
+// Each placement domain and the choice of height vector form a row.
+// R-08-014 supplies the interference constraints in the forbidden pairs.
+// R-08-012d supplies the objective. To conclude optimality, every cheaper
+// valid layout must have a legal finite selection. The correspondence
+// below alone cannot establish this upstream coverage premise.
+//
+// The examples for R-05-163, R-05-165 and R-05-166 exhibit a legal
+// selection, its Boolean encoding and a rejected overlapping assignment.
+// The model excludes domain extraction, cell numbering, DIMACS output
+// and the LRAT checker. R-05-104 and R-05-105 still govern production.
+module MemoryPlannerCertificates;
+
+public alias Cell = Pair<Nat, Nat>;
+public alias Domains = Arrow<Nat, List<Nat>>;
+public alias Assignment = Arrow<Nat, Arrow<Nat, bool>>;
+public alias Selection = Arrow<Nat, Nat>;
+
+public definition Prop well_formed_pairs(Nat rows, List<Pair<Cell, Cell>> forbidden) =>
+    forall (Cell a, Cell b) => Contains((a, b), forbidden) ==>
+        First(a) < rows && First(b) < rows;
+
+public definition Prop legal_selection(Nat rows, Domains domains,
+    List<Pair<Cell, Cell>> forbidden, Selection selected) =>
+    (forall (Nat row) => row < rows ==> Contains(selected(row), domains(row))) &&
+    (forall (Cell a, Cell b) => Contains((a, b), forbidden) ==>
+        !(selected(First(a)) == Second(a) && selected(First(b)) == Second(b)));
+
+// A positive disjunction per row, pairwise exclusion within a row and
+// negative clauses for forbidden pairs. No restriction is imposed on
+// cells outside the domains unless a forbidden pair mentions them.
+public definition Prop encoded_sat(Nat rows, Domains domains,
+    List<Pair<Cell, Cell>> forbidden, Assignment assignment) =>
+    (forall (Nat row) => row < rows ==>
+        (exists (Nat value) => Contains(value, domains(row)) && assignment(row, value) == true)) &&
+    ((forall (Nat row, Nat a, Nat b) => row < rows ==> Contains(a, domains(row)) ==>
+        Contains(b, domains(row)) ==> a != b ==>
+        assignment(row, a) == false || assignment(row, b) == false) &&
+    (forall (Cell a, Cell b) => Contains((a, b), forbidden) ==>
+        assignment(First(a), Second(a)) == false || assignment(First(b), Second(b)) == false));
+
+public definition Assignment encode_selection(Selection selected) =>
+    (Nat row, Nat value) => Equal(selected(row), value);
+
+public theorem legal_selection_has_encoded_witness(Nat rows, Domains domains,
+    List<Pair<Cell, Cell>> forbidden, Selection selected)
+    ensures legal_selection(rows, domains, forbidden, selected) ==>
+        encoded_sat(rows, domains, forbidden, encode_selection(selected))
+    proof by Steps(
+        Given(legal),
+        Unpack(legal, members, allowed),
+        Both(
+            Steps(Given(row, bound), Witness(selected(row)),
+                Both(By(members(row, bound)), By(EqSelf(selected(row))))),
+            Both(
+                Steps(Given(row, a, b, bound, first, second, unequal),
+                    Compare(selected(row), a, same,
+                        Steps(ChooseRight(), Use(Right(EqFalse(selected(row), b)), Logic())),
+                        Steps(ChooseLeft(), By(Invoke(Right(EqFalse(selected(row), a)), same))))),
+                Steps(Given(a, b, pair), Keep(allowed(a, b, pair), avoid),
+                    Compare(selected(First(a)), Second(a), matchA,
+                        Steps(ChooseRight(),
+                            Use(Right(EqFalse(selected(First(b)), Second(b))), Logic())),
+                        Steps(ChooseLeft(),
+                            By(Invoke(Right(EqFalse(selected(First(a)), Second(a))), matchA))))))));
+
+// The first marked value wins. Zero is only a fallback when no value
+// was found, and is itself a valid value in some domains.
+public definition Nat decode_row(List<Nat> choices, Arrow<Nat, bool> assignment) =>
+    Get(Find(assignment, choices), 0);
+
+public theorem decode_row_present(List<Nat> choices, Arrow<Nat, bool> assignment)
+    ensures (exists (Nat value) => Contains(value, choices) && assignment(value) == true) ==>
+        Contains(decode_row(choices, assignment), choices) &&
+        assignment(decode_row(choices, assignment)) == true
+    proof by By(FindWitness(choices, assignment));
+
+public definition Selection decode_assignment(Domains domains, Assignment assignment) =>
+    (Nat row) => decode_row(domains(row), assignment(row));
+
+// Row bounds matter here. With zero rows and an all-false assignment,
+// every clause holds even if ((0, 0), (1, 0)) is forbidden. Decoding
+// would pick both zeroes and violate that edge.
+public theorem encoded_witness_decodes_safely(Nat rows, Domains domains,
+    List<Pair<Cell, Cell>> forbidden, Assignment assignment)
+    ensures well_formed_pairs(rows, forbidden) ==>
+        encoded_sat(rows, domains, forbidden, assignment) ==>
+        legal_selection(rows, domains, forbidden, decode_assignment(domains, assignment))
+    proof by Steps(
+        Given(bounds, sat),
+        Unpack(sat, marked, unique, exclude),
+        Both(
+            Steps(Given(row, within),
+                By(Left(decode_row_present(domains(row), assignment(row), marked(row, within))))),
+            Steps(Given(a, b, pair, collision),
+                Unpack(bounds(a, b, pair), ra, rb),
+                Keep(Right(decode_row_present(domains(First(a)), assignment(First(a)),
+                    marked(First(a), ra))), chosenA),
+                Keep(Right(decode_row_present(domains(First(b)), assignment(First(b)),
+                    marked(First(b), rb))), chosenB),
+                Unpack(collision, atA, atB),
+                Expand(decode_assignment),
+                Keep(exclude(a, b, pair), rejected), Logic())));
+
+public theorem finite_encoding_equivalent(Nat rows, Domains domains, List<Pair<Cell, Cell>> forbidden)
+    ensures well_formed_pairs(rows, forbidden) ==>
+        ((exists (Selection selected) => legal_selection(rows, domains, forbidden, selected)) <==>
+        (exists (Assignment assignment) => encoded_sat(rows, domains, forbidden, assignment)))
+    proof by Steps(
+        Given(bounds),
+        Both(
+            Steps(Given(feasible), Unpack(feasible, selected, legal),
+                Witness(encode_selection(selected)),
+                By(legal_selection_has_encoded_witness(rows, domains, forbidden, selected, legal))),
+            Steps(Given(witness), Unpack(witness, assignment, sat),
+                Witness(decode_assignment(domains, assignment)),
+                By(encoded_witness_decodes_safely(rows, domains, forbidden, assignment, bounds, sat)))));
+
+// This direction needs no bound on the forbidden pairs.
+public theorem unsat_excludes_every_legal_selection(Nat rows, Domains domains,
+    List<Pair<Cell, Cell>> forbidden)
+    ensures !(exists (Assignment assignment) => encoded_sat(rows, domains, forbidden, assignment)) ==>
+        !(exists (Selection selected) => legal_selection(rows, domains, forbidden, selected))
+    proof by Steps(
+        Given(unsat, feasible), Unpack(feasible, selected, legal),
+        Use(unsat, Steps(Witness(encode_selection(selected)),
+            By(legal_selection_has_encoded_witness(rows, domains, forbidden, selected, legal)))));
+
+public theorem optimum_requires_encoding_completeness(Type Layout, Arrow<Layout, Prop> valid,
+    Arrow<Layout, Nat> cost, Nat rows, Domains domains, List<Pair<Cell, Cell>> forbidden,
+    Layout candidate)
+    ensures valid(candidate) ==>
+        (forall (Layout layout) => valid(layout) ==> cost(layout) < cost(candidate) ==>
+            (exists (Selection selected) => legal_selection(rows, domains, forbidden, selected))) ==>
+        !(exists (Assignment assignment) => encoded_sat(rows, domains, forbidden, assignment)) ==>
+        valid(candidate) && (forall (Layout layout) => valid(layout) ==> cost(candidate) <= cost(layout))
+    proof by Steps(
+        Given(ok, coverage, unsat),
+        Both(By(ok), Steps(Given(layout, feasible),
+            Use(NotLess(cost(layout), cost(candidate)), Steps(Given(cheaper),
+                By(unsat_excludes_every_legal_selection(rows, domains, forbidden, unsat,
+                    coverage(layout, feasible, cheaper))))))));
+
+// Two rows can take distinct values, but cannot both take zero.
+public definition List<Nat> demo_domains(Nat row) => Items(0, 1);
+public definition List<Pair<Cell, Cell>> demo_forbidden() =>
+    Items(((0, 0), (1, 0)), ((0, 1), (1, 1)));
+public definition Nat demo_selection(Nat row) => if (Equal(row, 0)) 0 else 1;
+public definition bool conflicting_assignment(Nat row, Nat value) => Equal(value, 0);
+
+public theorem demo_selection_legal()
+    ensures legal_selection(2, demo_domains(), demo_forbidden(), demo_selection())
+    proof by Both(
+        Steps(Given(row, bound), Expand(demo_selection),
+            Compare(row, 0, zero,
+                Steps(Rewrite(zero), ChooseLeft(), Same()),
+                Steps(Rewrite(Invoke(Right(EqFalse(row, 0)), zero)), ChooseRight(), ChooseLeft(), Same()))),
+        Steps(
+            // Keep each pair intact until membership identifies the edge.
+            Prove(Every(demo_forbidden(), (Pair<Cell, Cell> edge) =>
+                !(demo_selection(First(First(edge))) == Second(First(edge)) &&
+                  demo_selection(First(Second(edge))) == Second(Second(edge)))),
+                safe, Steps(Given(edge, member), Expand(demo_forbidden), Reduce(),
+                    Either(member, zero, Steps(Reverse(zero), Reduce(), Logic()),
+                        rest, Either(rest, one, Steps(Reverse(one), Reduce(), Logic()), none, Logic())))),
+            Given(a, b, pair), By(safe((a, b), pair))));
+
+public theorem demo_assignment_satisfies()
+    ensures encoded_sat(2, demo_domains(), demo_forbidden(), encode_selection(demo_selection()))
+    proof by By(legal_selection_has_encoded_witness(2, demo_domains(), demo_forbidden(),
+        demo_selection(), demo_selection_legal()));
+
+public theorem conflicting_assignment_rejected()
+    ensures !encoded_sat(2, demo_domains(), demo_forbidden(), conflicting_assignment())
+    proof by Steps(
+        Given(sat), Unpack(sat, marked, unique, exclude),
+        Prove(Contains(((0, 0), (1, 0)), demo_forbidden()), pair, Steps(ChooseLeft(), Same())),
+        Keep(exclude((0, 0), (1, 0), pair), rejected),
+        Expand(conflicting_assignment), Reduce(), Logic());
