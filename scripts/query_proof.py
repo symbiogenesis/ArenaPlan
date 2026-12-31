@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Emit a Rocq check of a small concrete ArenaPlan SAT query."""
+"""Emit a HoldFast check of a small concrete ArenaPlan SAT query."""
 
 import argparse
 import hashlib
@@ -8,9 +8,12 @@ from pathlib import Path
 from arenaplan import Instance, parse_instance
 from arenaplan.certificates import ENCODING_VERSION, encode
 from arenaplan.cli import read_json
-from scripts.placement_proof import PREAMBLE, Translate, pairs, sequence
+from scripts.placement_proof import Translate, pairs, sequence
 
-IMPORTS = PREAMBLE + "\nRequire Import MemoryPlannerQuery.\n"
+IMPORTS = """// SPDX-License-Identifier: Apache-2.0
+module QueryCases;
+import MemoryPlannerQuery;
+"""
 
 
 def emit_case(data: Instance, *, objective_bound: int | None = None,
@@ -39,20 +42,24 @@ def emit_case(data: Instance, *, objective_bound: int | None = None,
     instance = translator.instance(data)
     caps = pairs((translator.name(p.id), p.capacity if pool_limits is None else pool_limits[p.id])
                  for p in data.pools)
-    bound = "None" if objective_bound is None else f"(Some {objective_bound + 1})"
+    bound = "None" if objective_bound is None else f"Some({objective_bound + 1})"
     clauses = sequence(sequence(f"({'true' if lit > 0 else 'false'}, {abs(lit)})" for lit in clause)
                        for clause in encoding.clauses)
     cells = sequence(
-        f"({variable}, row {translator.name(b.id)} {translator.name(pool)} {offset})"
+        f"({variable}, Row({translator.name(b.id)}, {translator.name(pool)}, {offset}))"
         for i, b in enumerate(data.buffers)
         for variable, (pool, offset) in zip(encoding.groups[i], encoding.buffer_choices[i], strict=True))
+    inputs = f"problem_{index}(), formula_{index}(), bytes_{index}()"
     return "\n".join([
-        f"(* Instance {encoding.instance_digest}. DIMACS {hashlib.sha256(dimacs).hexdigest()}. *)",
-        f"Definition problem_{index} := {instance}.",
-        f"Definition formula_{index} := query {caps} {bound} {encoding.variable_count}%nat {clauses} {cells}.",
-        f"Definition bytes_{index} : list N := {sequence(dimacs)}.",
-        f"Example agreement_{index} : corresponds problem_{index} formula_{index} bytes_{index}.",
-        "Proof. apply verify_sound. vm_compute. reflexivity. Qed.",
+        "",
+        f"// Instance {encoding.instance_digest}. DIMACS {hashlib.sha256(dimacs).hexdigest()}.",
+        f"public definition Instance problem_{index}() => {instance};",
+        f"public definition Query formula_{index}() =>",
+        f"    Query({caps}, {bound}, {encoding.variable_count}, {clauses}, {cells});",
+        f"public definition List<Nat> bytes_{index}() => {sequence(dimacs)};",
+        f"public theorem agreement_{index}()",
+        f"    ensures corresponds({inputs})",
+        f"    proof by Use(verify_sound({inputs}), Evaluate());",
         "",
     ])
 

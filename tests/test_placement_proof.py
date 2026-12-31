@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Shared Python and Rocq placement decisions. Run as a module to emit proof cases."""
+"""Shared placement decisions checked in HoldFast. Run as a module to emit proof cases."""
 
 import unittest
 from collections.abc import Iterator
@@ -54,12 +54,15 @@ class TestPlacementProof(unittest.TestCase):
         for data, rows, legal in cases():
             self.assertEqual(not check_placement(data, rows), legal)
             source = emit([(data, rows)])
-            self.assertIn("apply check_iff_legal" if legal else "apply reject_iff_illegal", source)
+            self.assertIn("module PlacementCases;\nimport MemoryPlannerPlacement;", source)
+            self.assertIn("ensures legal(" if legal else "ensures !legal(", source)
+            theorem = "check_iff_legal" if legal else "reject_iff_illegal"
+            self.assertIn(f"Use(Left({theorem}(input_0(), rows_0())), Evaluate())", source)
             self.assertNotIn("α", source)
 
     def test_schema_errors_remain_outside_the_model(self) -> None:
         data, rows, _ = next(cases())
-        for value in (True, 3.0, -1, "0. Admitted."):
+        for value in (True, 3.0, -1, "0); public theorem extra()"):
             with self.assertRaisesRegex(ValueError, "typed placement"):
                 emit([(data, [dict(rows[0], offset=value)])])
 
