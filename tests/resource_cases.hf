@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+module ResourceCases;
+import MemoryPlannerResources;
+
+public theorem backing_fits()
+    ensures 16777216 + 64 <= 16777280 &&
+        Sum(Items(4194304, 4194304, 4194304, 4194304)) + 64 <= 16777280
+    proof by Steps(Reduce(), Logic());
+
+public definition List<CreditEvent> serial_events() =>
+    Items(Take(4194304), Return(4194304), Take(3145728), Return(3145728));
+
+public theorem serial_credit()
+    ensures required_credit(serial_events()) == 4194304 &&
+        run_credit(serial_events(), 4194304) == Some(4194304)
+    proof by Evaluate();
+
+public theorem exact_deadline()
+    ensures sum_ticks(Items(1, 1, 4000000000, 2, 2, 1)) <= 4000000007
+    proof by Steps(Reduce(), Arithmetic());
+
+public theorem short_path()
+    ensures sum_ticks(Items(1, 1, 2, 2, 1)) <= 4000000007
+    proof by Steps(Reduce(), Arithmetic());
+
+public definition List<CreditEvent> single_event_pair() => Items(Take(4194304), Return(4194304));
+
+public theorem single_credit()
+    ensures required_credit(single_event_pair()) == 4194304 &&
+        run_credit(single_event_pair(), 4194304) == Some(4194304)
+    proof by Evaluate();

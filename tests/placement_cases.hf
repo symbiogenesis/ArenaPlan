@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+module PlacementCases;
+import MemoryPlannerPlacement;
+
+// Touching lifetimes, an overlapping alias and an empty fixed buffer.
+public definition Instance input_0() =>
+    Instance(Items(Pool(0, 12, Items((0, 3))), Pool(1, 9223372036854775807, Items())), Items(Buffer(2, 6,
+        3, Items((0, 2), (4, 5)), Items(0, 1), Some(0), None, None, 0), Buffer(3, 2, 1, Items((0, 3)),
+        Items(0, 1), None, None, Some(2), 3), Buffer(4, 2, 1, Items((2, 4)), Items(0, 1), None, None, None,
+        0), Buffer(5, 0, 1, Items(), Items(0), None, Some(1), None, 0)), Items());
+public definition List<Row> rows_0() => Items(Row(4, 0, 3), Row(2, 0, 3), Row(3, 0, 6), Row(5, 0, 1));
+public theorem decision_0()
+    ensures legal(input_0(), rows_0())
+    proof by Use(Left(check_iff_legal(input_0(), rows_0())), Evaluate());
+
+// Missing, duplicated and unknown rows.
+public definition List<Row> rows_1() => Items(Row(4, 0, 3), Row(2, 0, 3), Row(3, 0, 6));
+public theorem decision_1()
+    ensures !legal(input_0(), rows_1())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_1())), Evaluate());
+
+public definition List<Row> rows_2() =>
+    Items(Row(4, 0, 3), Row(2, 0, 3), Row(3, 0, 6), Row(5, 0, 1), Row(4, 0, 3));
+public theorem decision_2()
+    ensures !legal(input_0(), rows_2())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_2())), Evaluate());
+
+public definition List<Row> rows_3() =>
+    Items(Row(4, 0, 3), Row(2, 0, 3), Row(3, 0, 6), Row(5, 0, 1), Row(6, 0, 3));
+public theorem decision_3()
+    ensures !legal(input_0(), rows_3())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_3())), Evaluate());
+
+// Reserved bytes and a conflict with the alias.
+public definition List<Row> rows_4() => Items(Row(4, 0, 0), Row(2, 0, 3), Row(3, 0, 6), Row(5, 0, 1));
+public theorem decision_4()
+    ensures !legal(input_0(), rows_4())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_4())), Evaluate());
+
+public definition List<Row> rows_5() => Items(Row(4, 0, 6), Row(2, 0, 3), Row(3, 0, 6), Row(5, 0, 1));
+public theorem decision_5()
+    ensures !legal(input_0(), rows_5())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_5())), Evaluate());
+
+// An exact fit in the second pool followed by a one-byte overflow.
+public definition List<Row> rows_6() =>
+    Items(Row(4, 1, 9223372036854775805), Row(2, 0, 3), Row(3, 0, 6), Row(5, 0, 1));
+public theorem decision_6()
+    ensures legal(input_0(), rows_6())
+    proof by Use(Left(check_iff_legal(input_0(), rows_6())), Evaluate());
+
+public definition List<Row> rows_7() =>
+    Items(Row(4, 1, 9223372036854775806), Row(2, 0, 3), Row(3, 0, 6), Row(5, 0, 1));
+public theorem decision_7()
+    ensures !legal(input_0(), rows_7())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_7())), Evaluate());
+
+// Unknown pool.
+public definition List<Row> rows_8() => Items(Row(4, 6, 3), Row(2, 0, 3), Row(3, 0, 6), Row(5, 0, 1));
+public theorem decision_8()
+    ensures !legal(input_0(), rows_8())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_8())), Evaluate());
+
+// Misalignment and a fixed pool violation.
+public definition List<Row> rows_9() => Items(Row(4, 0, 3), Row(2, 0, 4), Row(3, 0, 6), Row(5, 0, 1));
+public theorem decision_9()
+    ensures !legal(input_0(), rows_9())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_9())), Evaluate());
+
+public definition List<Row> rows_10() => Items(Row(4, 0, 3), Row(2, 1, 3), Row(3, 0, 6), Row(5, 0, 1));
+public theorem decision_10()
+    ensures !legal(input_0(), rows_10())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_10())), Evaluate());
+
+// Incorrect alias offset and incorrect alias pool.
+public definition List<Row> rows_11() => Items(Row(4, 0, 3), Row(2, 0, 3), Row(3, 0, 7), Row(5, 0, 1));
+public theorem decision_11()
+    ensures !legal(input_0(), rows_11())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_11())), Evaluate());
+
+public definition List<Row> rows_12() => Items(Row(4, 0, 3), Row(2, 0, 3), Row(3, 1, 6), Row(5, 0, 1));
+public theorem decision_12()
+    ensures !legal(input_0(), rows_12())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_12())), Evaluate());
+
+// The empty buffer must still use the allowed pool and offset.
+public definition List<Row> rows_13() => Items(Row(4, 0, 3), Row(2, 0, 3), Row(3, 0, 6), Row(5, 0, 2));
+public theorem decision_13()
+    ensures !legal(input_0(), rows_13())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_13())), Evaluate());
+
+public definition List<Row> rows_14() => Items(Row(4, 0, 3), Row(2, 0, 3), Row(3, 0, 6), Row(5, 1, 1));
+public theorem decision_14()
+    ensures !legal(input_0(), rows_14())
+    proof by Use(Left(reject_iff_illegal(input_0(), rows_14())), Evaluate());
+
+// An explicit conflict forbids reuse even if lifetimes are disjoint.
+public definition Instance input_15() =>
+    Instance(Items(Pool(0, 12, Items((0, 3))), Pool(1, 9223372036854775807, Items())), Items(Buffer(2, 6,
+        3, Items((0, 2), (4, 5)), Items(0, 1), Some(0), None, None, 0), Buffer(3, 2, 1, Items((0, 3)),
+        Items(0, 1), None, None, Some(2), 3), Buffer(4, 2, 1, Items((2, 4)), Items(0, 1), None, None, None,
+        0), Buffer(5, 0, 1, Items(), Items(0), None, Some(1), None, 0)), Items((2, 4)));
+public theorem decision_15()
+    ensures !legal(input_15(), rows_0())
+    proof by Use(Left(reject_iff_illegal(input_15(), rows_0())), Evaluate());
+
+// Extending the base lifetime by one tick also forbids reuse.
+public definition Instance input_16() =>
+    Instance(Items(Pool(0, 12, Items((0, 3))), Pool(1, 9223372036854775807, Items())), Items(Buffer(2, 6,
+        3, Items((0, 3), (4, 5)), Items(0, 1), Some(0), None, None, 0), Buffer(3, 2, 1, Items((0, 3)),
+        Items(0, 1), None, None, Some(2), 3), Buffer(4, 2, 1, Items((2, 4)), Items(0, 1), None, None, None,
+        0), Buffer(5, 0, 1, Items(), Items(0), None, Some(1), None, 0)), Items());
+public theorem decision_16()
+    ensures !legal(input_16(), rows_0())
+    proof by Use(Left(reject_iff_illegal(input_16(), rows_0())), Evaluate());
+
+// An empty plan is valid.
+public definition Instance input_17() =>
+    Instance(Items(Pool(0, 12, Items((0, 3))), Pool(1, 9223372036854775807, Items())), Items(), Items());
+public definition List<Row> rows_17() => Items();
+public theorem decision_17()
+    ensures legal(input_17(), rows_17())
+    proof by Use(Left(check_iff_legal(input_17(), rows_17())), Evaluate());

@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+module QueryCases;
+import MemoryPlannerQuery;
+
+// One byte cannot fit under a zero-byte bound.
+public definition Instance problem_0() =>
+    Instance(Items(Pool(0, 2, Items())), Items(Buffer(1, 1, 1, Items((0, 1)), Items(0), None, None, None,
+        0)), Items());
+public definition Query formula_0() =>
+    Query(Items((0, 2)), Some(1), 3, Items(Items((true, 1), (true, 2)), Items((false, 1), (false, 2)),
+        Items((true, 3)), Items((false, 1), (false, 3)), Items((false, 2), (false, 3))), Items((1, Row(1,
+        0, 0)), (2, Row(1, 0, 1))));
+public definition List<Nat> bytes_0() =>
+    Items(112, 32, 99, 110, 102, 32, 51, 32, 53, 10, 49, 32, 50, 32, 48, 10, 45, 49, 32, 45, 50, 32, 48,
+        10, 51, 32, 48, 10, 45, 49, 32, 45, 51, 32, 48, 10, 45, 50, 32, 45, 51, 32, 48, 10);
+public theorem agreement_0()
+    ensures corresponds(problem_0(), formula_0(), bytes_0())
+    proof by Use(verify_sound(problem_0(), formula_0(), bytes_0()), Evaluate());
+
+// Increasing the bound to one byte admits a layout.
+public definition Query formula_1() =>
+    Query(Items((0, 2)), Some(2), 4, Items(Items((true, 1), (true, 2)), Items((false, 1), (false, 2)),
+        Items((true, 3), (true, 4)), Items((false, 3), (false, 4)), Items((false, 1), (false, 3)),
+        Items((false, 2), (false, 3)), Items((false, 2), (false, 4))), Items((1, Row(1, 0, 0)), (2, Row(1,
+        0, 1))));
+public definition List<Nat> bytes_1() =>
+    Items(112, 32, 99, 110, 102, 32, 52, 32, 55, 10, 49, 32, 50, 32, 48, 10, 45, 49, 32, 45, 50, 32, 48,
+        10, 51, 32, 52, 32, 48, 10, 45, 51, 32, 45, 52, 32, 48, 10, 45, 49, 32, 45, 51, 32, 48, 10, 45, 50,
+        32, 45, 51, 32, 48, 10, 45, 50, 32, 45, 52, 32, 48, 10);
+public theorem agreement_1()
+    ensures corresponds(problem_0(), formula_1(), bytes_1())
+    proof by Use(verify_sound(problem_0(), formula_1(), bytes_1()), Evaluate());
+
+// An explicit conflict forces separate placements in a single usable pool.
+public definition Instance problem_2() =>
+    Instance(Items(Pool(0, 2, Items()), Pool(1, 1, Items((0, 1)))), Items(Buffer(2, 1, 1, Items((0, 1)),
+        Items(0, 1), None, None, None, 0), Buffer(3, 1, 1, Items((1, 2)), Items(0, 1), None, None, None,
+        0)), Items((2, 3)));
+public definition Query formula_2() =>
+    Query(Items((0, 2), (1, 1)), Some(4), 7, Items(Items((true, 1), (true, 2)), Items((false, 1), (false,
+        2)), Items((true, 3), (true, 4)), Items((false, 3), (false, 4)), Items((false, 3), (false, 1)),
+        Items((false, 4), (false, 2)), Items((true, 5), (true, 6), (true, 7)), Items((false, 5), (false,
+        6)), Items((false, 5), (false, 7)), Items((false, 6), (false, 7)), Items((false, 1), (false, 5)),
+        Items((false, 2), (false, 5)), Items((false, 2), (false, 6)), Items((false, 3), (false, 5)),
+        Items((false, 4), (false, 5)), Items((false, 4), (false, 6))), Items((1, Row(2, 0, 0)), (2, Row(2,
+        0, 1)), (3, Row(3, 0, 0)), (4, Row(3, 0, 1))));
+public definition List<Nat> bytes_2() =>
+    Items(112, 32, 99, 110, 102, 32, 55, 32, 49, 54, 10, 49, 32, 50, 32, 48, 10, 45, 49, 32, 45, 50, 32,
+        48, 10, 51, 32, 52, 32, 48, 10, 45, 51, 32, 45, 52, 32, 48, 10, 45, 51, 32, 45, 49, 32, 48, 10, 45,
+        52, 32, 45, 50, 32, 48, 10, 53, 32, 54, 32, 55, 32, 48, 10, 45, 53, 32, 45, 54, 32, 48, 10, 45, 53,
+        32, 45, 55, 32, 48, 10, 45, 54, 32, 45, 55, 32, 48, 10, 45, 49, 32, 45, 53, 32, 48, 10, 45, 50, 32,
+        45, 53, 32, 48, 10, 45, 50, 32, 45, 54, 32, 48, 10, 45, 51, 32, 45, 53, 32, 48, 10, 45, 52, 32, 45,
+        53, 32, 48, 10, 45, 52, 32, 45, 54, 32, 48, 10);
+public theorem agreement_2()
+    ensures corresponds(problem_2(), formula_2(), bytes_2())
+    proof by Use(verify_sound(problem_2(), formula_2(), bytes_2()), Evaluate());
+
+// An alias may overlap its root.
+public definition Instance problem_3() =>
+    Instance(Items(Pool(0, 2, Items()), Pool(1, 1, Items((0, 1)))), Items(Buffer(2, 1, 1, Items((0, 1)),
+        Items(0, 1), None, Some(0), None, 0), Buffer(3, 1, 1, Items((1, 2)), Items(0, 1), None, None,
+        Some(2), 0)), Items());
+public definition Query formula_3() =>
+    Query(Items((0, 2), (1, 1)), None, 3, Items(Items((true, 1)), Items((true, 2), (true, 3)),
+        Items((false, 2), (false, 3)), Items((false, 3), (false, 1))), Items((1, Row(2, 0, 0)), (2, Row(3,
+        0, 0)), (3, Row(3, 0, 1))));
+public definition List<Nat> bytes_3() =>
+    Items(112, 32, 99, 110, 102, 32, 51, 32, 52, 10, 49, 32, 48, 10, 50, 32, 51, 32, 48, 10, 45, 50, 32,
+        45, 51, 32, 48, 10, 45, 51, 32, 45, 49, 32, 48, 10);
+public theorem agreement_3()
+    ensures corresponds(problem_3(), formula_3(), bytes_3())
+    proof by Use(verify_sound(problem_3(), formula_3(), bytes_3()), Evaluate());
+
+// A fixed empty buffer contributes no height.
+public definition Instance problem_4() =>
+    Instance(Items(Pool(0, 2, Items()), Pool(1, 1, Items((0, 1)))), Items(Buffer(2, 0, 1, Items((0, 1)),
+        Items(0, 1), Some(0), Some(2), None, 0)), Items());
+public definition Query formula_4() =>
+    Query(Items((0, 0), (1, 1)), Some(2), 2, Items(Items((true, 1)), Items((true, 2))), Items((1, Row(2, 0,
+        2))));
+public definition List<Nat> bytes_4() =>
+    Items(112, 32, 99, 110, 102, 32, 50, 32, 50, 10, 49, 32, 48, 10, 50, 32, 48, 10);
+public theorem agreement_4()
+    ensures corresponds(problem_4(), formula_4(), bytes_4())
+    proof by Use(verify_sound(problem_4(), formula_4(), bytes_4()), Evaluate());
+
+// An empty instance cannot improve on zero.
+public definition Instance problem_5() =>
+    Instance(Items(Pool(0, 2, Items()), Pool(1, 1, Items((0, 1)))), Items(), Items());
+public definition Query formula_5() =>
+    Query(Items((0, 2), (1, 1)), Some(0), 0, Items(Items()), Items());
+public definition List<Nat> bytes_5() => Items(112, 32, 99, 110, 102, 32, 48, 32, 49, 10, 48, 10);
+public theorem agreement_5()
+    ensures corresponds(problem_5(), formula_5(), bytes_5())
+    proof by Use(verify_sound(problem_5(), formula_5(), bytes_5()), Evaluate());
+
+// A pool limit excludes a reserved byte even without buffers.
+public definition Query formula_6() =>
+    Query(Items((0, 2), (1, 0)), None, 0, Items(Items()), Items());
+public theorem agreement_6()
+    ensures corresponds(problem_5(), formula_6(), bytes_5())
+    proof by Use(verify_sound(problem_5(), formula_6(), bytes_5()), Evaluate());
+
+public theorem changed_bytes()
+    ensures verify(problem_0(), formula_0(), Prepend(32, bytes_0())) == false
+    proof by Evaluate();
+
+public definition Query with_bound_1() =>
+    Query(formula_0().limits, Some(2), formula_0().variables,
+        formula_0().clauses, formula_0().cells);
+public theorem changed_bound()
+    ensures verify(problem_0(), with_bound_1(), bytes_0()) == false
+    proof by Evaluate();
+
+// Removing the first positive clause admits a model without any buffer.
+public definition Query missing_clause() =>
+    Query(formula_0().limits, formula_0().threshold, formula_0().variables,
+        Tail(formula_0().clauses), formula_0().cells);
+public theorem missing_requirement()
+    ensures verify(problem_0(), missing_clause(), dimacs(missing_clause())) == false
+    proof by Evaluate();
