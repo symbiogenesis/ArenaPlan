@@ -8,6 +8,8 @@
 * The old Python solver, JSON command line, certificate generators, viewer,
   comparison tools and framework adapters have been retired. Existing clients
   need to migrate to the [batch API](README.md#plan-a-batch).
+* The PyPI package now exposes [`arenaplan.place`](README.md#python-binding)
+  through a single compiled extension with no Python planner.
 * HoldFast test cases and proof replay are independent of the former solver.
 
 ## 0.1.0 (2026-12-22)

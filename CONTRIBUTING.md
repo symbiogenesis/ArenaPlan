@@ -10,6 +10,7 @@ For a local install, run `cmake --install build --config Release --prefix build/
 | [src/](src/) | HoldFast kernels and mathematical definitions |
 | [proofs/](proofs/) | HoldFast laws and memory planner models |
 | [tests/](tests/) | Native regression tests and HoldFast clients |
+| [bindings/python/](bindings/python/) | CPython extension for interval placement |
 | [include/](include/) | Public C header |
 | [generated/](generated/) | Reproducible C output and shared runtime |
 | [tools/](tools/) | Compiler pin, regeneration and proof replay |
@@ -17,6 +18,17 @@ For a local install, run `cmake --install build --config Release --prefix build/
 Make planner changes in `src/`. Include a test for the intended result and
 one for a boundary or invalid input. Regenerate the C files when a kernel
 changes. Keep the public header and the exports in `tools/generate.py` in sync.
+
+## Build a Python distribution
+
+Use 64-bit CPython 3.15 or later and a C11 compiler with Python development
+headers. The wheel contains a single compiled extension. The source archive
+also includes the HoldFast sources, generated C, proofs and tests.
+
+```sh
+uv build --out-dir build/dist
+uv run --no-project --isolated --with ./build/dist/arenaplan-*.whl python -I tests/binding.py
+```
 
 ## Regenerate and verify
 

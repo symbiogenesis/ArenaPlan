@@ -59,6 +59,24 @@ The library also exposes [subset packing](src/subset.hf) and
 [finite-domain search](src/finite.hf) for callers that provide their own
 search frames. [Native tests](tests/native.c) show both formats.
 
+## Python binding
+
+On 64-bit CPython 3.15 or later, install from a checkout with
+`python -m pip install .`. A platform wheel already contains the compiled
+module and has no runtime dependencies.
+
+```python
+import arenaplan
+
+buffers = [(4, 1, 0, 2), (3, 1, 1, 3), (2, 1, 2, 4)]
+assert arenaplan.place(buffers, capacity=7) == (0, 4, 0)
+assert arenaplan.place(buffers, capacity=6) is None
+```
+
+Each tuple holds `(size, alignment, start, end)`. The binding calls
+`hf_Plan` and returns offsets in input order, or `None` if the planner
+cannot place a buffer. Invalid input raises an exception.
+
 ## Development
 
 See [Contributing](CONTRIBUTING.md) for source generation and proof replay,

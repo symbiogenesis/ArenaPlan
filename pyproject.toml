@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+[build-system]
+requires = ["scikit-build-core>=1.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "arenaplan"
+version = "0.2.0"
+description = "Static memory planning for aligned buffers with known lifetimes, powered by HoldFast"
+readme = "README.md"
+requires-python = ">=3.15"
+classifiers = [
+    "Programming Language :: Python :: 3.15",
+]
+license = "Apache-2.0 AND CC-BY-4.0"
+license-files = ["LICENSE.md", "LICENSE-docs.md", "NOTICE"]
+dependencies = []
+keywords = ["static-memory", "memory-planning", "embedded", "allocation"]
+
+[project.urls]
+Repository = "https://github.com/symbiogenesis/ArenaPlan"
+Issues = "https://github.com/symbiogenesis/ArenaPlan/issues"
+
+[tool.scikit-build]
+wheel.packages = []
+sdist.inclusion-mode = "explicit"
+sdist.include = [
+    "/CMakeLists.txt", "/pyproject.toml", "/README.md", "/CONTRIBUTING.md",
+    "/CHANGELOG.md", "/LICENSE*.md", "/NOTICE", "/bindings/python/*.c",
+    "/include/*.h", "/generated/*.c", "/generated/*.h", "/src/*.hf",
+    "/proofs/*.hf", "/examples/*.c", "/tests/*.hf", "/tests/*.c",
+    "/tests/binding.py", "/tools/*.py", "/tools/holdfast-revision",
+]
