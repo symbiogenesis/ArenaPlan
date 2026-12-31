@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: Apache-2.0
+// Adapted from FreeHold for ArenaPlan. See NOTICE for provenance.
+module MemoryPlannerResources;
+
+// Bytes and ticks are exact naturals. A true tag spends credit. A false
+// tag returns it after safe reuse. The protocol establishes that return.
+public alias CreditEvent = Pair<bool, Nat>;
+public definition CreditEvent Take(Nat amount) => (true, amount);
+public definition CreditEvent Return(Nat amount) => (false, amount);
+
+// The backward fold accounts for the demand of every suffix. The
+// forward fold builds the remaining computation, guarded at each take.
+public definition Nat required_credit(List<CreditEvent> events) =>
+    FoldRight((CreditEvent e, Nat remaining) =>
+        if (First(e)) Second(e) + remaining else Subtract(remaining, Second(e)), 0, events);
+
+public definition Option<Nat> run_credit(List<CreditEvent> events, Nat credit) =>
+    Invoke(FoldRight((CreditEvent e, Arrow<Nat, Option<Nat>> next) =>
+        (Nat balance) => if (First(e))
+            (if (AtMost(Second(e), balance)) next(Subtract(balance, Second(e))) else None)
+            else next(balance + Second(e)), (Nat start) => Some(start), events), credit);
+
+public definition Nat taken(List<CreditEvent> events) =>
+    FoldRight((CreditEvent e, Nat total) =>
+        if (First(e)) Second(e) + total else total, 0, events);
+
+public definition Nat returned(List<CreditEvent> events) =>
+    FoldRight((CreditEvent e, Nat total) =>
+        if (First(e)) total else Second(e) + total, 0, events);
+
+public theorem entry_requirement(CreditEvent e, List<CreditEvent> rest)
+    ensures required_credit(Prepend(e, rest)) ==
+        (if (First(e)) Second(e) + required_credit(rest) else Subtract(required_credit(rest), Second(e)))
+    proof by Same();
+
+public theorem entry_balance(CreditEvent e, List<CreditEvent> rest, Nat credit)
+    ensures run_credit(Prepend(e, rest), credit) ==
+        (if (First(e))
+            (if (AtMost(Second(e), credit)) run_credit(rest, Subtract(credit, Second(e))) else None)
+            else run_credit(rest, credit + Second(e)))
+    proof by Same();
+
+public theorem entry_taken(CreditEvent e, List<CreditEvent> rest)
+    ensures taken(Prepend(e, rest)) == (if (First(e)) Second(e) + taken(rest) else taken(rest))
+    proof by Same();
+
+public theorem entry_returned(CreditEvent e, List<CreditEvent> rest)
+    ensures returned(Prepend(e, rest)) == (if (First(e)) returned(rest) else Second(e) + returned(rest))
+    proof by Same();
+
+public theorem append_entry(CreditEvent e, List<CreditEvent> first, List<CreditEvent> second)
+    ensures Append(Prepend(e, first), second) == Prepend(e, Append(first, second))
+    proof by Same();
+
+public theorem required_credit_exact(List<CreditEvent> events, Nat credit)
+    ensures (exists (Nat final) => run_credit(events, credit) == Some(final)) <==>
+        required_credit(events) <= credit
+    proof by Steps(Revert(credit), InductList(events,
+        Steps(Given(balance), Both(Steps(Reduce(), Arithmetic()), Steps(Given(enough), Witness(balance), Same()))),
+        e, rest, ih, Steps(Given(balance),
+            Rewrite(entry_requirement(e, rest)), Rewrite(entry_balance(e, rest, balance)),
+            Branch(First(e), tag,
+                Branch(AtMost(Second(e), balance), test,
+                    Steps(Keep(Invoke(Left(AtMostTrue(Second(e), balance)), test), fits),
+                        Rewrite(ih(Subtract(balance, Second(e)))), Arithmetic()),
+                    Steps(Keep(Invoke(Left(AtMostFalse(Second(e), balance)), test), shortfall),
+                        Both(Steps(Given(ok), Unpack(ok, result, impossible), Logic()), Arithmetic()))),
+                Steps(Rewrite(ih(balance + Second(e))), Arithmetic())))));
+
+public theorem below_requirement_fails(List<CreditEvent> events, Nat credit)
+    ensures credit < required_credit(events) ==> run_credit(events, credit) == None
+    proof by Steps(Given(shortfall), OptionCases(run_credit(events, credit), result, ran,
+        Steps(Prove(required_credit(events) <= credit, enough,
+            Use(Left(required_credit_exact(events, credit)), Steps(Witness(result), By(ran)))), Arithmetic()),
+        Same()));
+
+public theorem empty_phase(List<CreditEvent> events)
+    ensures Append(Items(), events) == events &&
+        (required_credit(Items()) == 0 && (taken(Items()) == 0 && returned(Items()) == 0))
+    proof by Both(Same(), Both(Same(), Both(Same(), Same())));
+
+// Surplus returns in the first phase may fund the second. Natural
+// subtraction cannot lower the first phase's own peak requirement.
+public theorem required_credit_app(List<CreditEvent> first, List<CreditEvent> second)
+    ensures required_credit(Append(first, second)) ==
+        Max(required_credit(first), Subtract(required_credit(second) + taken(first), returned(first)))
+    proof by InductList(first,
+        Steps(Unpack(empty_phase(second), empty, demand, outgoing, incoming), Rewrite(empty), Arithmetic()),
+        e, rest, ih,
+        Steps(Rewrite(append_entry(e, rest, second)), Rewrite(entry_requirement(e, Append(rest, second))),
+            Rewrite(entry_requirement(e, rest)), Rewrite(entry_taken(e, rest)), Rewrite(entry_returned(e, rest)),
+            Rewrite(ih), Branch(First(e), tag, Arithmetic(), Arithmetic())));
+
+public theorem balanced_prefix_composes_by_max(List<CreditEvent> first, List<CreditEvent> second)
+    ensures taken(first) == returned(first) ==>
+        required_credit(Append(first, second)) == Max(required_credit(first), required_credit(second))
+    proof by Steps(Rewrite(required_credit_app(first, second)), Arithmetic());
+
+public theorem credit_conservation(List<CreditEvent> events, Nat initial, Nat final)
+    ensures run_credit(events, initial) == Some(final) ==>
+        final + taken(events) == initial + returned(events)
+    proof by Steps(Revert(initial, final), InductList(events,
+        Steps(Given(balance, result), Reduce(), Logic()),
+        e, rest, ih, Steps(Given(balance, result),
+            Rewrite(entry_balance(e, rest, balance)), Rewrite(entry_taken(e, rest)),
+            Rewrite(entry_returned(e, rest)), Branch(First(e), tag,
+                Branch(AtMost(Second(e), balance), test,
+                    Steps(Given(ran), Keep(Invoke(Left(AtMostTrue(Second(e), balance)), test), fits),
+                        Keep(ih(Subtract(balance, Second(e)), result, ran), conservation), Arithmetic()),
+                    Logic()),
+                Steps(Given(ran), Keep(ih(balance + Second(e), result, ran), conservation), Arithmetic())))));
+
+// A maximum deficit is attained, even when the maximizing prefix is
+// empty. A return may pay off the whole suffix before the first take.
+public theorem peak_witness(List<CreditEvent> events)
+    ensures exists (List<CreditEvent> prefix, List<CreditEvent> suffix) =>
+        events == Append(prefix, suffix) &&
+        required_credit(events) + returned(prefix) == taken(prefix)
+    proof by InductList(events,
+        Steps(Witness(Items()), Witness(Items()), Both(Same(), Same())),
+        e, rest, ih, Steps(Unpack(ih, prefix, suffix, partition, peak),
+            Compare(required_credit(Prepend(e, rest)), 0, zero,
+                Steps(Witness(Items()), Witness(Prepend(e, rest)),
+                    Both(Same(), Steps(Unpack(empty_phase(rest), empty, demand, outgoing, incoming),
+                        Arithmetic()))),
+                Steps(Witness(Prepend(e, prefix)), Witness(suffix),
+                    Both(Steps(Rewrite(append_entry(e, prefix, suffix)), Rewrite(partition), Same()),
+                        Steps(RewriteIn(entry_requirement(e, rest), zero),
+                            Rewrite(entry_requirement(e, rest)),
+                            Rewrite(entry_taken(e, prefix)), Rewrite(entry_returned(e, prefix)),
+                            Branch(First(e), tag, Arithmetic(), Arithmetic())))))));
+
+public theorem required_credit_prefix_exact(List<CreditEvent> events, Nat initial)
+    ensures required_credit(events) <= initial <==>
+        (forall (List<CreditEvent> prefix, List<CreditEvent> suffix) =>
+            events == Append(prefix, suffix) ==> taken(prefix) <= initial + returned(prefix))
+    proof by Both(
+        Steps(Given(enough, prefix, suffix, partition), RewriteIn(partition, enough),
+            RewriteIn(required_credit_app(prefix, suffix), enough),
+            Prove(required_credit(prefix) <= initial, fits, Arithmetic()),
+            Unpack(Invoke(Right(required_credit_exact(prefix, initial)), fits), result, ran),
+            Keep(credit_conservation(prefix, initial, result, ran), conservation), Arithmetic()),
+        Steps(Given(covers), Unpack(peak_witness(events), prefix, suffix, partition, peak),
+            Keep(covers(prefix, suffix, partition), fits), Arithmetic()));
+
+public theorem run_credit_prefix_exact(List<CreditEvent> events, Nat initial)
+    ensures (exists (Nat final) => run_credit(events, initial) == Some(final)) <==>
+        (forall (List<CreditEvent> prefix, List<CreditEvent> suffix) =>
+            events == Append(prefix, suffix) ==> taken(prefix) <= initial + returned(prefix))
+    proof by Steps(Rewrite(required_credit_exact(events, initial)),
+        By(required_credit_prefix_exact(events, initial)));
+
+public theorem balanced_trace_restores_credit(List<CreditEvent> events, Nat initial)
+    ensures taken(events) == returned(events) ==> required_credit(events) <= initial ==>
+        run_credit(events, initial) == Some(initial)
+    proof by Steps(Given(balanced, enough),
+        Unpack(Invoke(Right(required_credit_exact(events, initial)), enough), result, ran),
+        Keep(credit_conservation(events, initial, result, ran), conservation),
+        Prove(result == initial, restored, Arithmetic()), Substitute(result), By(ran));
+
+public theorem run_empty(Nat balance)
+    ensures run_credit(Items(), balance) == Some(balance)
+    proof by Same();
+
+public theorem run_credit_app(List<CreditEvent> first, List<CreditEvent> second, Nat initial, Nat intermediate)
+    ensures run_credit(first, initial) == Some(intermediate) ==>
+        run_credit(Append(first, second), initial) == run_credit(second, intermediate)
+    proof by Steps(Revert(initial), InductList(first,
+        Steps(Given(balance), Rewrite(run_empty(balance)), Rewrite(Left(empty_phase(second))), Logic()),
+        e, rest, ih, Steps(Given(balance),
+            Rewrite(append_entry(e, rest, second)),
+            Rewrite(entry_balance(e, rest, balance)), Rewrite(entry_balance(e, Append(rest, second), balance)),
+            Branch(First(e), tag,
+                Branch(AtMost(Second(e), balance), test, By(ih(Subtract(balance, Second(e)))), Logic()),
+                By(ih(balance + Second(e)))))));
+
+public theorem repeated_balanced_traces_fit(List<CreditEvent> events, Nat initial, Nat repetitions)
+    ensures taken(events) == returned(events) ==> required_credit(events) <= initial ==>
+        run_credit(RepeatList(events, repetitions), initial) == Some(initial)
+    proof by Steps(Given(balanced, enough),
+        Keep(balanced_trace_restores_credit(events, initial, balanced, enough), restored),
+        InductNat(repetitions, Same(), count, ih, Steps(Rewrite(RepeatStep(events, count)),
+            Rewrite(run_credit_app(events, RepeatList(events, count), initial, initial, restored)), By(ih))));
+
+public definition Prop partial_credit_spec(List<CreditEvent> events, Nat initial, Option<Nat> result) =>
+    result == None || (exists (Nat final) => result == Some(final) &&
+        final + taken(events) == initial + returned(events));
+
+public theorem resource_aware_refines_partial(List<CreditEvent> events, Nat initial)
+    ensures required_credit(events) <= initial ==>
+        partial_credit_spec(events, initial, run_credit(events, initial)) &&
+        run_credit(events, initial) != None
+    proof by Steps(Given(enough),
+        Unpack(Invoke(Right(required_credit_exact(events, initial)), enough), result, ran),
+        Both(Steps(Expand(partial_credit_spec), ChooseRight(), Witness(result),
+            Both(By(ran), By(credit_conservation(events, initial, result, ran)))), Logic()));
+
+// Bounds must already include scheduling, blocking, device and cleanup time.
+public definition Nat sum_ticks(List<Nat> bounds) => Sum(bounds);
+
+public theorem elapsed_bounds_sum(List<Nat> actual, List<Nat> bounds)
+    ensures PointwiseLe(actual, bounds) ==> sum_ticks(actual) <= sum_ticks(bounds)
+    proof by By(SumLe(actual, bounds));
+
+public theorem release_deadline_sound(List<Nat> actual, List<Nat> bounds, Nat deadline)
+    ensures PointwiseLe(actual, bounds) ==> sum_ticks(bounds) <= deadline ==>
+        sum_ticks(actual) <= deadline
+    proof by Steps(Given(admitted, budget), Keep(elapsed_bounds_sum(actual, bounds, admitted), fits),
+        Arithmetic());
+
+// Crossing obligations need not return in stack order. Losing a
+// return leaves a smaller balance.
+public definition List<CreditEvent> nonlexical_trace() =>
+    Items(Take(4), Take(3), Return(4), Take(2), Return(3), Return(2));
+
+public theorem crossing_credit_requirement()
+    ensures required_credit(nonlexical_trace()) == 7
+    proof by Same();
+
+public theorem enough_credit_guarantees_success()
+    ensures run_credit(nonlexical_trace(), 7) == Some(7)
+    proof by Same();
+
+public theorem insufficient_credit_rejected()
+    ensures run_credit(nonlexical_trace(), 6) == None
+    proof by Same();
+
+public theorem lost_obligation_is_not_restored()
+    ensures run_credit(Items(Take(4), Take(3), Return(3)), 7) == Some(3)
+    proof by Same();
+
+public definition List<CreditEvent> serial_trace() =>
+    Items(Take(4), Return(4), Take(3), Return(3));
+
+public definition List<CreditEvent> overlapping_trace() =>
+    Items(Take(4), Take(3), Return(4), Return(3));
+
+public theorem equal_totals_have_different_prefix_requirements()
+    ensures taken(serial_trace()) == taken(overlapping_trace()) &&
+        (returned(serial_trace()) == returned(overlapping_trace()) &&
+        (taken(serial_trace()) == returned(serial_trace()) &&
+        (required_credit(serial_trace()) == 4 && required_credit(overlapping_trace()) == 7)))
+    proof by Evaluate();
+
+public theorem balanced_phases_reuse_the_larger_requirement()
+    ensures required_credit(Append(Items(Take(4), Return(4)), Items(Take(3), Return(3)))) ==
+        Max(required_credit(Items(Take(4), Return(4))), required_credit(Items(Take(3), Return(3))))
+    proof by Use(balanced_prefix_composes_by_max(Items(Take(4), Return(4)), Items(Take(3), Return(3))), Same());
+
+public theorem an_unbalanced_first_phase_cannot_use_the_plain_maximum()
+    ensures required_credit(Append(Items(Take(4)), Items(Take(3), Return(4), Return(3)))) == 7 &&
+        Max(required_credit(Items(Take(4))), required_credit(Items(Take(3), Return(4), Return(3)))) == 4
+    proof by Both(Same(), Same());
+
+public theorem serial_prefixes_fit_four()
+    ensures forall (List<CreditEvent> prefix, List<CreditEvent> suffix) =>
+        serial_trace() == Append(prefix, suffix) ==> taken(prefix) <= 4 + returned(prefix)
+    proof by Use(Left(required_credit_prefix_exact(serial_trace(), 4)), Same());
+
+public theorem overlapping_prefix_exceeds_six()
+    ensures overlapping_trace() == Append(Items(Take(4), Take(3)), Items(Return(4), Return(3))) &&
+        !(taken(Items(Take(4), Take(3))) <= 6 + returned(Items(Take(4), Take(3))))
+    proof by Both(Same(), Steps(Reduce(), Arithmetic()));
+
+public theorem equal_final_credit_does_not_equalize_peaks()
+    ensures run_credit(serial_trace(), 7) == Some(7) &&
+        (run_credit(overlapping_trace(), 7) == Some(7) && run_credit(overlapping_trace(), 6) == None)
+    proof by Evaluate();
+
+public theorem balanced_trace_can_require_any_credit(Nat n)
+    ensures taken(Items(Take(n), Return(n))) == returned(Items(Take(n), Return(n))) &&
+        required_credit(Items(Take(n), Return(n))) == n
+    proof by Steps(Reduce(), Arithmetic());
+
+public theorem final_balance_has_no_uniform_credit_bound(Nat bound)
+    ensures exists (List<CreditEvent> events) =>
+        taken(events) == returned(events) && bound < required_credit(events)
+    proof by Steps(Witness(Items(Take(bound + 1), Return(bound + 1))),
+        Unpack(balanced_trace_can_require_any_credit(bound + 1), balanced, peak),
+        Both(By(balanced), Arithmetic()));
+
+public theorem cleanup_bound_satisfied()
+    ensures PointwiseLe(Items(1, 3, 1, 2, 1), Items(1, 4, 2, 2, 1)) &&
+        sum_ticks(Items(1, 4, 2, 2, 1)) <= 10
+    proof by Both(Pointwise(), Same());
+
+public theorem delayed_cleanup_refuted()
+    ensures !(sum_ticks(Items(1, 5, 2, 2, 1)) <= 10)
+    proof by Steps(Reduce(), Arithmetic());
+
+// Preserve byte and tick units at realistic magnitudes.
+public theorem mib_slot_full()
+    ensures run_credit(Items(Take(4194304), Return(4194304), Take(3145728), Return(3145728)), 4194304) ==
+        Some(4194304)
+    proof by Same();
+
+public theorem mib_slot_one_byte_over()
+    ensures run_credit(Items(Take(4194304), Return(4194304)), 4194303) == None
+    proof by Same();
+
+public theorem one_tick_over()
+    ensures !(sum_ticks(Items(1000000, 1000000, 4000001, 2000000, 2000000, 1000000)) <= 11000000)
+    proof by Steps(Reduce(), Arithmetic());
