@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: Apache-2.0
+// Adapted from FreeHold for ArenaPlan. See NOTICE for provenance.
+// The caller supplies complete snapshots and sound candidate checks.
+// This model does not establish path expansion or target enforcement.
+module MemoryPlannerContracts;
+
+// R-08-006, R-08-007a and R-08-015. Lexical release and revocation
+// still leave retained aliases and outstanding device work to discharge.
+public record Lease(bool lexical_holder, Nat retained_holder, bool live_authority,
+    Nat outstanding_devices, bool sweep_complete, bool scrub_complete);
+
+public definition Lease witness_Lease() => Lease(false, 0, false, 0, true, true);
+public definition Lease alias_lease() => Lease(false, 2, false, 0, true, true);
+public definition Lease late_lease() => Lease(false, 0, false, 1, true, true);
+
+public definition Prop no_old_users(Lease s) =>
+    s.lexical_holder == false && (s.retained_holder == 0 &&
+    (s.live_authority == false && s.outstanding_devices == 0));
+
+public definition bool barrierb(Lease s) =>
+    Decide(no_old_users(s) && (s.sweep_complete == true && s.scrub_complete == true));
+
+public theorem barrier_sound(Lease s)
+    ensures barrierb(s) == true ==>
+        no_old_users(s) && (s.sweep_complete == true && s.scrub_complete == true)
+    proof by Decision(barrierb);
+
+public theorem barrier_rejected(Lease s)
+    ensures barrierb(s) == false <==>
+        !(no_old_users(s) && (s.sweep_complete == true && s.scrub_complete == true))
+    proof by Decision(barrierb);
+
+public theorem late_device_blocks_barrier(Lease s)
+    ensures 0 < s.outstanding_devices ==> barrierb(s) == false
+    proof by Steps(Given(late), Use(Right(barrier_rejected(s)), Steps(Expand(no_old_users), Logic())));
+
+public theorem retained_alias_blocks_barrier(Lease s)
+    ensures 0 < s.retained_holder ==> barrierb(s) == false
+    proof by Steps(Given(retained), Use(Right(barrier_rejected(s)), Steps(Expand(no_old_users), Logic())));
+
+public theorem retained_aliases_block_reuse()
+    ensures barrierb(alias_lease()) == false
+    proof by Evaluate();
+
+public theorem drained_barrier_accepted()
+    ensures barrierb(witness_Lease()) == true
+    proof by Evaluate();
+
+public theorem late_device_barrier_rejected()
+    ensures barrierb(late_lease()) == false
+    proof by Evaluate();
+
+public theorem lexical_release_alone_is_not_reuse()
+    ensures late_lease().lexical_holder == false && (late_lease().live_authority == false &&
+        !no_old_users(late_lease()))
+    proof by Steps(Expand(no_old_users, late_lease), Reduce(), Logic());
+
+// R-08-014. Each snapshot records allocated identities at an event boundary.
+// All proofs are relative to the supplied paths, including exceptional exits.
+public alias Snapshot = List<Nat>;
+public alias ContractPath = List<Snapshot>;
+public alias Contract = List<ContractPath>;
+
+public definition bool memberb(Nat a, Snapshot snapshot) => Decide(Contains(a, snapshot));
+
+public theorem memberb_spec(Nat a, Snapshot snapshot)
+    ensures memberb(a, snapshot) == true <==> Contains(a, snapshot)
+    proof by Decision(memberb);
+
+public definition bool conflicted_in(Nat a, Nat b, Snapshot snapshot) =>
+    And(memberb(a, snapshot), memberb(b, snapshot));
+
+public theorem conflicted_in_exact(Nat a, Nat b, Snapshot snapshot)
+    ensures conflicted_in(a, b, snapshot) == true <==>
+        Contains(a, snapshot) && Contains(b, snapshot)
+    proof by Steps(Expand(conflicted_in),
+        Rewrite(AndTrue(memberb(a, snapshot), memberb(b, snapshot))),
+        Rewrite(memberb_spec(a, snapshot)), Rewrite(memberb_spec(b, snapshot)), Logic());
+
+public definition bool conflictb(Contract paths, Nat a, Nat b) =>
+    Decide(Any(paths, (ContractPath path) =>
+        Any(path, (Snapshot snapshot) => conflicted_in(a, b, snapshot) == true)));
+
+public theorem conflict_decision(Contract paths, Nat a, Nat b)
+    ensures conflictb(paths, a, b) == true <==>
+        Any(paths, (ContractPath path) =>
+            Any(path, (Snapshot snapshot) => conflicted_in(a, b, snapshot) == true))
+    proof by Decision(conflictb);
+
+public theorem conflict_extraction_exact(Contract paths, Nat a, Nat b)
+    ensures conflictb(paths, a, b) == true <==>
+        (exists (ContractPath path, Snapshot snapshot) => Contains(path, paths) &&
+            (Contains(snapshot, path) && (Contains(a, snapshot) && Contains(b, snapshot))))
+    proof by Steps(Rewrite(conflict_decision(paths, a, b)), Both(
+        Steps(Given(edge), Unpack(edge, path, hp, snapshot, hs, both),
+            Witness(path), Witness(snapshot),
+            Both(By(hp), Both(By(hs), By(Invoke(Left(conflicted_in_exact(a, b, snapshot)), both))))),
+        Steps(Given(coexist), Unpack(coexist, path, snapshot, hp, hs, both),
+            Witness(path), Both(By(hp), Steps(Witness(snapshot),
+                Both(By(hs), By(Invoke(Right(conflicted_in_exact(a, b, snapshot)), both))))))));
+
+public record Layout(Arrow<Nat, Nat> pool_of, Arrow<Nat, Nat> offset_of, Arrow<Nat, Nat> size_of);
+
+public definition Layout witness_Layout() =>
+    Layout((Nat i) => 0, (Nat i) => if (Equal(i, 0)) 0 else 4, (Nat i) => if (Equal(i, 0)) 4 else 3);
+
+public definition Prop separated(Layout l, Nat a, Nat b) =>
+    Invoke(l.pool_of, a) != Invoke(l.pool_of, b) ||
+    (Invoke(l.size_of, a) == 0 || (Invoke(l.size_of, b) == 0 ||
+    (Invoke(l.offset_of, a) + Invoke(l.size_of, a) <= Invoke(l.offset_of, b) ||
+    Invoke(l.offset_of, b) + Invoke(l.size_of, b) <= Invoke(l.offset_of, a))));
+
+public definition Prop valid_graph_layout(Contract paths, Layout l) =>
+    forall (Nat a, Nat b) => a != b ==> conflictb(paths, a, b) == true ==> separated(l, a, b);
+
+public theorem extracted_placement_safe(Contract paths, Layout l)
+    ensures valid_graph_layout(paths, l) ==>
+        (forall (ContractPath path, Snapshot snapshot, Nat a, Nat b) =>
+            Contains(path, paths) ==> Contains(snapshot, path) ==>
+            Contains(a, snapshot) ==> Contains(b, snapshot) ==> a != b ==> separated(l, a, b))
+    proof by Steps(Given(valid, path, snapshot, a, b, hp, hs, ha, hb, distinctIds),
+        Use(valid(a, b, distinctIds)),
+        Use(Right(conflict_extraction_exact(paths, a, b))),
+        Witness(path), Witness(snapshot), Both(By(hp), Both(By(hs), Both(By(ha), By(hb)))));
+
+public definition Prop touches(Layout l, Nat obj, Nat pool, Nat address) =>
+    Invoke(l.pool_of, obj) == pool && (Invoke(l.offset_of, obj) <= address &&
+    address < Invoke(l.offset_of, obj) + Invoke(l.size_of, obj));
+
+public theorem coexisting_objects_cannot_touch_one_byte(Contract paths, Layout l)
+    ensures valid_graph_layout(paths, l) ==>
+        (forall (ContractPath path, Snapshot snapshot, Nat a, Nat b, Nat pool, Nat address) =>
+            Contains(path, paths) ==> Contains(snapshot, path) ==>
+            Contains(a, snapshot) ==> Contains(b, snapshot) ==> a != b ==>
+            touches(l, a, pool, address) ==> !touches(l, b, pool, address))
+    proof by Steps(Given(valid, path, snapshot, a, b, pool, address, hp, hs, ha, hb, diff, ta, tb),
+        Keep(extracted_placement_safe(paths, l, valid, path, snapshot, a, b, hp, hs, ha, hb, diff), apart),
+        Expand(separated, touches), Logic());
+
+// Independently scheduled slots may overlap even when local paths differ.
+public alias slot_object = Pair<Nat, Nat>;
+public definition Prop slot_conflict(Contract paths, slot_object a, slot_object b) =>
+    First(a) != First(b) || conflictb(paths, Second(a), Second(b)) == true;
+
+public theorem independent_slots_conflict(Contract paths, Nat slotA, Nat slotB, Nat a, Nat b)
+    ensures slotA != slotB ==> slot_conflict(paths, (slotA, a), (slotB, b))
+    proof by Steps(Given(distinctSlots), ChooseLeft(), By(distinctSlots));
+
+// R-05-163, R-05-165 and R-05-166. The ordinary path contains a late
+// overlap. The exceptional exit uses only the first object.
+public definition Contract demo_contract() =>
+    Items(Items(Items(), Items(0), Items(0, 1), Items(1), Items()),
+        Items(Items(), Items(0), Items()));
+
+public theorem exceptional_path_in_contract()
+    ensures Contains(Items(Items(), Items(0), Items()), demo_contract())
+    proof by Steps(ChooseRight(), ChooseLeft(), Same());
+
+public theorem late_overlap_in_graph()
+    ensures conflictb(demo_contract(), 0, 1) == true
+    proof by Evaluate();
+
+public definition bool demo_domain() =>
+    Decide(Every(demo_contract(), (ContractPath path) =>
+        Every(path, (Snapshot snapshot) => Every(snapshot, (Nat a) => a == 0 || a == 1))));
+
+public theorem demo_domain_exact()
+    ensures demo_domain() == true ==>
+        Every(demo_contract(), (ContractPath path) =>
+            Every(path, (Snapshot snapshot) => Every(snapshot, (Nat a) => a == 0 || a == 1)))
+    proof by Decision(demo_domain);
+
+public theorem demo_members(ContractPath path, Snapshot snapshot, Nat a)
+    ensures Contains(path, demo_contract()) ==> Contains(snapshot, path) ==>
+        Contains(a, snapshot) ==> a == 0 || a == 1
+    proof by Steps(Given(hp, hs, ha), Prove(demo_domain() == true, finite, Evaluate()),
+        By(demo_domain_exact(finite, path, hp, snapshot, hs, a, ha)));
+
+public theorem safe_layout_checked()
+    ensures valid_graph_layout(demo_contract(), witness_Layout())
+    proof by Steps(Given(a, b, diff, edge),
+        Unpack(Invoke(Left(conflict_extraction_exact(demo_contract(), a, b)), edge),
+            path, snapshot, hp, hs, ha, hb),
+        Keep(demo_members(path, snapshot, a, hp, hs, ha), first),
+        Keep(demo_members(path, snapshot, b, hp, hs, hb), second),
+        Either(first, azero, Either(second, bzero, Logic(), bone,
+            Steps(Rewrite(azero), Rewrite(bone), Expand(separated, witness_Layout), Reduce(), Logic())),
+            aone, Either(second, bzero,
+                Steps(Rewrite(aone), Rewrite(bzero), Expand(separated, witness_Layout), Reduce(), Logic()),
+                bone, Logic())));
+
+public definition Layout aliased_layout() => Layout((Nat i) => 0, (Nat i) => 0, (Nat i) => 4);
+
+public theorem aliased_layout_rejected()
+    ensures !valid_graph_layout(demo_contract(), aliased_layout())
+    proof by Steps(Given(valid), Prove(0 != 1, diff, Arithmetic()),
+        Keep(valid(0, 1, diff, late_overlap_in_graph()), apart),
+        Expand(separated, aliased_layout), Reduce(), Logic());
+
+// R-08-012d. The fold updates its incumbent only on a valid, bounded
+// and preferred proposal. Both checker soundness claims are hypotheses.
+public definition A select_checked(Type A, Arrow<A, bool> validb, Arrow<A, bool> withinb,
+    Arrow<A, Arrow<A, bool>> prefer, List<A> candidates, A best) =>
+    Fold((A incumbent, A candidate) =>
+        if (And(And(validb(candidate), withinb(candidate)), prefer(candidate, incumbent)))
+            candidate else incumbent, candidates, best);
+
+public theorem selection_preserves(Type A, Arrow<A, Prop> valid, Arrow<A, Prop> bounded,
+    Arrow<A, bool> validb, Arrow<A, bool> withinb, Arrow<A, Arrow<A, bool>> prefer)
+    ensures (forall (A candidate) => validb(candidate) == true ==> valid(candidate)) ==>
+        (forall (A candidate) => withinb(candidate) == true ==> bounded(candidate)) ==>
+        (forall (List<A> candidates, A best) => valid(best) ==> bounded(best) ==>
+            valid(select_checked(A, validb, withinb, prefer, candidates, best)) &&
+            bounded(select_checked(A, validb, withinb, prefer, candidates, best)))
+    proof by Steps(Given(sound, capped, candidates), Expand(select_checked),
+        InductList(candidates,
+            Steps(Given(best, ok, fits), Both(By(ok), By(fits))),
+            candidate, rest, ih,
+            Steps(Given(best, ok, fits), Reduce(),
+                Branch(And(And(validb(candidate), withinb(candidate)), prefer(candidate, best)), accepted,
+                    Steps(RewriteIn(AndTrue(And(validb(candidate), withinb(candidate)),
+                            prefer(candidate, best)), accepted),
+                        RewriteIn(AndTrue(validb(candidate), withinb(candidate)), accepted),
+                        By(ih(candidate, sound(candidate, Left(Left(accepted))),
+                            capped(candidate, Right(Left(accepted)))))),
+                    By(ih(best, ok, fits))))));
+
+public theorem selection_nonregression(Type A, Arrow<A, Prop> valid,
+    Arrow<A, Arrow<Nat, Nat>> objective, Arrow<A, bool> validb, Arrow<A, bool> withinb,
+    Arrow<A, Arrow<A, bool>> prefer, A baseline)
+    ensures valid(baseline) ==>
+        (forall (A candidate) => validb(candidate) == true ==> valid(candidate)) ==>
+        (forall (A candidate) => withinb(candidate) == true ==>
+            (forall (Nat pool) => objective(candidate, pool) <= objective(baseline, pool))) ==>
+        (forall (List<A> candidates) =>
+            valid(select_checked(A, validb, withinb, prefer, candidates, baseline)) &&
+            (forall (Nat pool) =>
+                objective(select_checked(A, validb, withinb, prefer, candidates, baseline), pool)
+                    <= objective(baseline, pool)))
+    proof by Steps(Given(ok, sound, capped, candidates),
+        Use(selection_preserves(A, valid,
+            (A candidate) => forall (Nat pool) => objective(candidate, pool) <= objective(baseline, pool),
+            validb, withinb, prefer, sound, capped, candidates, baseline, ok),
+            Steps(Given(pool), Arithmetic())));
+
+public definition Nat selected_example() =>
+    select_checked(Nat, (Nat n) => AtMost(n, 8), (Nat n) => AtMost(n, 6),
+        (Nat a, Nat b) => Less(a, b), Items(20, 7, 4, 9, 5), 6);
+
+public theorem selector_rejects_invalid_and_regressions()
+    ensures selected_example() == 4
+    proof by Evaluate();
+
+public theorem selector_witness_valid_and_nonregressing()
+    ensures selected_example() <= 8 && selected_example() <= 6
+    proof by Steps(Rewrite(selector_rejects_invalid_and_regressions()), Logic());
+
+public theorem invalid_baseline_violates_premise()
+    ensures !(20 <= 8)
+    proof by Arithmetic();
+
+// In the mixed trace, a cheaper proposal also fits the cap. Exercise
+// each individual guard while the other two accept the proposal.
+public theorem preferred_invalid_candidate_rejected()
+    ensures select_checked(Nat, (Nat n) => AtMost(2, n), (Nat n) => AtMost(n, 6),
+        (Nat a, Nat b) => Less(a, b), Items(1), 6) == 6
+    proof by Evaluate();
+
+public theorem preferred_regression_rejected()
+    ensures select_checked(Nat, (Nat n) => AtMost(n, 8), (Nat n) => AtMost(n, 6),
+        (Nat a, Nat b) => true, Items(7), 6) == 6
+    proof by Evaluate();
+
+public theorem nonpreferred_candidate_rejected()
+    ensures select_checked(Nat, (Nat n) => AtMost(n, 8), (Nat n) => AtMost(n, 6),
+        (Nat a, Nat b) => false, Items(5), 6) == 6
+    proof by Evaluate();
