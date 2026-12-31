@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Exact byte and semantics checks. Run as a module to emit concrete Rocq proofs."""
+"""Exact byte and semantics checks. Run as a module to emit concrete HoldFast proofs."""
 
 import argparse
 import json
@@ -30,26 +30,33 @@ def examples(dimacs: bytes | None = None) -> str:
     source += emit_case(empty, objective_bound=-1, index=5)
     source += emit_case(empty, pool_limits={"a": 2, "b": 0}, index=6)
     return source + """
-Example changed_bytes : verify problem_0 formula_0 (32 :: bytes_0) = false.
-Proof. vm_compute. reflexivity. Qed.
+public theorem changed_bytes()
+    ensures verify(problem_0(), formula_0(), Prepend(32, bytes_0())) == false
+    proof by Evaluate();
 
-Definition with_bound_1 := query (limits formula_0) (Some 2)
-  (variables formula_0) (clauses formula_0) (cells formula_0).
-Example changed_bound : verify problem_0 with_bound_1 bytes_0 = false.
-Proof. vm_compute. reflexivity. Qed.
+public definition Query with_bound_1() =>
+    Query(formula_0().limits, Some(2), formula_0().variables,
+        formula_0().clauses, formula_0().cells);
+public theorem changed_bound()
+    ensures verify(problem_0(), with_bound_1(), bytes_0()) == false
+    proof by Evaluate();
 
-(* Removing the first positive clause admits a model without any buffer. *)
-Definition missing_clause := query (limits formula_0) (threshold formula_0)
-  (variables formula_0) (tl (clauses formula_0)) (cells formula_0).
-Example missing_requirement :
-  verify problem_0 missing_clause (dimacs missing_clause) = false.
-Proof. vm_compute. reflexivity. Qed.
+// Removing the first positive clause admits a model without any buffer.
+public definition Query missing_clause() =>
+    Query(formula_0().limits, formula_0().threshold, formula_0().variables,
+        Tail(formula_0().clauses), formula_0().cells);
+public theorem missing_requirement()
+    ensures verify(problem_0(), missing_clause(), dimacs(missing_clause())) == false
+    proof by Evaluate();
 """
 
 
 class TestQueryProof(unittest.TestCase):
     def test_exact_query(self) -> None:
-        self.assertIn("cb6695fa90301ed582b41d1d2352799cecd6999040a6dcebf256df8ceef45088", examples())
+        source = examples()
+        self.assertIn("module QueryCases;\nimport MemoryPlannerQuery;", source)
+        self.assertIn("cb6695fa90301ed582b41d1d2352799cecd6999040a6dcebf256df8ceef45088", source)
+        self.assertIn("Use(verify_sound(problem_0(), formula_0(), bytes_0()), Evaluate())", source)
         dimacs = encode(ONE, objective_bound=0).dimacs().encode()
         self.assertEqual(emit_case(ONE, objective_bound=0, dimacs=dimacs),
                          emit_case(ONE, objective_bound=0))
@@ -58,6 +65,11 @@ class TestQueryProof(unittest.TestCase):
                 emit_case(ONE, objective_bound=0, dimacs=changed)
         with self.assertRaisesRegex(ValueError, "saved DIMACS"):
             emit_case(ONE, objective_bound=1, dimacs=dimacs)
+
+    def test_case_names_require_a_natural_index(self) -> None:
+        for index in (True, -1, 1.5, "0();"):
+            with self.assertRaisesRegex(ValueError, "invalid example index"):
+                emit_case(ONE, objective_bound=0, index=index)
 
     def test_refuse_oversized_enumeration(self) -> None:
         pipeline = parse_instance(json.loads((EXAMPLES / "instance.json").read_bytes()))
