@@ -44,7 +44,7 @@ def verify_compiler(root: Path) -> str:
 
 
 def prove(gallina: str, word: str | None = None, observed: str | None = None,
-          sweep: str | None = None, subset: str | None = None) -> None:
+          sweep: str | None = None, subset: str | None = None, finite: str | None = None) -> None:
     """Replay the scan theorems over a fresh translation of the candidate."""
     ledger = import_module("toolchain.solver_ledger")
     rocq = import_module("toolchain.rocq_cache")
@@ -71,9 +71,13 @@ def prove(gallina: str, word: str | None = None, observed: str | None = None,
         if not subset:
             raise ValueError("missing subset bound module")
         units.append(("Subset.v", subset))
-        imports.append("Subset")
+        if not finite:
+            raise ValueError("missing finite search module")
+        units.append(("Finite.v", finite))
+        imports.extend(["Subset", "Finite"])
         for source, module, operation in ((word, "FirstFitU64", "Place"), (word, "FirstFitU64", "PlaceSparse"),
-                                          (sweep, "Sweep", "SweepRows"), (subset, "Subset", "SubsetBound")):
+                                          (sweep, "Sweep", "SweepRows"), (subset, "Subset", "SubsetBound"),
+                                          (finite, "Finite", "FiniteSearch")):
             names = re.findall(rf"^Definition (holdfast_d[0-9]+_{operation}) :", source, re.MULTILINE)
             if len(names) != 1:
                 raise ValueError(f"expected one translated {operation} entry")

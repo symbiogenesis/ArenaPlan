@@ -1088,10 +1088,10 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
         record.update(status="rejected", findings=findings)
         rejected.append({"candidate": record["candidate"], "findings": findings})
 
-    native_subset = None
+    native_subset = native_finite = None
 
     def consider(label: str, generator: Candidate, work: int = 1, *, internal: bool = False) -> None:
-        nonlocal selected, selected_heights, winner, native_subset
+        nonlocal selected, selected_heights, winner, native_subset, native_finite
         record: dict[str, Any] = {"candidate": label, "eligible": True, "work": work}
         attempts.append(record)
         try:
@@ -1102,6 +1102,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
 
                 native = load_native(generator.root)
                 native_subset = native.subset
+                native_finite = native.finite
                 candidate = native(_snapshot(instance))
             elif callable(generator):
                 candidate = generator(instance if internal else _snapshot(instance))
@@ -1178,7 +1179,17 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
                     native_subset = None
             return _subset(group, pool)
 
+        def finite(*args):
+            from . import _finite
+
+            try:
+                return _finite.propose(*args, native=native_finite)
+            except Exception as error:
+                rejected.append({"candidate": "holdfast-finite", "findings": [str(error)]})
+                return _finite.propose(*args)
+
         search = _search.exact(instance, limits, selected, budget - work, stop_at_bound=auto,
+                               finite=finite if native_finite is not None else None,
                                subset=subset if native_subset is not None else None,
                                tie_limits=original if mode == "total-only" else None)
         complete = search.complete

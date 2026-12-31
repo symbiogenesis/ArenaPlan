@@ -145,6 +145,7 @@ class TestHoldFast(unittest.TestCase):
         self.assertEqual(selected["evidence"]["pool_heights"], {"scratch": 7})
 
         self.check_sparse(native)
+        self.check_finite(native)
         # The complete frame may hold old work. Reject bad fields or lengths
         # before any write and never use stale subset entries on success.
         pair = Struct("<QQ")
@@ -399,6 +400,54 @@ class TestHoldFast(unittest.TestCase):
                     check_holdfast.verify_compiler(EXAMPLES)
         with patch("subprocess.check_output", side_effect=[b"", pin, b""]):
             self.assertEqual(check_holdfast.verify_compiler(EXAMPLES), pin.decode())
+
+    def check_finite(self, native):
+        import ctypes
+        from struct import Struct
+
+        # A single location with a full two-level workspace and a guard.
+        word = Struct("<Q")
+        length = 162 * word.size
+        frame = bytearray(length) + b"outside"
+        for slot, value in ((2, 2000000), (132, 1), (133, 1), (134, 136)):
+            word.pack_into(frame, word.size * slot, value)
+        frame[138 * word.size:length] = b"x" * (24 * word.size)
+        backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
+        for size, count, budget in ((length - 1, 1, 2), (length + 1, 1, 2), (length, 0, 2),
+                                    (length, 65, 2), (length, 1, 0)):
+            before = frame.copy()
+            self.assertEqual(native._lib.ap_finite(backing, size, count, budget), 0)
+            self.assertEqual(frame, before)
+        for slot, value in ((2, 2000001), (133, 0), (133, 257), (134, 137), (135, 138)):
+            at = word.size * slot
+            old, = word.unpack_from(frame, at)
+            word.pack_into(frame, at, value)
+            before = frame.copy()
+            self.assertEqual(native._lib.ap_finite(backing, length, 1, 2), 0)
+            self.assertEqual(frame, before)
+            word.pack_into(frame, at, old)
+        self.assertEqual(native._lib.ap_finite(backing, length, 1, 1), 2)
+        self.assertEqual(word.unpack_from(frame, 8), (1,))
+        self.assertEqual(word.unpack_from(frame, 32), (0,))
+        self.assertEqual(frame[length:], b"outside")
+
+    def test_finite_search_failure_uses_offline_proposal(self):
+        from arenaplan import solve
+        from arenaplan._packing import _subset
+        from benchmarks import stress
+
+        instance = stress.generate("tiles", 1, 2, 1).instance
+        options = {"auto": True, "work_budget": 500, "replay_budget": 0}
+        expected = solve(instance, **options)
+        native = Mock(side_effect=UnsupportedError("multiple pools"))
+        native.subset.side_effect = _subset
+        native.finite.side_effect = PlannerError("invalid location index")
+        with patch("arenaplan.holdfast.load_native", return_value=native):
+            actual = solve(instance, candidates=[CheckoutCandidate(EXAMPLES, True)], **options)
+        self.assertEqual(native.finite.call_count, 1)
+        self.assertIn("holdfast-finite", [r["candidate"] for r in actual["evidence"]["rejected"]])
+        self.assertEqual(actual["placement"], expected["placement"])
+        self.assertEqual(actual["evidence"]["search_work"], expected["evidence"]["search_work"])
 
     def test_subset_search_and_incumbent(self):
         from .test_packing import case

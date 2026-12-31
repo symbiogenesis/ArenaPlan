@@ -92,6 +92,14 @@ unsigned long ap_subset(unsigned char *bytes, unsigned long length, unsigned lon
 """
 
 
+_FINITE = """
+unsigned long ap_finite(unsigned char *bytes, unsigned long length, unsigned long count, unsigned long budget) {
+    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
+    return FiniteSearch(bytes, &data, count, budget);
+}
+"""
+
+
 class NativeHoldFastCandidate:
     """Build once with the trusted HoldFast lower_file function and Linux C compiler."""
 
@@ -124,8 +132,9 @@ class NativeHoldFastCandidate:
             self.source, self.lowered_c_sha256, first = checked("first_fit_u64", _EXPORTS)
             self.sweep_source, self.sweep_c_sha256, sweep = checked("sweep", _SWEEP)
             self.subset_source, self.subset_c_sha256, subset = checked("subset", _SUBSET)
+            self.finite_source, self.finite_c_sha256, finite = checked("finite", _FINITE)
             subprocess.run(
-                ["cc", "-std=c11", "-O2", "-fPIC", "-shared", first, sweep, subset, "-o", str(library)],
+                ["cc", "-std=c11", "-O2", "-fPIC", "-shared", first, sweep, subset, finite, "-o", str(library)],
                 check=True, timeout=60,
             )
             self._lib = ctypes.CDLL(str(library))
@@ -136,7 +145,8 @@ class NativeHoldFastCandidate:
         for entry in (self._lib.ap_frame_bytes, self._lib.ap_dense):
             entry.argtypes = [ctypes.c_ulong]
             entry.restype = ctypes.c_ulong
-        for entry in (self._lib.ap_place, self._lib.ap_sparse, self._lib.ap_sweep, self._lib.ap_subset):
+        for entry in (self._lib.ap_place, self._lib.ap_sparse, self._lib.ap_sweep,
+                      self._lib.ap_subset, self._lib.ap_finite):
             entry.argtypes = [ctypes.POINTER(ctypes.c_ubyte)] + [ctypes.c_ulong] * 3
             entry.restype = ctypes.c_ulong
 
@@ -149,6 +159,41 @@ class NativeHoldFastCandidate:
     def __call__(self, instance: Instance) -> Placement:
         instance = _validated(instance)
         return _checked(instance, self._packed(instance))
+
+    def finite(self, groups, locations, arcs, budget: int, supports: int) -> tuple[list[int] | None, int]:
+        """Exchange one bounded search frame. The checked caller expands views and replays the layout."""
+        import ctypes
+        from struct import Struct
+
+        n = len(groups)
+        directory = 132 + 3 * n
+        data = bytearray(8 * (directory + n * n))
+        word = Struct("<Q")
+        word.pack_into(data, 16, supports)
+        pool_ids = {p: i for i, p in enumerate(sorted({p for row in locations for p, _ in row}))}
+        pair = Struct("<QQ")
+        header = Struct("<QQQ")
+        for i, (group, options) in enumerate(zip(groups, locations, strict=True)):
+            header.pack_into(data, 8 * (132 + 3 * i), group.root.size, len(options), len(data) // 8)
+            for pool, offset in options:
+                data.extend(pair.pack(pool_ids[pool], offset))
+        for i, row in enumerate(arcs):
+            for j, masks in sorted(row.items()):
+                word.pack_into(data, 8 * (directory + i * n + j), len(data) // 8)
+                for mask in masks:
+                    data.extend(mask.to_bytes(32, "little"))
+        data.extend(bytes(8 * 6 * (n + 1)**2))
+        backing = (ctypes.c_ubyte * len(data)).from_buffer(data)
+        status = self._lib.ap_finite(backing, len(data), n, min(budget, 2**64 - 1))
+        work, = word.unpack_from(data, 8)
+        if status not in (1, 2) or not 1 <= work <= budget:
+            raise PlannerError("HoldFast rejected the search frame or returned invalid work")
+        if status == 1:
+            return None, work
+        choices = [word.unpack_from(data, 8 * (4 + i))[0] for i in range(n)]
+        if any(k >= len(row) for k, row in zip(choices, locations, strict=True)):
+            raise PlannerError("HoldFast returned an invalid location index")
+        return choices, work
 
     def subset(self, roots: list[Buffer], pool: Pool) -> int:
         """Compute an exact subset bound for an already validated packing group."""

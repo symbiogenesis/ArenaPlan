@@ -1,0 +1,884 @@
+// SPDX-License-Identifier: Apache-2.0
+module Finite;
+
+/// One bit per legal location, in pool and then offset order.
+public record Mask(usize A, usize B, usize C, usize D);
+public record Rank(usize First, usize Second, usize Third);
+
+private usize Read(in Span<byte> data, usize slot)
+    ~> reads(data)
+{
+    var usize value = 0usize;
+    if (data.CanRead && slot < 0x1000000000000000usize && slot * 8usize + 8usize <= data.Length)
+    {
+        let bytes = data.Slice(slot * 8usize, 8usize);
+        foreach (let i in 0usize..8usize)
+        {
+            value = value | usize.From(bytes[i]).ShiftLeft(i * 8usize);
+        }
+    }
+    return value;
+}
+
+private u8 Low(usize v)
+{
+    match (u8.TryFrom(v & 255usize))
+    {
+        Ok(b) => { return b; },
+        Err(_) => { return 0u8; }
+    }
+}
+
+private Unit Save(ref Span<byte> data, usize slot, usize value)
+    ~> writes(data)
+{
+    if (data.CanRead && data.CanWrite && slot < 0x1000000000000000usize &&
+        slot * 8usize + 8usize <= data.Length)
+    {
+        var bytes = data.Slice(slot * 8usize, 8usize);
+        foreach (let i in 0usize..8usize)
+        {
+            bytes[i] = Low(value.ShiftRight(i * 8usize));
+        }
+    }
+    return ();
+}
+
+private usize Bit(usize i)
+{
+    return if (i < 64usize) 1usize.ShiftLeft(i) else 0usize;
+}
+
+private usize Below(usize i)
+{
+    return Bit(i).WrappingSub(1usize);
+}
+
+private usize Count(usize x)
+{
+    let a = x.WrappingSub(x.ShiftRight(1usize) & 0x5555555555555555usize);
+    let b = (a & 0x3333333333333333usize).WrappingAdd(a.ShiftRight(2usize) & 0x3333333333333333usize);
+    let c = b.WrappingAdd(b.ShiftRight(4usize)) & 0x0f0f0f0f0f0f0f0fusize;
+    return c.WrappingMul(0x0101010101010101usize).ShiftRight(56usize);
+}
+
+private Mask Load(in Span<byte> data, usize at)
+    ~> reads(data)
+{
+    return Mask(Read(in data, at), Read(in data, at.SaturatingAdd(1usize)),
+                Read(in data, at.SaturatingAdd(2usize)), Read(in data, at.SaturatingAdd(3usize)));
+}
+
+private Unit Store(ref Span<byte> data, usize at, Mask m)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    var frame = data.Slice(0usize, data.Length);
+    Save(ref frame, at, m.A);
+    Save(ref frame, at.SaturatingAdd(1usize), m.B);
+    Save(ref frame, at.SaturatingAdd(2usize), m.C);
+    Save(ref frame, at.SaturatingAdd(3usize), m.D);
+    return ();
+}
+
+private bool Empty(Mask m)
+{
+    return (m.A | m.B | m.C | m.D) == 0usize;
+}
+
+private usize Size(Mask m)
+{
+    return Count(m.A).SaturatingAdd(Count(m.B)).SaturatingAdd(Count(m.C)).SaturatingAdd(Count(m.D));
+}
+
+private Mask Prefix(usize width)
+{
+    return Mask(Below(width), Below(width.SaturatingSub(64usize)), Below(width.SaturatingSub(128usize)),
+                Below(width.SaturatingSub(192usize)));
+}
+
+private Mask Single(usize index)
+{
+    let bit = Bit(index & 63usize);
+    return Mask(if (index < 64usize) bit else 0usize,
+                if (index / 64usize == 1usize) bit else 0usize,
+                if (index / 64usize == 2usize) bit else 0usize,
+                if (index / 64usize == 3usize) bit else 0usize);
+}
+
+private Mask Intersect(Mask a, Mask b)
+{
+    return Mask(a.A & b.A, a.B & b.B, a.C & b.C, a.D & b.D);
+}
+
+private Mask Exclude(Mask a, Mask b)
+{
+    return Mask(a.A ^ (a.A & b.A), a.B ^ (a.B & b.B), a.C ^ (a.C & b.C), a.D ^ (a.D & b.D));
+}
+
+private usize Lowest(usize bits)
+{
+    return Count((bits & 0usize.WrappingSub(bits)).WrappingSub(1usize));
+}
+
+private usize First(Mask m)
+{
+    if (m.A != 0usize) { return Lowest(m.A); }
+    if (m.B != 0usize) { return 64usize.SaturatingAdd(Lowest(m.B)); }
+    if (m.C != 0usize) { return 128usize.SaturatingAdd(Lowest(m.C)); }
+    return 192usize.SaturatingAdd(Lowest(m.D));
+}
+
+private bool Earlier(Rank a, Rank b)
+{
+    return a.First < b.First || (a.First == b.First &&
+        (a.Second < b.Second || (a.Second == b.Second && a.Third < b.Third)));
+}
+
+/// Word slots 0..4 carry status, work, remaining support probes and causes.
+/// The next 64 slots hold the answer, then a 64-entry propagation queue.
+/// Each family has a size, location count and pointer to its ordered pairs.
+/// The square arc directory points into rows of four-word support masks.
+private usize Header(usize i)
+{
+    return 132usize.SaturatingAdd(i.SaturatingMul(3usize));
+}
+
+private usize Width(in Span<byte> data, usize i)
+    ~> reads(data)
+{
+    return Read(in data, Header(i).SaturatingAdd(1usize));
+}
+
+private usize Location(in Span<byte> data, usize i, usize choice)
+    ~> reads(data)
+{
+    let start = Read(in data, Header(i).SaturatingAdd(2usize));
+    return start.SaturatingAdd(choice.SaturatingMul(2usize));
+}
+
+private usize Arc(in Span<byte> data, usize n, usize i, usize j)
+    ~> reads(data)
+{
+    return Read(in data, Header(n).SaturatingAdd(n.SaturatingMul(i)).SaturatingAdd(j));
+}
+
+private Mask Allowed(in Span<byte> data, usize arc, usize choice)
+    ~> reads(data)
+{
+    return Load(in data, arc.SaturatingAdd(choice.SaturatingMul(4usize)));
+}
+
+/// Each level holds the chosen variable, accumulated conflict, untried
+/// options and one (mask, cardinality, reason) triple for each family.
+private usize Row(usize level, usize i)
+{
+    return level.SaturatingAdd(6usize).SaturatingAdd(i.SaturatingMul(6usize));
+}
+
+private usize Cardinal(in Span<byte> data, usize row)
+    ~> reads(data)
+{
+    return Read(in data, row.SaturatingAdd(4usize));
+}
+
+private usize Reason(in Span<byte> data, usize row)
+    ~> reads(data)
+{
+    return Read(in data, row.SaturatingAdd(5usize));
+}
+
+private Unit Assign(ref Span<byte> data, usize row, Mask options, usize causes)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    var frame = data.Slice(0usize, data.Length);
+    Store(ref frame, row, options);
+    Save(ref frame, row.SaturatingAdd(4usize), Size(options));
+    Save(ref frame, row.SaturatingAdd(5usize), causes);
+    return ();
+}
+
+private usize Validate(in Span<byte> data, usize n)
+    ~> reads(data)
+{
+    var usize cursor = Header(n).SaturatingAdd(n.SaturatingMul(n));
+    var usize total = 0usize;
+    foreach (let i in 0usize..n)
+    {
+        let width = Width(in data, i);
+        total = total.SaturatingAdd(width);
+        if (width == 0usize || width > 256usize || total > 4096usize || Location(in data, i, 0usize) != cursor)
+        {
+            return 0usize;
+        }
+        cursor = cursor.SaturatingAdd(width.SaturatingMul(2usize));
+    }
+    var bool valid = true;
+    foreach (let source in 0usize..n)
+    {
+        foreach (let j in 0usize..n)
+        {
+            let start = Arc(in data, n, source, j);
+            if (start != 0usize)
+            {
+                if (start != cursor || source == j || Arc(in data, n, j, source) == 0usize)
+                {
+                    valid = false;
+                }
+                cursor = cursor.SaturatingAdd(Width(in data, source).SaturatingMul(4usize));
+            }
+        }
+    }
+    let space = Row(0usize, n).SaturatingMul(n.SaturatingAdd(1usize));
+    if (!valid || data.Length != cursor.SaturatingAdd(space).SaturatingMul(8usize))
+    {
+        return 0usize;
+    }
+    return cursor;
+}
+
+private Unit Initialize(ref Span<byte> data, usize n, usize root)
+    ~> writes(data)
+{
+    foreach (let i in 0usize..n)
+    {
+        let width = Width(in data, i);
+        if (data.CanRead && data.CanWrite)
+        {
+            Assign(ref data, Row(root, i), Prefix(width), 0usize);
+        }
+        else { return (); }
+    }
+    return ();
+}
+
+private Unit ApplySupport(ref Span<byte> data, usize target, Mask after, usize causes, usize left, bool empty)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    var frame = data.Slice(0usize, data.Length);
+    let status = if (left > 2000000usize) 2usize else if (empty) 1usize else 0usize;
+    Save(ref frame, 0usize, status);
+    Save(ref frame, 2usize, left);
+    Save(ref frame, 3usize, causes);
+    Assign(ref data, target, after, causes);
+    return ();
+}
+
+public record Support(Mask Missing, usize Left);
+
+/// Intersect exclusions in increasing source-bit order. Each support
+/// checked consumes one probe, including the last one that clears a mask.
+private Support Probe(in Span<byte> data, usize source, usize target, usize arc)
+    ~> reads(data)
+{
+    let before = Load(in data, target);
+    var Mask missing = before;
+    var Mask active = Load(in data, source);
+    var usize left = Read(in data, 2usize);
+    let count = Size(active);
+    foreach (let k in 0usize..count)
+    {
+        if (Empty(missing)) { return Support(missing, left); }
+        if (left == 0usize) { return Support(missing, 2000001usize); }
+        let bit = First(active);
+        missing = Exclude(missing, Allowed(in data, arc, bit));
+        active = Exclude(active, Single(bit));
+        left = left.SaturatingSub(1usize);
+    }
+    return Support(missing, left);
+}
+
+private Unit Revise(ref Span<byte> data, usize source, usize target, usize arc)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let result = Probe(in data, source, target, arc);
+    let before = Load(in data, target);
+    let propagated = if (Empty(result.Missing)) 0usize else Reason(in data, source);
+    let causes = Reason(in data, target) | propagated;
+    let after = Exclude(before, result.Missing);
+    var update = data.Slice(0usize, data.Length);
+    ApplySupport(ref update, target, after, causes, result.Left, Empty(after));
+    return ();
+}
+
+private usize Queue(usize index)
+{
+    return 68usize.SaturatingAdd(index & 63usize);
+}
+
+private Unit VisitArc(ref Span<byte> data, usize n, usize level, usize i, usize j)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let arc = Arc(in data, n, i, j);
+    if (arc == 0usize || Read(in data, 0usize) != 0usize) { return (); }
+    let target = Row(level, j);
+    let old = Cardinal(in data, target);
+    let pending = Read(in data, 5usize);
+    let tail = Read(in data, 4usize);
+    var frame = data.Slice(0usize, data.Length);
+    Revise(ref frame, Row(level, i), target, arc);
+    if (Cardinal(in frame, target) < old && (pending & Bit(j)) == 0usize)
+    {
+        Save(ref frame, Queue(tail), j);
+        Save(ref frame, 4usize, tail.SaturatingAdd(1usize));
+        Save(ref frame, 5usize, pending | Bit(j));
+    }
+    return ();
+}
+
+private Unit UpdateArc(ref Span<byte> data, usize n, usize level, usize i, usize j)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    var frame = data.Slice(0usize, data.Length);
+    VisitArc(ref frame, n, level, i, j);
+    return ();
+}
+
+private Unit Neighbors(ref Span<byte> data, usize n, usize level, usize i)
+    ~> writes(data)
+{
+    foreach (let j in 0usize..n)
+    {
+        if (data.CanRead && data.CanWrite)
+        {
+            UpdateArc(ref data, n, level, i, j);
+        }
+        else { return (); }
+    }
+    return ();
+}
+
+private Unit Seed(ref Span<byte> data, usize n, usize start)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    var frame = data.Slice(0usize, data.Length);
+    let seed = if (start == n) n else 1usize;
+    Save(ref frame, 4usize, seed);
+    Save(ref frame, 5usize, if (start == n) Below(n) else Bit(start));
+    Save(ref frame, 68usize, start);
+    return ();
+}
+
+private Unit Pop(ref Span<byte> data, usize n, usize level, usize head)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let i = Read(in data, Queue(head));
+    let pending = Read(in data, 5usize);
+    var frame = data.Slice(0usize, data.Length);
+    Save(ref frame, 5usize, pending ^ Bit(i));
+    Neighbors(ref frame, n, level, i);
+    return ();
+}
+
+private Unit SetHead(ref Span<byte> data, usize k)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    var frame = data.Slice(0usize, data.Length);
+    Save(ref frame, Queue(k), k);
+    return ();
+}
+
+private Unit FillQueue(ref Span<byte> data, usize n)
+    ~> writes(data)
+{
+    foreach (let k in 0usize..n)
+    {
+        if (data.CanRead && data.CanWrite) { SetHead(ref data, k); }
+        else { return (); }
+    }
+    return ();
+}
+
+/// A family can be pending only once. Each reinsertion removes at least
+/// one location, so 4096 additional pops suffice. Reuse the answer area
+/// for the tail and membership bitmap until a solution is complete.
+private Unit Propagate(ref Span<byte> data, usize n, usize level, usize start)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    Seed(ref data, n, start);
+    if (start == n) { FillQueue(ref data, n); }
+    foreach (let head in 0usize..4160usize)
+    {
+        if (head >= Read(in data, 4usize) || Read(in data, 0usize) != 0usize) { return (); }
+        if (data.CanRead && data.CanWrite) { Pop(ref data, n, level, head); }
+        else { return (); }
+    }
+    return ();
+}
+
+/// Policy 0 and the final restart use minimum remaining values. The
+/// intervening passes use loss, high offset, degree and low offset.
+private usize Degree(in Span<byte> data, usize n, usize level, usize i, bool full)
+    ~> reads(data)
+{
+    var usize value = 0usize;
+    foreach (let j in 0usize..n)
+    {
+        if (Arc(in data, n, i, j) != 0usize && (full || Cardinal(in data, Row(level, j)) > 1usize))
+        {
+            value = value.SaturatingAdd(1usize);
+        }
+    }
+    return value;
+}
+
+private Rank Order(in Span<byte> data, usize n, usize level, usize i, usize policy, usize count)
+    ~> reads(data)
+{
+    let degree = usize.Max ^ Degree(in data, n, level, i, policy == 3usize);
+    let size = usize.Max ^ Read(in data, Header(i));
+    if (policy == 3usize) { return Rank(degree, count, size); }
+    if (policy == 0usize || policy == 5usize) { return Rank(count, degree, size); }
+    return Rank(size, count, degree);
+}
+
+private usize Variable(in Span<byte> data, usize n, usize level, usize policy)
+    ~> reads(data)
+{
+    var usize chosen = n;
+    var Rank best = Rank(usize.Max, usize.Max, usize.Max);
+    foreach (let i in 0usize..n)
+    {
+        let count = Cardinal(in data, Row(level, i));
+        if (count > 1usize)
+        {
+            let key = Order(in data, n, level, i, policy, count);
+            if (Earlier(key, best))
+            {
+                best = key;
+                chosen = i;
+            }
+        }
+    }
+    return chosen;
+}
+
+private Rank ValueRank(usize policy, bool connected, usize offset, usize fewest, usize loss)
+{
+    let high = usize.Max ^ offset;
+    let most = usize.Max ^ fewest;
+    if (!connected) { return Rank(0usize, 0usize, offset); }
+    if (policy == 2usize) { return Rank(high, loss, most); }
+    if (policy == 4usize) { return Rank(offset, loss, most); }
+    if (policy == 1usize) { return Rank(loss, most, high); }
+    return Rank(most, loss, high);
+}
+
+private Rank Accumulate(in Span<byte> data, usize arc, usize target, usize choice, Rank score)
+    ~> reads(data)
+{
+    let count = Cardinal(in data, target);
+    if (arc == 0usize || count <= 1usize) { return score; }
+    let left = Size(Intersect(Load(in data, target), Allowed(in data, arc, choice)));
+    let loss = count.SaturatingSub(left).SaturatingMul(256usize) / count;
+    return Rank(1usize, if (left < score.Second) left else score.Second, score.Third.SaturatingAdd(loss));
+}
+
+private Rank Priority(in Span<byte> data, usize n, usize level, usize i, usize choice, usize policy)
+    ~> reads(data)
+{
+    var Rank score = Rank(0usize, 256usize, 0usize);
+    foreach (let j in 0usize..n)
+    {
+        score = Accumulate(in data, Arc(in data, n, i, j), Row(level, j), choice, score);
+    }
+    let offset = Read(in data, Location(in data, i, choice).SaturatingAdd(1usize));
+    return ValueRank(policy, score.First != 0usize, offset, score.Second, score.Third);
+}
+
+public record Pick(usize Index, Rank Key, Mask Rest);
+
+private Pick Next(in Span<byte> data, usize n, usize level, usize i, Pick best, usize policy)
+    ~> reads(data)
+{
+    let bit = First(best.Rest);
+    let rest = Exclude(best.Rest, Single(bit));
+    let key = Priority(in data, n, level, i, bit, policy);
+    return if (Earlier(key, best.Key)) Pick(bit, key, rest) else Pick(best.Index, best.Key, rest);
+}
+
+private usize Choose(in Span<byte> data, usize n, usize level, usize i, Mask remaining, usize policy)
+    ~> reads(data)
+{
+    var Pick best = Pick(256usize, Rank(usize.Max, usize.Max, usize.Max), remaining);
+    let count = Size(remaining);
+    foreach (let k in 0usize..count)
+    {
+        best = Next(in data, n, level, i, best, policy);
+    }
+    return best.Index;
+}
+
+private Unit Reduce(ref Span<byte> data, usize n, usize level, usize start)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    var frame = data.Slice(0usize, data.Length);
+    Propagate(ref frame, n, level, start);
+    return ();
+}
+
+/// The root stays intact between passes. Descending copies propagated
+/// rows and replaces the chosen family by a singleton.
+private Unit CopyRow(ref Span<byte> data, usize src, usize dst, usize bit, usize reason)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let old = Load(in data, src);
+    let why = Reason(in data, src);
+    var frame = data.Slice(0usize, data.Length);
+    Assign(ref frame, dst, if (reason == 0usize) old else Single(bit), if (reason == 0usize) why else reason);
+    return ();
+}
+
+private Unit Descend(ref Span<byte> data, usize n, usize level, usize child, usize i, usize bit)
+    ~> writes(data)
+{
+    foreach (let j in 0usize..n)
+    {
+        if (data.CanRead && data.CanWrite)
+        {
+            CopyRow(ref data, Row(level, j), Row(child, j), bit, if (j == i) Bit(i) else 0usize);
+        }
+        else { return (); }
+    }
+    return ();
+}
+
+private Unit PickChild(ref Span<byte> data, usize n, usize level, usize i, Mask remaining, usize bit)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let child = Row(level, n);
+    let work = Read(in data, 1usize);
+    var frame = data.Slice(0usize, data.Length);
+    Save(ref frame, 0usize, 0usize);
+    Save(ref frame, 1usize, work.SaturatingAdd(1usize));
+    Save(ref frame, 6usize, child);
+    Descend(ref frame, n, level, child, i, bit);
+    Store(ref data, level.SaturatingAdd(2usize), Exclude(remaining, Single(bit)));
+    Reduce(ref data, n, child, i);
+    return ();
+}
+
+private Unit Branch(ref Span<byte> data, usize level, usize i, usize cost)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let row = Row(level, i);
+    let causes = Reason(in data, row);
+    let remaining = Load(in data, row);
+    let probes = Read(in data, 2usize);
+    var frame = data.Slice(0usize, data.Length);
+    Save(ref frame, level, i);
+    Save(ref frame, level.SaturatingAdd(1usize), causes);
+    Save(ref frame, 0usize, if (cost > probes) 2usize else 4usize);
+    Save(ref frame, 2usize, probes.SaturatingSub(cost));
+    Store(ref data, level.SaturatingAdd(2usize), remaining);
+    return ();
+}
+
+/// Jump past siblings when changing this decision cannot affect the
+/// conflict. Otherwise retain all other causes for use after the last try.
+private Unit Ascend(ref Span<byte> data, usize n, usize level, usize root)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let parent = level.SaturatingSub(Row(0usize, n));
+    let decision = Bit(Read(in data, parent));
+    let causes = Read(in data, 3usize);
+    let slot = parent.SaturatingAdd(1usize);
+    let conflict = Read(in data, slot);
+    var frame = data.Slice(0usize, data.Length);
+    if (level == root)
+    {
+        Save(ref frame, 0usize, 2usize);
+        return ();
+    }
+    Save(ref frame, 6usize, parent);
+    if ((decision & causes) != 0usize)
+    {
+        Save(ref frame, slot, conflict | (causes ^ decision));
+        Save(ref frame, 0usize, 4usize);
+    }
+    return ();
+}
+
+private usize Cutoff(usize n, usize policy, usize work, usize budget)
+{
+    let step = if (n < 16usize) 32usize else n.SaturatingMul(2usize);
+    let stop = work.SaturatingAdd(step);
+    return if (policy == 5usize || stop > budget) budget else stop;
+}
+
+private Unit Restart(ref Span<byte> data, usize n, usize root, usize budget, usize policy)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let work = Read(in data, 1usize);
+    var frame = data.Slice(0usize, data.Length);
+    Save(ref frame, 0usize, if (work >= budget || policy >= 6usize) 2usize else 0usize);
+    Save(ref frame, 6usize, root);
+    Save(ref frame, 7usize, policy);
+    Save(ref frame, 8usize, Cutoff(n, policy, work, budget));
+    return ();
+}
+
+private usize Current(in Span<byte> data, usize level, usize i)
+    ~> reads(data)
+{
+    return First(Load(in data, Row(level, i)));
+}
+
+private usize NextAddress(in Span<byte> data, usize n, usize level, usize pending)
+    ~> reads(data)
+{
+    var usize first = n;
+    var Rank best = Rank(usize.Max, usize.Max, usize.Max);
+    foreach (let i in 0usize..n)
+    {
+        if ((pending & Bit(i)) != 0usize)
+        {
+            let slot = Location(in data, i, Current(in data, level, i));
+            let key = Rank(Read(in data, slot), Read(in data, slot.SaturatingAdd(1usize)), i);
+            if (Earlier(key, best))
+            {
+                best = key;
+                first = i;
+            }
+        }
+    }
+    return first;
+}
+
+private Mask Lower(in Span<byte> data, usize root, usize i, usize bit)
+    ~> reads(data)
+{
+    let pool = Read(in data, Location(in data, i, bit));
+    var usize start = 0usize;
+    foreach (let k in 0usize..bit)
+    {
+        if (Read(in data, Location(in data, i, k)) != pool)
+        {
+            start = k.SaturatingAdd(1usize);
+        }
+    }
+    return Intersect(Load(in data, Row(root, i)), Exclude(Prefix(bit), Prefix(start)));
+}
+
+private Mask Compatible(in Span<byte> data, usize n, usize level, usize i, Mask lower)
+    ~> reads(data)
+{
+    var Mask options = lower;
+    foreach (let j in 0usize..n)
+    {
+        let arc = Arc(in data, n, j, i);
+        if (arc != 0usize)
+        {
+            options = Intersect(options, Allowed(in data, arc, Current(in data, level, j)));
+        }
+    }
+    return options;
+}
+
+private Unit Shift(ref Span<byte> data, usize n, usize root, usize level, usize budget, usize i)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let bit = Current(in data, level, i);
+    let lower = Lower(in data, root, i, bit);
+    let work = Read(in data, 1usize);
+    let spend = work < budget && !Empty(lower);
+    let options = if (spend) Compatible(in data, n, level, i, lower) else Prefix(0usize);
+    let answer = if (Empty(options)) bit else First(options);
+    var frame = data.Slice(0usize, data.Length);
+    Save(ref frame, 4usize.SaturatingAdd(i), answer);
+    Save(ref frame, 1usize, if (spend) work.SaturatingAdd(1usize) else work);
+    Store(ref data, Row(level, i), Single(answer));
+    return ();
+}
+
+/// Move lower addresses first. Every shift preserves a complete solution.
+private Unit Compact(ref Span<byte> data, usize n, usize root, usize level, usize budget)
+    ~> writes(data)
+{
+    var usize pending = Below(n);
+    foreach (let k in 0usize..n)
+    {
+        let i = NextAddress(in data, n, level, pending);
+        if (data.CanRead && data.CanWrite && i < n)
+        {
+            Shift(ref data, n, root, level, budget, i);
+            pending = pending ^ Bit(i);
+        }
+        else { return (); }
+    }
+    return ();
+}
+
+private Unit Enter(ref Span<byte> data, usize n, usize level, usize policy)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let i = Variable(in data, n, level, policy);
+    var frame = data.Slice(0usize, data.Length);
+    if (i == n)
+    {
+        Save(ref frame, 0usize, 3usize);
+        return ();
+    }
+    let count = Cardinal(in data, Row(level, i));
+    let unresolved = Degree(in data, n, level, i, false);
+    Branch(ref frame, level, i, unresolved.SaturatingMul(count));
+    return ();
+}
+
+private Unit SelectValue(ref Span<byte> data, usize n, usize level, usize policy, Mask remaining)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let i = Read(in data, level);
+    let bit = Choose(in data, n, level, i, remaining, policy);
+    var frame = data.Slice(0usize, data.Length);
+    PickChild(ref frame, n, level, i, remaining, bit);
+    return ();
+}
+
+private Unit Fail(ref Span<byte> data, usize conflict)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    var frame = data.Slice(0usize, data.Length);
+    Save(ref frame, 0usize, 1usize);
+    Save(ref frame, 3usize, conflict);
+    return ();
+}
+
+private Unit TryNext(ref Span<byte> data, usize n, usize root, usize level, usize policy, usize budget, bool exhausted, bool cutoff)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let remaining = Load(in data, level.SaturatingAdd(2usize));
+    let conflict = Read(in data, level.SaturatingAdd(1usize));
+    var frame = data.Slice(0usize, data.Length);
+    if (exhausted)
+    {
+        Fail(ref frame, conflict);
+        return ();
+    }
+    if (cutoff)
+    {
+        Restart(ref frame, n, root, budget, policy.SaturatingAdd(1usize));
+        return ();
+    }
+    SelectValue(ref frame, n, level, policy, remaining);
+    return ();
+}
+
+/// Slot zero selects enter, backjump, stop, compact or try next value.
+/// Slots 6..8 hold the stack pointer, restart policy and its work cutoff.
+private Unit Step(ref Span<byte> data, usize n, usize root, usize budget, usize action)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    let level = Read(in data, 6usize);
+    let policy = Read(in data, 7usize);
+    var frame = data.Slice(0usize, data.Length);
+    if (action == 0usize)
+    {
+        Enter(ref frame, n, level, policy);
+        return ();
+    }
+    if (action == 1usize)
+    {
+        Ascend(ref frame, n, level, root);
+        return ();
+    }
+    let exhausted = Empty(Load(in data, level.SaturatingAdd(2usize)));
+    let cutoff = Read(in data, 1usize) >= Read(in data, 8usize);
+    TryNext(ref frame, n, root, level, policy, budget, exhausted, cutoff);
+    return ();
+}
+
+private Unit Begin(ref Span<byte> data, usize n, usize root, usize budget)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    var frame = data.Slice(0usize, data.Length);
+    Save(ref frame, 0usize, 0usize);
+    Save(ref frame, 1usize, 1usize);
+    Save(ref frame, 6usize, root);
+    Save(ref frame, 7usize, 0usize);
+    Save(ref frame, 8usize, Cutoff(n, 0usize, 1usize, budget));
+    Initialize(ref frame, n, root);
+    Reduce(ref data, n, root, n);
+    return ();
+}
+
+private Unit Run(ref Span<byte> data, usize n, usize root, usize budget)
+    ~> writes(data)
+{
+    let limit = budget.SaturatingMul(5usize).SaturatingAdd(32usize);
+    foreach (let k in 0usize..limit)
+    {
+        let action = Read(in data, 0usize);
+        if (action == 2usize || action == 3usize) { return (); }
+        if (data.CanRead && data.CanWrite)
+        {
+            Step(ref data, n, root, budget, action);
+        }
+        else { return (); }
+    }
+    return ();
+}
+
+private Unit Execute(ref Span<byte> data, usize n, usize root, usize budget)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+{
+    var frame = data.Slice(0usize, data.Length);
+    Begin(ref frame, n, root, budget);
+    Run(ref frame, n, root, budget);
+    if (Read(in frame, 0usize) == 3usize)
+    {
+        let level = Read(in frame, 6usize);
+        Compact(ref frame, n, root, level, budget);
+    }
+    return ();
+}
+
+private bool Admitted(in Span<byte> data, usize n, usize budget)
+    ~> reads(data)
+{
+    return n != 0usize && n <= 64usize && budget > 0usize && Read(in data, 2usize) <= 2000000usize;
+}
+
+/// Return zero for an invalid frame, one for no proposal and two for
+/// a complete assignment. Each attempted value costs one unit of work.
+/// It can cause at most one entry, one exhaustion and one ascent. A
+/// restart adds at most two transitions independently of the budget.
+public usize FiniteSearch(ref Span<byte> data, usize n, usize budget)
+    ~> writes(data)
+{
+    if (!data.CanRead || !data.CanWrite || !Admitted(in data, n, budget))
+    {
+        return 0usize;
+    }
+    let root = Validate(in data, n);
+    if (root == 0usize) { return 0usize; }
+    var frame = data.Slice(0usize, data.Length);
+    Execute(ref frame, n, root, budget);
+    let action = Read(in frame, 0usize);
+    if (action == 3usize) { return 2usize; }
+    if (action == 2usize) { return 1usize; }
+    return 0usize;
+}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* [Native finite-domain search](docs/search.md#native-finite-domain-search)
+  runs propagation, bounded restarts, conflict-directed backjumping and
+  placement compaction in HoldFast when `--holdfast-native` is selected.
+
 * [Native subset packing](docs/search.md#native-subset-packing) computes
   alignment bounds in HoldFast, including results above 64 bits. Qualification
   now checks the exact HoldFast revision before import and after replay.

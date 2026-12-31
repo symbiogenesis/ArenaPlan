@@ -69,8 +69,8 @@ next gap fits. Above 512 buffers, all three paths use the same
 covers the translated decisions. The [separate placement comparison](cross-check.md) exercises
 HoldFast's existing checker.
 
-Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/8777cebefca277d6eb59bd00e19e44c57b036007)
-with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/8777cebefca277d6eb59bd00e19e44c57b036007/tools/README.md#native-tooling).
+Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/4d509bb3060308fb479d4e116a33bc119401b431)
+with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/4d509bb3060308fb479d4e116a33bc119401b431/tools/README.md#native-tooling).
 The driver imports Python code from that checkout. From ArenaPlan on
 Windows with WSL configured, run
 
@@ -286,12 +286,30 @@ the offline recurrence. Certification always uses the independent
 both searches with replay on small triples, mixed fixed and free groups,
 large sizes, non-power-of-two alignments and the group limits.
 
+### Native finite-domain search
+
+With `--holdfast-native`, automatic search also calls the
+[finite-domain solver](../arenaplan/native/finite.hf) when repair has
+found no fit and the instance meets the [domain limits](finite.md#bounds-and-verification).
+The host builds the legal addresses and pairwise compatibility masks.
+HoldFast propagates exclusions, ranks choices, tracks conflicts across
+backtracking, restarts and compacts the final layout. The host expands
+views and checks the proposal against the original constraints. An
+invalid native response records a rejection and retries offline. Exhaustion
+of either search supplies no proof of infeasibility.
+
+Qualification compares the exact proposal and work count with the offline
+search on small triples, [stress inputs](finite.md#bounds-and-verification)
+at ten different budgets and domains across every 64-bit mask boundary.
+The [native tests](../tests/test_holdfast.py) check truncated frames,
+invalid tables, workspace reuse and failure recovery.
+
 ### Qualify the first-fit decisions
 
 Use the [native environment](#native-first-fit) and run the entire check
 with a trusted HoldFast checkout. The reference revision for this command
-is [8777cebe](https://github.com/symbiogenesis/HoldFast/tree/8777cebefca277d6eb59bd00e19e44c57b036007).
-HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/8777cebefca277d6eb59bd00e19e44c57b036007/COPYRIGHT.md)
+is [4d509bb3](https://github.com/symbiogenesis/HoldFast/tree/4d509bb3060308fb479d4e116a33bc119401b431).
+HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/4d509bb3060308fb479d4e116a33bc119401b431/COPYRIGHT.md)
 is Apache-2.0. Qualification checks the [compiler revision](../scripts/holdfast-revision)
 and requires a clean HoldFast `tools/` directory before import and after
 replay. To advance the pin, update that file and the checkout links,
@@ -322,7 +340,7 @@ native results in Rocq. This includes touching ranges, non-power-of-two
 alignment and saturating addition. Reversing a fit decision must cause
 the observation proof to fail. The kernel also audits the base, length,
 tag and read and write permissions of the returned spans for all three
-placement entry points and the subset bound. The JSON report includes counts and
+placement entry points, the subset bound and finite search. The report includes counts and
 source and lowered C digests. These observations establish agreement
 on the test vectors. General correctness of machine code and performance
 remain outside this qualification.

@@ -34,7 +34,7 @@ def _allowed(target: list[_Location], source: _Location, blocked: list[tuple[int
 
 
 def propose(instance: Instance, limits: dict[str, int], families: dict[str, _Family],
-            pools: dict[str, Pool], edges: _Edges, budget: int) -> tuple[Placement | None, int]:
+            pools: dict[str, Pool], edges: _Edges, budget: int, *, native=None) -> tuple[Placement | None, int]:
     """Return a first fit or no proposal. Exhaustion never certifies infeasibility."""
     if (budget < 1 or not families or len(families) > 64 or len(instance.buffers) > 96
             or len(pools) > 8 or sum(len(b.intervals) for b in instance.buffers) > 512
@@ -78,6 +78,14 @@ def propose(instance: Instance, limits: dict[str, int], families: dict[str, _Fam
             allowed = [_allowed(locations[j], option, blocked) for option in locations[i]]
             if any(mask != domains[j] for mask in allowed):
                 arcs[i][j] = allowed
+
+    if native is not None:
+        choices, work = native(groups, locations, arcs, budget, _MAX_SUPPORTS)
+        if choices is None:
+            return None, work
+        placed = {f.root.id: options[bit]
+                  for f, options, bit in zip(groups, locations, choices, strict=True)}
+        return _placement(instance, placed), work
 
     remaining = _MAX_SUPPORTS
 

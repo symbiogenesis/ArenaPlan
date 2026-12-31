@@ -317,6 +317,44 @@ def subset_checks(native: NativeHoldFastCandidate) -> int:
     return checked
 
 
+def finite_checks(native: NativeHoldFastCandidate) -> int:
+    """Compare complete proposals, backtracking cutoffs and work with the offline solver."""
+    from arenaplan import _finite, check_placement
+    from benchmarks import stress
+
+    checked = 0
+
+    def compare(instance, budget):
+        nonlocal checked
+        pools = {p.id: p for p in instance.pools}
+        limits = {p.id: p.capacity for p in instance.pools}
+        families = _search._families(instance, pools, limits)
+        args = (instance, limits, families, pools, set(instance.conflicts), budget)
+        expected = _finite.propose(*args)
+        actual = _finite.propose(*args, native=native.finite)
+        rows, work = actual
+        if actual != expected or work > budget or rows is not None and check_placement(instance, rows):
+            raise ValueError(f"finite search disagrees at {instance.name} budget {budget}: {expected}, {actual}")
+        checked += work > 0
+
+    for instance in small_instances():
+        compare(instance, 16)
+    for family, seed, index, trial in (
+        ("tiles", 1, 2, 1), ("tiles", 1, 3, 1), ("relay", 1, 2, 0),
+        ("tiles", 91, 8, 1), ("relay", 91, 3, 0), ("relay", 91, 5, 0),
+    ):
+        instance = stress.generate(family, seed, index, trial).instance
+        for budget in (1, 2, 32, 49, 50, 97, 98, 120, 240, 1000):
+            compare(instance, budget)
+    for width in (1, 63, 64, 65, 127, 128, 129, 191, 192, 193, 255, 256):
+        for count in (2, min(64, 4096 // width)):
+            buffers = tuple(Buffer(str(i), 1, 1, ((i // 2, i // 2 + 1),), ("p",)) for i in range(count))
+            compare(Instance("word boundaries", (Pool("p", width),), buffers), 256)
+    if checked < 8000:
+        raise ValueError("incomplete finite-domain replay")
+    return checked
+
+
 def qualify(root, compiler, evaluated, native, prove):
     from scripts.generate_holdfast import check
 
@@ -344,12 +382,14 @@ def qualify(root, compiler, evaluated, native, prove):
     probes = dense_probes(native)
     wide = wide_orders(native)
     subsets = subset_checks(native)
+    finite = finite_checks(native)
     equations = word_checks(evaluated, native)
     translated = word_translation(root, native.source)
     gallina = compiler.translate(evaluated.source).gallina
     sweep = word_translation(root, native.sweep_source)
     subset = word_translation(root, native.subset_source)
-    prove(gallina, translated, observations(equations), sweep, subset)
+    domains = word_translation(root, native.finite_source)
+    prove(gallina, translated, observations(equations), sweep, subset, domains)
     # Change one observed fit result. Only a proof failure in this unit counts.
     name, args, result = equations[-1]
     corrupt = [*equations[:-1], (name, args, not result)]
@@ -362,7 +402,7 @@ def qualify(root, compiler, evaluated, native, prove):
     else:
         raise ValueError("Rocq accepted the corrupted native fit result")
     return {
-        "scope": "simple interval first fit and subset packing bounds",
+        "scope": "simple interval first fit, subset packing bounds and finite-domain search",
         "finite_replay": replay,
         "u64_observations": len(equations),
         "corrupt_observation_rejected": True,
@@ -375,7 +415,10 @@ def qualify(root, compiler, evaluated, native, prove):
         "subset_bounds_checked": subsets,
         "subset_source_sha256": sha256(native.subset_source).hexdigest(),
         "subset_c_sha256": native.subset_c_sha256,
-        "descriptor_audits": ["Place", "PlaceSparse", "SweepRows", "SubsetBound"],
+        "finite_domains_checked": finite,
+        "finite_source_sha256": sha256(native.finite_source).hexdigest(),
+        "finite_c_sha256": native.finite_c_sha256,
+        "descriptor_audits": ["Place", "PlaceSparse", "SweepRows", "SubsetBound", "FiniteSearch"],
         "search_decisions_checked": policies,
         "host_sha256": host_digest,
         "source_sha256": sha256(evaluated.source).hexdigest(),

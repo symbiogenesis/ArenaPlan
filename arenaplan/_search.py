@@ -348,7 +348,8 @@ class SearchResult:
 
 def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | None,
           budget: int, *, stop_at_bound: bool = False,
-          tie_limits: dict[str, int] | None = None, subset: _Subset | None = None) -> SearchResult:
+          tie_limits: dict[str, int] | None = None, subset: _Subset | None = None,
+          finite: Callable | None = None) -> SearchResult:
     """Depth-first branch and bound. Exhaustion is diagnostic, never a certificate.
 
     Automatic mode also tries interval packing at the lower bound. It may
@@ -480,7 +481,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
     if stop_at_bound and result.placement is None and len(families) >= 6 and remaining >= 12:
         from . import _finite
 
-        proposal, used = _finite.propose(instance, limits, families, pools, edges, remaining // 2)
+        proposal, used = (finite or _finite.propose)(instance, limits, families, pools, edges, remaining // 2)
         if used:
             consider("finite-domains", proposal, used)
             if result.at_bound:
