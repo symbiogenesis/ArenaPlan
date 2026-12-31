@@ -183,6 +183,28 @@ def properties(source: bytes, module: str):
     return import_module("toolchain").check_source(source + b"\n" + laws[len(header):])
 
 
+def _observation_entry(word: str, observed: str) -> str:
+    """Match the original implementation under HoldFast's shared word literal optimization."""
+    exports = import_module("toolchain.solver_ledger").math_exports
+    base, extended = exports(word), exports(observed)
+    if (not base or extended[:-1] != base
+            or not re.fullmatch(r"holdfast_d[0-9]+_ObservedDecisions", extended[-1])):
+        raise ValueError("expected exactly one HoldFast observation theorem")
+
+    def implementation(unit: str, end: str) -> str:
+        # Appending a theorem can cause literals to be shared across more declarations.
+        literals = dict(re.findall(r"^Local Definition (holdfast_word_literal_\d+) := (.+)\.$", unit, re.MULTILINE))
+        body = unit[unit.index(f"Definition {base[0]} :"):unit.index(end)]
+        try:
+            return re.sub(r"\bholdfast_word_literal_\d+\b", lambda m: literals[m[0]], body)
+        except KeyError as error:
+            raise ValueError("missing shared word literal in the HoldFast translation") from error
+
+    if implementation(word, "End HoldFast_FirstFitU64.") != implementation(observed, f"Definition {extended[-1]} :"):
+        raise ValueError("observation proof changed the original HoldFast translation")
+    return f"Observed.HoldFast_FirstFitU64.{extended[-1]}"
+
+
 def prove(source: bytes, word: str | None = None, observed: str | None = None,
           sweep: str | None = None, subset: str | None = None, finite: str | None = None) -> None:
     """Replay the scan theorems over a fresh translation of the candidate."""
@@ -213,7 +235,7 @@ def prove(source: bytes, word: str | None = None, observed: str | None = None,
             raise ValueError("missing u64 proof unit")
         units.extend([("FirstFitWord.v", word), ("Observed.v", observed)])
         imports.append("Observed")
-        refs.append("Observed.decisions")
+        refs.append(_observation_entry(word, observed))
     if sweep is not None:
         if not word:
             raise ValueError("missing native first-fit module")
@@ -232,7 +254,8 @@ def prove(source: bytes, word: str | None = None, observed: str | None = None,
             names = re.findall(rf"^Definition (holdfast_d[0-9]+_{operation}) :", source, re.MULTILINE)
             if len(names) != 1:
                 raise ValueError(f"expected one translated {operation} entry")
-            entry = f"HoldFast_{module}.{names[0]}"
+            unit = "FirstFitWord" if module == "FirstFitU64" else module
+            entry = f"{unit}.HoldFast_{module}.{names[0]}"
             refs.append(entry)
             refs.extend(f"{entry}_restores_0_{field}" for field in ("Base", "Length", "Tag", "PermRead", "PermWrite"))
     for name, unit in units:
@@ -315,7 +338,7 @@ def main() -> None:
         "instance": instance.name,
         **({"qualification": report} if args.qualify else {}),
         **({"native_checked": True} if args.native else {}),
-        **({"rocq_checked": (*THEOREMS, *SEARCH, "Observed.decisions") if args.qualify else (*THEOREMS, *SEARCH)}
+        **({"rocq_checked": (*THEOREMS, *SEARCH, "FirstFitU64.ObservedDecisions") if args.qualify else (*THEOREMS, *SEARCH)}
            if args.prove else {}),
         "status": "unknown" if placement is None else "checked feasible",
         "placement": placement,

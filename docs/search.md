@@ -339,10 +339,14 @@ after first fit fails. The host still owns search orchestration, general
 constraint solving, certification, the public API and file handling.
 
 For directed boundary cases, the command elaborates the exact
-`u64` source bytes bound by the lowering receipt and checks the observed
-native results in Rocq. This includes touching ranges, non-power-of-two
-alignment and saturating addition. Reversing a fit decision must cause
-the observation proof to fail. The kernel also audits the base, length,
+`u64` source bytes bound by the lowering receipt. It appends the HoldFast
+theorem `ObservedDecisions` to those bytes and checks that the translated
+implementation is unchanged after expanding shared word literals.
+The theorem equates calls to `Advance` and `Fits` with their observed
+native results, covering touching ranges, non-power-of-two alignment
+and saturating addition. Rocq checks the theorem and its assumptions.
+Reversing the final fit decision must fail HoldFast elaboration at that
+specific assertion. The kernel also audits the base, length,
 tag and read and write permissions of the returned spans for all three
 placement entry points, the subset bound and finite search. The report includes counts and
 source and lowered C digests. These observations establish agreement
