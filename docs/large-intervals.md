@@ -107,3 +107,72 @@ for family in ("short", "wide", "mixed", "byte"):
 The [tests](../tests/test_large_intervals.py) also cover a tight 15-byte
 layout on 640 buffers, a common live tick on 1,000 buffers, reuse after
 simultaneous releases and mixed alignments at very large byte scales.
+
+## First fit around the size limits
+
+The [main comparison](benchmarks.md#native-first-fit) stops at 454
+buffers. To exercise the compact pass, sparse graph, dense sweep and
+wide indices, we compared the generated Python pass at `d0b291f`
+with the native build on 18 synthetic inputs.
+The short lifetimes last 1–10 ticks. In the other group every buffer
+shares a tick. The first 632 simultaneous buffers still fit the graph's
+edge limit, so the change between 600 and 640 rows includes a switch
+to the sweep.
+
+We ran [four paired rounds](../benchmarks/large_first_fit.csv) on the
+same ARM64 Linux host, alternating which build ran first. Each round
+used one fresh process per build. We checked the warm-up placement with
+`pool_heights`, compared all offsets across builds and checked each repeat
+against the warm-up. The table shows the median across rounds in
+milliseconds. Each round records the median of five calls, including
+conversion to placement rows. Parsing, checking and later search are
+outside the timer. Host load varied during this separate run. Compare
+the paired columns within each row. All 18 inputs produced identical
+offsets and lower median first-fit times in the native build.
+
+| Buffers | Short, Python | Short, native | Simultaneous, Python | Simultaneous, native |
+| ---: | ---: | ---: | ---: | ---: |
+| 511 | 18.137 | 1.705 | 36.974 | 2.023 |
+| 512 | 19.258 | 1.751 | 35.530 | 2.267 |
+| 513 | 2.858 | 0.891 | 97.639 | 40.471 |
+| 600 | 3.295 | 1.265 | 127.830 | 56.060 |
+| 640 | 3.909 | 1.245 | 3.062 | 1.106 |
+| 1,000 | 6.448 | 2.178 | 5.244 | 1.898 |
+| 2,048 | 16.971 | 4.562 | 13.399 | 3.970 |
+| 16,384 | 185.005 | 44.845 | 162.270 | 118.283 |
+| 16,385 | 167.831 | 55.262 | 152.265 | 86.851 |
+
+To repeat one round, run the following from each checkout. Keep the
+[same fixture](../tests/test_interval_greedy.py), case order and random
+stream for each build. The pool capacity is 2⁶² bytes.
+
+```python
+import random
+from statistics import median
+from time import perf_counter_ns
+
+import arenaplan as ap
+from arenaplan import _search
+from tests.test_interval_greedy import _case
+
+rng = random.Random(182)
+for n in (511, 512, 513, 600, 640, 1000, 2048, 16384, 16385):
+    for simultaneous in (False, True):
+        jobs = []
+        for i in range(n):
+            start = rng.randrange(n)
+            end = start + (n if simultaneous else rng.randint(1, 10))
+            jobs.append((start, end, rng.randint(1, 1024),
+                         rng.choice((1, 2, 3, 4, 8, 13, 16, 256))))
+        instance = _case(jobs)
+        limits = {"p": instance.pools[0].capacity}
+        expected = _search.greedy(instance, limits)
+        height = ap.pool_heights(instance, expected)["p"]
+        times = []
+        for _ in range(5):
+            start = perf_counter_ns()
+            rows = _search.greedy(instance, limits)
+            times.append(perf_counter_ns() - start)
+            assert rows == expected
+        print(n, simultaneous, height, median(times) / 1_000_000)
+```

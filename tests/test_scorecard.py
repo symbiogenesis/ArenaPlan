@@ -37,6 +37,22 @@ class TestScorecard(unittest.TestCase):
             self.assertIn("| " + " | ".join(cells) + " |", guide)
         self.assertEqual(improvements, {"first_fit": 18, "planning": 14})
 
+    def test_large_first_fit_medians(self):
+        with (compare.HERE / "large_first_fit.csv").open(newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        guide = (compare.ROOT / "docs/large-intervals.md").read_text(encoding="utf-8")
+        self.assertEqual(len(rows), 72)
+        for n in (511, 512, 513, 600, 640, 1000, 2048, 16384, 16385):
+            cells = [f"{n:,}"]
+            for mode in ("short", "simultaneous"):
+                runs = [r for r in rows if int(r["buffers"]) == n and r["lifetimes"] == mode]
+                self.assertEqual([int(r["round"]) for r in runs], [1, 2, 3, 4])
+                self.assertEqual(len({r["height"] for r in runs}), 1)
+                for build in ("previous", "native"):
+                    ns = median(int(r[f"{build}_first_fit_ns"]) for r in runs)
+                    cells.append(f"{ns / 1_000_000:.3f}")
+            self.assertIn("| " + " | ".join(cells) + " |", guide)
+
     def test_worker_peak_excludes_launcher_and_retains_legacy_fallback(self):
         with patch("builtins.open", mock_open(read_data="VmRSS: 42 kB\nVmHWM:\t 2048 kB\n")):
             self.assertEqual(compare._worker_peak(), 2048)

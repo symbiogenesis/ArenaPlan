@@ -136,7 +136,8 @@ and converting offsets to placement rows. It excludes validation and
 later strategies. The CSV stores the median of the 31 calls and the
 full planning time in nanoseconds. The table takes the median over ten
 rounds for each input, then the median across inputs. The main scorecard
-uses separate single trials.
+uses separate single trials. A [larger comparison](large-intervals.md#first-fit-around-the-size-limits)
+covers the sparse graph and dense sweep up to 16,385 buffers.
 
 Full planning includes changes to two-stack validation as well as native
 first fit. Median planning time fell on 14 inputs. It rose by 0.058 ms on
