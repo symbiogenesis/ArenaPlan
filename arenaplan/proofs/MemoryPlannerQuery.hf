@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: Apache-2.0
+module MemoryPlannerQuery;
+import MemoryPlannerPlacement;
+
+// The oracle includes misaligned and reserved starts, then filters by legal.
+public definition List<Row> rowDomain(Instance i, Buffer b) =>
+    ConcatMap((Pool p) => Map((Nat k) => Row(b.buffer_id, p.pool_id, k), Through(p.capacity)), i.pools);
+
+public definition List<List<Row>> layouts(Instance i) =>
+    Product(i.buffers, (Buffer b) => rowDomain(i, b));
+
+public theorem unique_owner(List<Row> rs, Row r, Row s)
+    ensures Unique(Map((Row x) => x.owner, rs)) ==> Contains(r, rs) ==> Contains(s, rs) ==>
+        r.owner == s.owner ==> r == s
+    proof by By(UniqueKey((Row x) => x.owner, rs, r, s));
+
+public theorem domain_covers(Instance i, List<Row> rs, Buffer b, Row r)
+    ensures legal(i, rs) ==> Contains(b, i.buffers) ==> Contains(r, rs) ==>
+        r.owner == b.buffer_id ==> Contains(r, rowDomain(i, b))
+    proof by Steps(
+        Given(valid, known, here, key),
+        Unpack(Invoke(Left(Right(Right(valid))), b, known), s, found, site),
+        Keep(unique_owner(rs, r, s, Left(valid), here, found,
+            Transitive(key, Symmetric(Left(site)))), same),
+        Unpack(Left(Right(Right(Right(Right(Right(site)))))), p, member, id, fits, clear),
+        Rewrite(same),
+        FlatWitness(p, By(member)),
+        MapWitness(s.offset, Use(ThroughIntro(s.offset, p.capacity), Arithmetic())),
+        Reverse(Left(site)), Rewrite(id), Cases(s), Same());
+
+public theorem layouts_cover(Instance i, List<Row> rs)
+    ensures legal(i, rs) ==> Map((Row r) => r.owner, rs) == Map((Buffer b) => b.buffer_id, i.buffers) ==>
+        Contains(rs, layouts(i))
+    proof by Steps(
+        Given(valid, order),
+        Use(ProductIntro(i.buffers, rs, (Buffer b) => b.buffer_id, (Row r) => r.owner,
+            (Buffer b) => rowDomain(i, b)), By(order),
+            Steps(Given(b, r), By(domain_covers(i, rs, b, r, valid)))));
+
+public definition Nat height(Instance i, List<Row> rs, Pool p) =>
+    MaxFrom(MaxFrom(0, Map((Pair<Nat, Nat> s) => Second(s), p.reserved)),
+        ConcatMap((Buffer b) => Map((Row r) =>
+            if (And(And(Equal(r.owner, b.buffer_id), Equal(r.arena, p.pool_id)), Not(Equal(b.size, 0))))
+                r.offset + b.size else 0, rs), i.buffers));
+
+// A strict upper bound of zero encodes an inclusive bound of minus one.
+public record Query(List<Pair<Nat, Nat>> limits, Option<Nat> threshold, Nat variables,
+    List<List<Pair<bool, Nat>>> clauses, List<Pair<Nat, Row>> cells);
+
+public definition Prop permitted(Instance i, Query q, List<Row> rs) =>
+    legal(i, rs) &&
+    (Map((Row r) => r.owner, rs) == Map((Buffer b) => b.buffer_id, i.buffers) &&
+    (Every(i.pools, (Pool p) => Any(q.limits, (Pair<Nat, Nat> cap) =>
+        First(cap) == p.pool_id && height(i, rs, p) <= Second(cap) && Second(cap) <= p.capacity)) &&
+    (q.threshold == None ||
+        Sum(Map((Pool p) => height(i, rs, p), i.pools)) + 1 <= Get(q.threshold, 0))));
+
+public definition List<Row> decode(Query q, List<bool> bits) =>
+    Map((Pair<Nat, Row> cell) => Second(cell),
+        Select((Pair<Nat, Row> cell) => OneBasedBit(bits, First(cell)), q.cells));
+
+public definition Prop satisfies(Query q, List<bool> bits) =>
+    Every(q.clauses, (List<Pair<bool, Nat>> clause) => Any(clause, (Pair<bool, Nat> lit) =>
+        OneBasedBit(bits, Second(lit)) == First(lit)));
+
+public theorem valuations_exact(Nat n, List<bool> bits)
+    ensures Contains(bits, BitVectors(n)) <==> Length(bits) == n
+    proof by By(BitLength(n, bits));
+
+public definition Prop numbered(Query q) =>
+    Every(q.clauses, (List<Pair<bool, Nat>> clause) => Every(clause, (Pair<bool, Nat> lit) =>
+        1 <= Second(lit) && Second(lit) <= q.variables)) &&
+    Every(q.cells, (Pair<Nat, Row> cell) => 1 <= First(cell) && First(cell) <= q.variables);
+
+public definition Prop finite_checks(Instance i, Query q) =>
+    numbered(q) &&
+    (Every(BitVectors(q.variables), (List<bool> bits) =>
+        satisfies(q, bits) ==> permitted(i, q, decode(q, bits))) &&
+    Every(layouts(i), (List<Row> rs) => permitted(i, q, rs) ==>
+        Any(BitVectors(q.variables), (List<bool> bits) =>
+            satisfies(q, bits) && decode(q, bits) == rs)));
+
+// Compare the entire canonical byte stream, including spaces, signs and final LF.
+public definition List<Nat> emit_literal(Pair<bool, Nat> lit) =>
+    Append(if (First(lit)) Items() else Items(45), Append(Decimal(Second(lit)), Items(32)));
+
+public definition List<Nat> emit_clause(List<Pair<bool, Nat>> clause) =>
+    Append(ConcatMap((Pair<bool, Nat> lit) => emit_literal(lit), clause), Items(48, 10));
+
+public definition List<Nat> dimacs(Query q) =>
+    Append(Items(112, 32, 99, 110, 102, 32), Append(Decimal(q.variables), Append(Items(32),
+        Append(Decimal(Length(q.clauses)), Append(Items(10),
+            ConcatMap((List<Pair<bool, Nat>> clause) => emit_clause(clause), q.clauses))))));
+
+public definition bool verify(Instance i, Query q, List<Nat> bytes) =>
+    Decide(dimacs(q) == bytes && finite_checks(i, q));
+
+public definition Prop corresponds(Instance i, Query q, List<Nat> bytes) =>
+    dimacs(q) == bytes && (numbered(q) &&
+    ((forall (List<bool> bits) => Length(bits) == q.variables ==> satisfies(q, bits) ==>
+        permitted(i, q, decode(q, bits))) &&
+    (forall (List<Row> rs) => permitted(i, q, rs) ==>
+        (exists (List<bool> bits) => Length(bits) == q.variables &&
+            (satisfies(q, bits) && decode(q, bits) == rs)))));
+
+public theorem verified(Instance i, Query q, List<Nat> bytes)
+    ensures verify(i, q, bytes) == true ==> dimacs(q) == bytes && finite_checks(i, q)
+    proof by Decision(verify);
+
+public theorem verify_sound(Instance i, Query q, List<Nat> bytes)
+    ensures verify(i, q, bytes) == true ==> corresponds(i, q, bytes)
+    proof by Steps(
+        Given(accepted),
+        Unpack(verified(i, q, bytes, accepted), equal, numberedQuery, sound, complete),
+        Both(By(equal), Both(By(numberedQuery), Both(
+            Steps(Given(bits, length), By(sound(bits, Invoke(Right(valuations_exact(q.variables, bits)), length)))),
+            Steps(Given(rs, allowed),
+                Keep(layouts_cover(i, rs, Left(allowed), Left(Right(allowed))), listed),
+                Unpack(complete(rs, listed, allowed), bits, present, ok),
+                Witness(bits),
+                Both(By(Invoke(Left(valuations_exact(q.variables, bits)), present)), By(ok)))))));
+
+public theorem refutation_excludes_permitted(Instance i, Query q, List<Nat> bytes)
+    ensures corresponds(i, q, bytes) ==>
+        (forall (List<bool> bits) => Length(bits) == q.variables ==> !satisfies(q, bits)) ==>
+        (forall (List<Row> rs) => !permitted(i, q, rs))
+    proof by Steps(
+        Given(matched, impossible, rs, allowed),
+        Unpack(Invoke(Right(Right(Right(matched))), rs, allowed), bits, length, sat, decoded),
+        By(impossible(bits, length, sat)));

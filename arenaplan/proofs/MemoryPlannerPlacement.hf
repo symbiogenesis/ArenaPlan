@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+module MemoryPlannerPlacement;
+
+// Names are interned. The caller checks the instance schema and typed rows.
+public record Pool(Nat pool_id, Nat capacity, List<Pair<Nat, Nat>> reserved);
+public record Buffer(Nat buffer_id, Nat size, Nat alignment,
+    List<Pair<Nat, Nat>> intervals, List<Nat> allowed_pools,
+    Option<Nat> fixed_pool, Option<Nat> fixed_offset, Option<Nat> alias_of, Nat alias_offset);
+public record Instance(List<Pool> pools, List<Buffer> buffers, List<Pair<Nat, Nat>> conflicts);
+public record Row(Nat owner, Nat arena, Nat offset);
+
+// This also admits an empty extent strictly inside a nonempty reservation.
+public definition Prop disjoint(Pair<Nat, Nat> x, Pair<Nat, Nat> y) =>
+    Min(Second(x), Second(y)) <= Max(First(x), First(y));
+
+public definition Pair<Nat, Nat> extent(Buffer b, Row r) => (r.offset, r.offset + b.size);
+public definition Nat backing(Buffer b) => Get(b.alias_of, b.buffer_id);
+
+public definition Prop coexist(Instance i, Buffer b, Buffer c) =>
+    Any(i.conflicts, (Pair<Nat, Nat> edge) =>
+        (First(edge) == b.buffer_id && Second(edge) == c.buffer_id) ||
+        (First(edge) == c.buffer_id && Second(edge) == b.buffer_id)) ||
+    Any(b.intervals, (Pair<Nat, Nat> x) =>
+        Any(c.intervals, (Pair<Nat, Nat> y) => !disjoint(x, y)));
+
+public definition Prop location(Instance i, List<Row> rs, Buffer b, Row r) =>
+    r.owner == b.buffer_id &&
+    (Contains(r.arena, b.allowed_pools) &&
+    ((b.fixed_pool == None || b.fixed_pool == Some(r.arena)) &&
+    ((b.fixed_offset == None || b.fixed_offset == Some(r.offset)) &&
+    (r.offset % b.alignment == 0 &&
+    (Any(i.pools, (Pool p) =>
+        p.pool_id == r.arena &&
+        (r.offset + b.size <= p.capacity &&
+        Every(p.reserved, (Pair<Nat, Nat> s) => disjoint(extent(b, r), s)))) &&
+    (b.alias_of == None || Any(rs, (Row root) =>
+        b.alias_of == Some(root.owner) && r.arena == root.arena &&
+        r.offset == root.offset + b.alias_offset)))))));
+
+public definition Prop separated(Instance i, List<Row> rs) =>
+    Every(i.buffers, (Buffer b) => Every(rs, (Row r) => r.owner == b.buffer_id ==>
+    Every(i.buffers, (Buffer c) => Every(rs, (Row s) => s.owner == c.buffer_id ==>
+        backing(b) != backing(c) ==> r.arena == s.arena ==> coexist(i, b, c) ==>
+        disjoint(extent(b, r), extent(c, s))))));
+
+public definition Prop legal(Instance i, List<Row> rs) =>
+    Unique(Map((Row r) => r.owner, rs)) &&
+    (Every(rs, (Row r) => Any(i.buffers, (Buffer b) => r.owner == b.buffer_id)) &&
+    (Every(i.buffers, (Buffer b) => Any(rs, (Row r) => location(i, rs, b, r))) &&
+    separated(i, rs)));
+
+public definition bool check(Instance i, List<Row> rs) => Decide(legal(i, rs));
+
+public theorem check_iff_legal(Instance i, List<Row> rs)
+    ensures check(i, rs) == true <==> legal(i, rs)
+    proof by Decision(check);
+
+public theorem reject_iff_illegal(Instance i, List<Row> rs)
+    ensures check(i, rs) == false <==> !legal(i, rs)
+    proof by Decision(check);
