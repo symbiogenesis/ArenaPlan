@@ -37,6 +37,21 @@ class TestCrossCheck(unittest.TestCase):
             expected = "unsupported" if cross_check._tflm_input(case) is None else case.expected
             self.assertEqual(result["tflm"], expected)
 
+    def test_consumer_checks_every_row_and_rejects_short_replay(self) -> None:
+        from scripts.qualify_holdfast import consumer_checks
+
+        report = json.loads((cross_check.CASES / "report.json").read_bytes())
+        with patch.object(cross_check, "compare", return_value=report):
+            self.assertEqual(consumer_checks(Path(".")), 6)
+            first = report["results"][0]
+            first["holdfast_c"] = "skipped"
+            with self.assertRaisesRegex(ValueError, "consumer outcome"):
+                consumer_checks(Path("."))
+            first["holdfast_c"] = "consumed"
+            report["results"].pop()
+            with self.assertRaises(ValueError):
+                consumer_checks(Path("."))
+
     def test_native_constraints_and_endpoints(self) -> None:
         cases = {case.name: case for case in cross_check.cases()}
         self.assertEqual(cross_check._tflm_input(cases["adjacent/reuse"]),

@@ -36,7 +36,7 @@ class TestHoldFast(unittest.TestCase):
 
         generated = generate_holdfast.OUTPUT.read_text(encoding="utf-8")
         for name in generate_holdfast.INPUTS:
-            source = (generate_holdfast.PACKAGE / "native" / name).read_bytes()
+            source = (generate_holdfast.PACKAGE / "holdfast" / name).read_bytes()
             self.assertIn(f"# {name} SHA256 {sha256(source).hexdigest()}", generated)
         for origin in (0, 1, 5, 2**63 - 1):
             for step in (1, 2, 3, 4, 7, 2**63, 2**96):
@@ -111,7 +111,7 @@ class TestHoldFast(unittest.TestCase):
         native = load_native(root)
         evaluated = HoldFastCandidate(compiler_at(root).evaluate)
         # One frame in input order. The raw entry also overwrites dirty links and offsets.
-        with patch.object(native._lib, "ap_place", wraps=native._lib.ap_place) as place:
+        with patch.object(native._lib, "hf_Place", wraps=native._lib.hf_Place) as place:
             self.assertEqual(native(PIPELINE), qualify_holdfast.enumerate_slots(PIPELINE))
             self.assertEqual(place.call_count, 1)
         import ctypes
@@ -123,22 +123,22 @@ class TestHoldFast(unittest.TestCase):
         backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
         for length, count in ((0, 1), (0, 513), (1, 0), (41, 1), (43, 1), (42, 2)):
             before = frame.copy()
-            self.assertEqual(native._lib.ap_place(backing, length, count, 1), 513)
+            self.assertEqual(native._lib.hf_Place(backing, length, count, 1), 513)
             self.assertEqual(frame, before)
         for fields in ((0, 1, 1, 2), (1, 0, 1, 2), (1, 1, 2, 2), (1, 1, 0, 1 << 63)):
             record.pack_into(frame, 0, *fields, 99, 65535)
-            self.assertEqual(native._lib.ap_place(backing, record.size, 1, 1), 513)
+            self.assertEqual(native._lib.hf_Place(backing, record.size, 1, 1), 513)
         record.pack_into(frame, 0, 1, 1, 1, 2, 99, 65535)
-        self.assertEqual(native._lib.ap_place(backing, record.size, 1, 1), 1)
+        self.assertEqual(native._lib.hf_Place(backing, record.size, 1, 1), 1)
         self.assertEqual(record.unpack_from(frame), (1, 1, 1, 2, 0, 1))
         self.assertEqual(frame[record.size:], guard)
         tight = replace(PIPELINE, pools=(replace(PIPELINE.pools[0], capacity=6),))
         with self.assertRaisesRegex(NoFit, "at filter"):
             native(tight)
-        with patch.object(native._lib, "ap_place", return_value=513):
+        with patch.object(native._lib, "hf_Place", return_value=513):
             with self.assertRaisesRegex(PlannerError, "invalid layout"):
                 native(PIPELINE)
-        with patch.object(native._lib, "ap_place", return_value=3):
+        with patch.object(native._lib, "hf_Place", return_value=3):
             with self.assertRaisesRegex(PlannerError, "placement refused"):
                 native(PIPELINE)
         selected = plan(PIPELINE, BASELINE, candidates=[native])
@@ -155,18 +155,18 @@ class TestHoldFast(unittest.TestCase):
             frame = bytearray(b"".join(pair.pack(*entry) for entry in inputs) + b"x" * (16 << free))
             backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
             before = frame.copy()
-            self.assertEqual(native._lib.ap_subset(backing, len(frame), free, blocks), 0)
+            self.assertEqual(native._lib.hf_SubsetBound(backing, len(frame), free, blocks), 0)
             self.assertEqual(frame, before)
         frame = bytearray(pair.pack(2, 3) + pair.pack(1, 4) + b"x" * 32 + guard)
         backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
         for length, free, blocks in [(63, 1, 1), (65, 1, 1), (64, 15, 0), (64, 0, 31)]:
             before = frame.copy()
-            self.assertEqual(native._lib.ap_subset(backing, length, free, blocks), 0)
+            self.assertEqual(native._lib.hf_SubsetBound(backing, length, free, blocks), 0)
             self.assertEqual(frame, before)
-        self.assertEqual(native._lib.ap_subset(backing, 64, 1, 1), 2)
+        self.assertEqual(native._lib.hf_SubsetBound(backing, 64, 1, 1), 2)
         self.assertEqual(frame[32:], pair.pack(0, 0) + pair.pack(8, 0) + guard)
 
-        with patch.object(native._lib, "ap_subset", return_value=8):
+        with patch.object(native._lib, "hf_SubsetBound", return_value=8):
             with self.assertRaisesRegex(PlannerError, "invalid packing bound"):
                 native.subset(list(PIPELINE.buffers), PIPELINE.pools[0])
 
@@ -215,7 +215,7 @@ class TestHoldFast(unittest.TestCase):
         guard = b"untouched"
         frame = bytearray(b"\xff" * length + guard)
         backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
-        place = native._lib.ap_sparse
+        place = native._lib.hf_PlaceSparse
         record = Struct("<QQQQQ")
         for i in range(count):
             record.pack_into(frame, i * record.size, 1, 1, 0, 1, 99)
@@ -237,16 +237,16 @@ class TestHoldFast(unittest.TestCase):
         a = PIPELINE.buffers[0]
         many = replace(PIPELINE, buffers=tuple(replace(a, id=str(i), size=1) for i in range(count)),
                        pools=(replace(PIPELINE.pools[0], capacity=count),))
-        with (patch.object(native._lib, "ap_sparse", wraps=place) as sparse,
+        with (patch.object(native._lib, "hf_PlaceSparse", wraps=place) as sparse,
               patch("arenaplan._large_intervals._neighbors", side_effect=AssertionError),
               patch("arenaplan._large_intervals._sweep", side_effect=AssertionError),
-              patch.object(native._lib, "ap_advance", side_effect=AssertionError)):
+              patch.object(native._lib, "hf_Advance", side_effect=AssertionError)):
             self.assertEqual([row["offset"] for row in native(many)], list(range(count)))
             self.assertEqual(sparse.call_count, 1)
-        with patch.object(native._lib, "ap_sparse", return_value=16386):
+        with patch.object(native._lib, "hf_PlaceSparse", return_value=16386):
             with self.assertRaisesRegex(PlannerError, "invalid layout"):
                 native(many)
-        with patch.object(native._lib, "ap_sparse", return_value=count):
+        with patch.object(native._lib, "hf_PlaceSparse", return_value=count):
             with self.assertRaisesRegex(PlannerError, "placement refused"):
                 native(many)
 
@@ -254,7 +254,7 @@ class TestHoldFast(unittest.TestCase):
         length = dense * 60 + 8 * 200000
         frame = bytearray(b"\xff" * length + guard)
         backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
-        sweep = native._lib.ap_sweep
+        sweep = native._lib.hf_SweepRows
         self.assertEqual(sweep(backing, length, dense, dense), 16386)
         for i in range(dense):
             record.pack_into(frame, i * record.size, 1, 1, 0, 1, 99)
@@ -285,10 +285,10 @@ class TestHoldFast(unittest.TestCase):
         for i in range(dense):
             self.assertEqual(record.unpack_from(frame, i * record.size), (1, 1, 0, 1, i))
 
-        with (patch.object(native._lib, "ap_sweep", wraps=sweep) as call,
+        with (patch.object(native._lib, "hf_SweepRows", wraps=sweep) as call,
               patch("arenaplan._large_intervals._neighbors", side_effect=AssertionError),
               patch("arenaplan._large_intervals._sweep", side_effect=AssertionError),
-              patch.object(native._lib, "ap_fits", side_effect=AssertionError)):
+              patch.object(native._lib, "hf_Fits", side_effect=AssertionError)):
             instance = replace(many, buffers=tuple(replace(a, id=str(i), size=1) for i in range(dense)),
                                pools=(replace(PIPELINE.pools[0], capacity=dense),))
             self.assertEqual([row["offset"] for row in native(instance)], list(range(dense)))
@@ -300,7 +300,7 @@ class TestHoldFast(unittest.TestCase):
         import ctypes
         from struct import Struct
 
-        size = native._lib.ap_frame_bytes
+        size = native._lib.hf_FrameBytes
         self.assertEqual(size(16384), 2583040)
         self.assertEqual(size(16385), 80 * 16385 + 3200000)
         self.assertEqual(size(100000), 112 * 100000 + 131088)
@@ -314,7 +314,7 @@ class TestHoldFast(unittest.TestCase):
         index = Struct("<Q")
         for i in range(count):
             record.pack_into(frame, 40 * i, 1, 1, 0, 1, 99)
-        place, sweep = native._lib.ap_sparse, native._lib.ap_sweep
+        place, sweep = native._lib.hf_PlaceSparse, native._lib.hf_SweepRows
         for entry in (place, sweep):
             for n, width in ((count, length - 1), (count, length + 1), (2**64 - 1, length)):
                 before = frame.copy()
@@ -387,7 +387,7 @@ class TestHoldFast(unittest.TestCase):
                 qualify_holdfast.observations([("holdfast_d0_Advance", (value,), 1)])
         for result in (True, False, 1):
             native = Mock()
-            native._lib.ap_advance.return_value = result
+            native._lib.hf_Advance.return_value = result
             with self.assertRaisesRegex(ValueError, "expected 0"):
                 qualify_holdfast.word_checks(Mock(), native)
 
@@ -416,17 +416,17 @@ class TestHoldFast(unittest.TestCase):
         for size, count, budget in ((length - 1, 1, 2), (length + 1, 1, 2), (length, 0, 2),
                                     (length, 65, 2), (length, 1, 0)):
             before = frame.copy()
-            self.assertEqual(native._lib.ap_finite(backing, size, count, budget), 0)
+            self.assertEqual(native._lib.hf_FiniteSearch(backing, size, count, budget), 0)
             self.assertEqual(frame, before)
         for slot, value in ((2, 2000001), (133, 0), (133, 257), (134, 137), (135, 138)):
             at = word.size * slot
             old, = word.unpack_from(frame, at)
             word.pack_into(frame, at, value)
             before = frame.copy()
-            self.assertEqual(native._lib.ap_finite(backing, length, 1, 2), 0)
+            self.assertEqual(native._lib.hf_FiniteSearch(backing, length, 1, 2), 0)
             self.assertEqual(frame, before)
             word.pack_into(frame, at, old)
-        self.assertEqual(native._lib.ap_finite(backing, length, 1, 1), 2)
+        self.assertEqual(native._lib.hf_FiniteSearch(backing, length, 1, 1), 2)
         self.assertEqual(word.unpack_from(frame, 8), (1,))
         self.assertEqual(word.unpack_from(frame, 32), (0,))
         self.assertEqual(frame[length:], b"outside")

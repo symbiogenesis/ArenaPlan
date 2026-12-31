@@ -90,7 +90,7 @@ def word_checks(evaluated: HoldFastCandidate, native: NativeHoldFastCandidate) -
     ]
     equations = []
     for name, cases, evaluate, run in (
-        ("holdfast_d0_Advance", steps, evaluated._advance, native._lib.ap_advance),
+        ("holdfast_d0_Advance", steps, evaluated._advance, native._lib.hf_Advance),
         ("holdfast_d1_Fits", slots, evaluated._fits, native._fits),
     ):
         for values, expected in cases:
@@ -147,7 +147,7 @@ def check_incumbent(candidate):
 
 
 def search_checks(compiler) -> int:
-    source = (Path(__file__).resolve().parents[1] / "arenaplan/native/search.hf").read_bytes()
+    source = (Path(__file__).resolve().parents[1] / "arenaplan/holdfast/search.hf").read_bytes()
     calls = 0
     for n in (0, 1, 3, 8, MAX_INTEGER):
         for fn, args in [
@@ -355,6 +355,30 @@ def finite_checks(native: NativeHoldFastCandidate) -> int:
     return checked
 
 
+def consumer_checks(root: Path) -> int:
+    """Require exact coverage of the shared layouts, including the real plan header."""
+    from scripts import cross_check
+
+    report = cross_check.compare(holdfast=root, require_expanded=True, replay=True)
+    if report["disagreements"]:
+        raise ValueError("HoldFast placement checker disagrees with the corpus")
+    checked = 0
+    for case, row in zip(cross_check.cases(), report["results"], strict=True):
+        if not cross_check._supported(case.instance):
+            expected = "unsupported"
+        elif case.expected == "accepted":
+            checked += 1
+            expected = "consumed"
+        else:
+            expected = "not issued"
+        if (row["case"] != case.name or row["holdfast"] != case.expected
+                or row["holdfast_c"] != expected):
+            raise ValueError(f"{case.name}: unexpected consumer outcome")
+    if not checked:
+        raise ValueError("no consumer executions")
+    return checked
+
+
 def qualify(root, compiler, evaluated, native, prove):
     from scripts.generate_holdfast import check
 
@@ -403,6 +427,7 @@ def qualify(root, compiler, evaluated, native, prove):
         raise ValueError("Rocq accepted the corrupted native fit result")
     return {
         "scope": "simple interval first fit, subset packing bounds and finite-domain search",
+        "consumer_layouts_checked": consumer_checks(root),
         "finite_replay": replay,
         "u64_observations": len(equations),
         "corrupt_observation_rejected": True,

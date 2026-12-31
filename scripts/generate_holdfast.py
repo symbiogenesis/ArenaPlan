@@ -23,7 +23,7 @@ def render(compiler) -> bytes:
              "# ruff: noqa: N802"]
     seen = set()
     for name in INPUTS:
-        source = (PACKAGE / "native" / name).read_bytes()
+        source = (PACKAGE / "holdfast" / name).read_bytes()
         checked = compiler.check_source(source)
         for function in checked.module.declarations:
             if function.name.text in seen:

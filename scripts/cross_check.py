@@ -107,18 +107,41 @@ def _build_tflm(headers: Path, out: Path) -> str:
     return pin["commit"]
 
 
-def _consume(case: Case, header: str, work: Path) -> str:
-    (work / "plan.h").write_text(header, encoding="utf-8")
-    subprocess.run(["cc", "-std=c11", "-I", work, ROOT / "scripts/cross_check_holdfast.c",
-                    "-o", work / "probe"], check=True, timeout=60)
+def _probe(holdfast: Path, work: Path) -> bytes:
+    """Bind the protocol to the exact lowering before linking each accepted plan."""
+    from toolchain import hosted, sync_lowering
+
+    source = ROOT / "tests/holdfast/consumer.hf"
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    output = work / "consumer.c"
+    receipt = sync_lowering.lower_file(holdfast.resolve(), source, output_c=output)
+    body = output.read_bytes()
+    if (receipt.get("source_sha256") != digest or
+            receipt.get("lowered_c_sha256") != hashlib.sha256(body).hexdigest()):
+        raise ValueError("consumer lowering receipt mismatch")
+    methods = (
+        ("hf_arena_acquire", (64, 64)),
+        ("hf_ap_position", (64, 64)),
+        ("hf_arena_read", (64, 64)),
+        ("hf_arena_write", (64, 64, 8)),
+        ("hf_arena_release", (64,)),
+    )
+    return body + hosted.protocol_driver("hf_arena", methods, fields=5, steps=11).encode()
+
+
+def _consume(case: Case, header: str, work: Path, probe: bytes) -> str:
+    program = work / "probe.c"
+    program.write_bytes(header.encode() + b"\n" + probe)
+    subprocess.run(["cc", "-std=c11", "-O2", program, "-o", work / "probe"],
+                   check=True, timeout=60)
     rows = []
     offsets = {r["id"]: r["offset"] for r in case.placement}
     for slot, b in enumerate(case.instance["buffers"]):
         start, end = b["intervals"][0]
         rows.append((start, f"{slot} {offsets[b['id']]} {b['size']} {start} {end}\n"))
     text = "".join(row for _, row in sorted(rows))
-    run = subprocess.run([work / "probe"], input=text, text=True, timeout=10)
-    return "consumed" if run.returncode == 0 else "failed"
+    run = subprocess.run([work / "probe"], input=text, text=True, capture_output=True, timeout=10)
+    return "consumed" if run.returncode == 0 and run.stdout == "0\n" * len(rows) else "failed"
 
 
 def compare(*, holdfast: Path | None = None, tflm: Path | None = None,
@@ -150,6 +173,7 @@ def compare(*, holdfast: Path | None = None, tflm: Path | None = None,
                              "expanded": expanded, "rocq_replayed": replay}
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
+        probe = None
         if tflm is not None:
             tools["tflm"] = _build_tflm(tflm, work / "tflm")
         for case in cases():
@@ -169,8 +193,12 @@ def compare(*, holdfast: Path | None = None, tflm: Path | None = None,
                     consumer = "not issued" if can_emit else "unsupported"
                 else:
                     hf = "accepted"
-                    consumer = (_consume(case, arena_consumer.emit(engine.module, layout), work)
-                                if can_emit else "unsupported")
+                    if can_emit:
+                        if probe is None:
+                            probe = _probe(holdfast, work)
+                        consumer = _consume(case, arena_consumer.emit(engine.module, layout), work, probe)
+                    else:
+                        consumer = "unsupported"
             data = _tflm_input(case)
             if data is None:
                 native = "unsupported"

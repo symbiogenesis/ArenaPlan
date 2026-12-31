@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* HoldFast now generates the native bindings for the planner and runs the
+  [placement consumer checks](docs/cross-check.md). The packaged sources
+  and their Python adapter live together under `arenaplan/holdfast/`.
+
 * [Native finite-domain search](docs/search.md#native-finite-domain-search)
   runs propagation, bounded restarts, conflict-directed backjumping and
   placement compaction in HoldFast when `--holdfast-native` is selected.

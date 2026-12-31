@@ -8,8 +8,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Literal
 
-from . import _search
-from .core import (
+from .. import _search
+from ..core import (
     Buffer,
     Instance,
     Placement,
@@ -32,7 +32,7 @@ class HoldFastCandidate:
 
     def __init__(self, evaluate: Evaluator) -> None:
         self._evaluate = evaluate
-        self._source = (Path(__file__).parent / "native/first_fit.hf").read_bytes()
+        self._source = (Path(__file__).parent / "first_fit.hf").read_bytes()
 
     @property
     def source(self) -> bytes:
@@ -51,55 +51,6 @@ class HoldFastCandidate:
         return _place(instance, self._advance, self._fits)
 
 
-# HoldFast emits static inline functions. Export the typed placement entry points.
-_EXPORTS = """
-#include <limits.h>
-_Static_assert(ULONG_MAX == 18446744073709551615UL, "HoldFast u64 requires 64-bit unsigned long");
-typedef unsigned long word;
-word ap_advance(word pos, word size, word step, word start, word end,
-                word left, word right, word other_start, word other_end) {
-    return Advance(pos, size, step, start, end, left, right, other_start, other_end);
-}
-int ap_fits(word pos, word size, word step, word capacity) {
-    return Fits(pos, size, step, capacity);
-}
-word ap_frame_bytes(word count) { return FrameBytes(count); }
-word ap_dense(word count) { return Dense(count); }
-word ap_place(unsigned char *bytes, word length, word count, word capacity) {
-    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
-    return Place(bytes, &data, count, capacity);
-}
-word ap_sparse(unsigned char *bytes, word length, word count, word capacity) {
-    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
-    return PlaceSparse(bytes, &data, count, capacity);
-}
-"""
-
-
-_SWEEP = """
-unsigned long ap_sweep(unsigned char *bytes, unsigned long length, unsigned long count, unsigned long capacity) {
-    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
-    return SweepRows(bytes, &data, count, capacity);
-}
-"""
-
-
-_SUBSET = """
-unsigned long ap_subset(unsigned char *bytes, unsigned long length, unsigned long count, unsigned long blocks) {
-    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
-    return SubsetBound(bytes, &data, count, blocks);
-}
-"""
-
-
-_FINITE = """
-unsigned long ap_finite(unsigned char *bytes, unsigned long length, unsigned long count, unsigned long budget) {
-    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
-    return FiniteSearch(bytes, &data, count, budget);
-}
-"""
-
-
 class NativeHoldFastCandidate:
     """Build once with the trusted HoldFast lower_file function and Linux C compiler."""
 
@@ -112,7 +63,19 @@ class NativeHoldFastCandidate:
 
         if sys.platform != "linux" or ctypes.sizeof(ctypes.c_ulong) != 8:
             raise UnsupportedError("native HoldFast requires LP64 Linux or WSL")
-        directory = Path(__file__).parent / "native"
+        directory = Path(__file__).parent
+        export = import_module("toolchain.hosted").span_export
+
+        def frame(name):
+            return export(name, ("usize", "u64"), writable=True)
+
+        entries = (
+            export("Advance", ("u64",) * 9, spans=0, result="u64")
+            + export("Fits", ("u64",) * 4, spans=0, result="bool")
+            + export("FrameBytes", ("usize",), spans=0)
+            + export("Dense", ("usize",), spans=0)
+            + frame("Place") + frame("PlaceSparse")
+        )
         with tempfile.TemporaryDirectory(prefix="arenaplan-holdfast-") as tmp:
             library = Path(tmp) / "first_fit.so"
 
@@ -129,29 +92,29 @@ class NativeHoldFastCandidate:
                 output.write_bytes(body + exports.encode())
                 return original, digest, str(output)
 
-            self.source, self.lowered_c_sha256, first = checked("first_fit_u64", _EXPORTS)
-            self.sweep_source, self.sweep_c_sha256, sweep = checked("sweep", _SWEEP)
-            self.subset_source, self.subset_c_sha256, subset = checked("subset", _SUBSET)
-            self.finite_source, self.finite_c_sha256, finite = checked("finite", _FINITE)
+            self.source, self.lowered_c_sha256, first = checked("first_fit_u64", entries)
+            self.sweep_source, self.sweep_c_sha256, sweep = checked("sweep", frame("SweepRows"))
+            self.subset_source, self.subset_c_sha256, subset = checked("subset", frame("SubsetBound"))
+            self.finite_source, self.finite_c_sha256, finite = checked("finite", frame("FiniteSearch"))
             subprocess.run(
                 ["cc", "-std=c11", "-O2", "-fPIC", "-shared", first, sweep, subset, finite, "-o", str(library)],
                 check=True, timeout=60,
             )
             self._lib = ctypes.CDLL(str(library))
-        self._lib.ap_advance.argtypes = [ctypes.c_ulong] * 9
-        self._lib.ap_advance.restype = ctypes.c_ulong
-        self._lib.ap_fits.argtypes = [ctypes.c_ulong] * 4
-        self._lib.ap_fits.restype = ctypes.c_int
-        for entry in (self._lib.ap_frame_bytes, self._lib.ap_dense):
+        self._lib.hf_Advance.argtypes = [ctypes.c_ulong] * 9
+        self._lib.hf_Advance.restype = ctypes.c_ulong
+        self._lib.hf_Fits.argtypes = [ctypes.c_ulong] * 4
+        self._lib.hf_Fits.restype = ctypes.c_int
+        for entry in (self._lib.hf_FrameBytes, self._lib.hf_Dense):
             entry.argtypes = [ctypes.c_ulong]
             entry.restype = ctypes.c_ulong
-        for entry in (self._lib.ap_place, self._lib.ap_sparse, self._lib.ap_sweep,
-                      self._lib.ap_subset, self._lib.ap_finite):
+        for entry in (self._lib.hf_Place, self._lib.hf_PlaceSparse, self._lib.hf_SweepRows,
+                      self._lib.hf_SubsetBound, self._lib.hf_FiniteSearch):
             entry.argtypes = [ctypes.POINTER(ctypes.c_ubyte)] + [ctypes.c_ulong] * 3
             entry.restype = ctypes.c_ulong
 
     def _fits(self, *values: int) -> bool:
-        result = self._lib.ap_fits(*values)
+        result = self._lib.hf_Fits(*values)
         if result not in (0, 1):
             raise PlannerError("HoldFast returned an invalid fit decision")
         return result == 1
@@ -184,7 +147,7 @@ class NativeHoldFastCandidate:
                     data.extend(mask.to_bytes(32, "little"))
         data.extend(bytes(8 * 6 * (n + 1)**2))
         backing = (ctypes.c_ubyte * len(data)).from_buffer(data)
-        status = self._lib.ap_finite(backing, len(data), n, min(budget, 2**64 - 1))
+        status = self._lib.hf_FiniteSearch(backing, len(data), n, min(budget, 2**64 - 1))
         work, = word.unpack_from(data, 8)
         if status not in (1, 2) or not 1 <= work <= budget:
             raise PlannerError("HoldFast rejected the search frame or returned invalid work")
@@ -211,7 +174,7 @@ class NativeHoldFastCandidate:
         for i, entry in enumerate(free + blocks):
             pair.pack_into(data, pair.size * i, *entry)
         backing = (ctypes.c_ubyte * len(data)).from_buffer(data)
-        if self._lib.ap_subset(backing, len(data), len(free), len(blocks)) != count:
+        if self._lib.hf_SubsetBound(backing, len(data), len(free), len(blocks)) != count:
             raise PlannerError("HoldFast rejected the packing frame")
         bound = int.from_bytes(data[-pair.size:], "little")
         floor = max((end for _, end in blocks), default=0)
@@ -229,19 +192,19 @@ class NativeHoldFastCandidate:
         large = count > _search.INTERVAL_LIMIT
         if large:
             record = Struct("<QQQQQ")
-            data = bytearray(self._lib.ap_frame_bytes(count))
-            place = self._lib.ap_sparse
+            data = bytearray(self._lib.hf_FrameBytes(count))
+            place = self._lib.hf_PlaceSparse
         else:
             record = Struct("<QQQQQH")
             data = bytearray(record.size * count)
-            place = self._lib.ap_place
+            place = self._lib.hf_Place
         fields = Struct("<QQQQ")
         for i, b in enumerate(instance.buffers):
             fields.pack_into(data, i * record.size, b.size, b.alignment, *b.intervals[0])
         backing = (ctypes.c_ubyte * len(data)).from_buffer(data)
         status = place(backing, len(data), count, pool.capacity)
-        if large and status == self._lib.ap_dense(count):
-            status = self._lib.ap_sweep(backing, len(data), count, pool.capacity)
+        if large and status == self._lib.hf_Dense(count):
+            status = self._lib.hf_SweepRows(backing, len(data), count, pool.capacity)
         if status < count:
             raise NoFit(f"HoldFast first fit exhausted capacity at {instance.buffers[status].id}")
         if status != count:

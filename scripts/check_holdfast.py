@@ -51,7 +51,7 @@ def prove(gallina: str, word: str | None = None, observed: str | None = None,
     proof = ROOT / "arenaplan/proofs/HoldFastFirstFit.v"
     units = [("FirstFitSource.v", gallina), (proof.name, proof.read_text(encoding="utf-8"))]
     refs = [f"FirstFitProof.{name}" for name in THEOREMS]
-    search = ROOT / "arenaplan/native/search.hf"
+    search = ROOT / "arenaplan/holdfast/search.hf"
     policy = proof.with_name("HoldFastSearch.v")
     units.extend([("SearchSource.v", import_module("toolchain").translate(search.read_bytes()).gallina),
                   (policy.name, policy.read_text(encoding="utf-8"))])

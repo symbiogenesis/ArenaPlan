@@ -16,7 +16,7 @@ decisions alone. Optional implementations are marked `skipped`. The
 half-open times and explicit conflicts, pin refusal, and disagreement reports.
 
 For the full comparison, prepare a trusted sibling HoldFast checkout with
-[its native prerequisites](https://github.com/symbiogenesis/HoldFast/blob/8777cebefca277d6eb59bd00e19e44c57b036007/tools/README.md#native-tooling),
+[its native prerequisites](https://github.com/symbiogenesis/HoldFast/blob/a7cd49ece2734487e173a14385176514de86bf53/tools/README.md#native-tooling),
 the pinned parser and Rocq switches, C11 and C++17 compilers, and a
 TFLite Micro tree containing the license and two headers named in
 [the pin manifest](../arenaplan/native/interfaces.json). The driver
@@ -65,9 +65,9 @@ agreed.
 | Drained and late device work | 2 / 1 | 2 / 1 | 2 / 1 | 2 |
 | Expanded inputs | 4 / 3 | 4 / 3 | unsupported | 0 |
 
-The [C probe](../scripts/cross_check_holdfast.c) exercises the generated
+The [HoldFast probe](../tests/holdfast/consumer.hf) exercises the generated
 consumer only after HoldFast accepts a layout. It checks byte positions,
-read/write access, bounds, ticket release and refusal at the exclusive
+read/write access, bounds, stale tickets, duplicate release and refusal at the exclusive
 endpoint. The [C++ probe](../scripts/cross_check_tflm.cpp) instantiates
 ArenaPlan's `CheckedOfflinePlanner` against the pinned MicroMemoryPlanner
 interface. The driver converts end ticks to inclusive last uses, limits

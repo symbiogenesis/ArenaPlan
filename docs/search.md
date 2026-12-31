@@ -42,15 +42,15 @@ compare both paths, including tight limits and interrupted searches.
 
 ## HoldFast first fit
 
-The default [HoldFast functions](../arenaplan/native/first_fit.hf) decide
+The default [HoldFast functions](../arenaplan/holdfast/first_fit.hf) decide
 when two lifetimes and byte spans overlap, how far to move the candidate
-to restore alignment, and whether it fits. The [Python adapter](../arenaplan/holdfast.py)
+to restore alignment, and whether it fits. The [Python adapter](../arenaplan/holdfast/__init__.py)
 for evaluated decisions orders buffers by decreasing size, visits occupied spans in address order
 and returns the offsets in input order. It checks the entire proposal
 with ArenaPlan's independent placement checker.
 
 The [packaged bindings](../arenaplan/_decisions.py) come from the checked
-syntax of those functions and the [search rules](../arenaplan/native/search.hf).
+syntax of those functions and the [search rules](../arenaplan/holdfast/search.hf).
 This keeps offline installs independent of the compiler. The planner uses the
 rules to jump over blocked ranges, measure pool growth, handle simultaneous
 release and acquisition, and rank pressure and alignment orders with exact
@@ -69,8 +69,8 @@ next gap fits. Above 512 buffers, all three paths use the same
 covers the translated decisions. The [separate placement comparison](cross-check.md) exercises
 HoldFast's existing checker.
 
-Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/4d509bb3060308fb479d4e116a33bc119401b431)
-with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/4d509bb3060308fb479d4e116a33bc119401b431/tools/README.md#native-tooling).
+Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/a7cd49ece2734487e173a14385176514de86bf53)
+with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/a7cd49ece2734487e173a14385176514de86bf53/tools/README.md#native-tooling).
 The driver imports Python code from that checkout. From ArenaPlan on
 Windows with WSL configured, run
 
@@ -168,7 +168,7 @@ The command compares the example, rebuilds both proof units, audits
 ### Native first fit
 
 On LP64 Linux or WSL, `--native` builds the
-[bounded HoldFast functions](../arenaplan/native/first_fit_u64.hf)
+[bounded HoldFast functions](../arenaplan/holdfast/first_fit_u64.hf)
 and compares their placement or no-fit result with the evaluator and
 offline bindings. Use the [proof environment](#first-fit-proof) above and a C11
 compiler on `PATH` as `cc`. HoldFast's own runner must have initialized
@@ -233,7 +233,7 @@ or 16386 for invalid input.
 For dense inputs the first call leaves two orders in the same workspace.
 Acquisitions sort by start, descending alignment, descending size and input
 index. Releases sort by end. A second call runs the [HoldFast time
-sweep](../arenaplan/native/sweep.hf). It checks every row and requires
+sweep](../arenaplan/holdfast/sweep.hf). It checks every row and requires
 each event order to contain exactly one in-range index per buffer in
 strict order, including index tie breaks, before any write. Releases
 win ties. Live buffers form
@@ -271,7 +271,7 @@ is tested by comparison. No native timing claim follows from this check.
 ### Native subset packing
 
 When you select `--holdfast-native`, the search reuses the compiled library
-to compute [subset bounds](../arenaplan/native/subset.hf) for groups of
+to compute [subset bounds](../arenaplan/holdfast/subset.hf) for groups of
 up to fourteen buffers with up to sixteen reservations. This works even
 when fixed offsets exclude the first-fit proposal. Each subset entry stores
 the smallest end address for that subset. For every possible last buffer,
@@ -289,7 +289,7 @@ large sizes, non-power-of-two alignments and the group limits.
 ### Native finite-domain search
 
 With `--holdfast-native`, automatic search also calls the
-[finite-domain solver](../arenaplan/native/finite.hf) when repair has
+[finite-domain solver](../arenaplan/holdfast/finite.hf) when repair has
 found no fit and the instance meets the [domain limits](finite.md#bounds-and-verification).
 The host builds the legal addresses and pairwise compatibility masks.
 HoldFast propagates exclusions, ranks choices, tracks conflicts across
@@ -308,8 +308,8 @@ invalid tables, workspace reuse and failure recovery.
 
 Use the [native environment](#native-first-fit) and run the entire check
 with a trusted HoldFast checkout. The reference revision for this command
-is [4d509bb3](https://github.com/symbiogenesis/HoldFast/tree/4d509bb3060308fb479d4e116a33bc119401b431).
-HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/4d509bb3060308fb479d4e116a33bc119401b431/COPYRIGHT.md)
+is [a7cd49ec](https://github.com/symbiogenesis/HoldFast/tree/a7cd49ece2734487e173a14385176514de86bf53).
+HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/a7cd49ece2734487e173a14385176514de86bf53/COPYRIGHT.md)
 is Apache-2.0. Qualification checks the [compiler revision](../scripts/holdfast-revision)
 and requires a clean HoldFast `tools/` directory before import and after
 replay. To advance the pin, update that file and the checkout links,
@@ -319,7 +319,8 @@ regenerate the bindings, then repeat the qualification.
 "$hf_python" -B scripts/check_holdfast.py --holdfast-root ../HoldFast --qualify
 ```
 
-This includes the example comparison, native build and [first-fit proof](#first-fit-proof).
+This includes the example comparison, native build, [first-fit proof](#first-fit-proof)
+and [placement replay](cross-check.md) with the HoldFast consumer probe.
 The [qualification cases](../scripts/qualify_holdfast.py) also compare
 the offline, evaluated and native results with an independent search over every
 aligned start. The search marks occupied bytes at each live tick. It
