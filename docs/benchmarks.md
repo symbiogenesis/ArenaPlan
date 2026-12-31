@@ -7,8 +7,8 @@ developing the algorithms. A minimum is a property of a particular
 instance. The comparison cannot establish an overall planner ranking,
 target performance or savings on a composed FreeHold workload.
 
-From a checkout with Python 3.15 or newer, replay all three sets of
-measurements offline. The first command also reruns all 18 ArenaPlan
+After [building the extension](../CONTRIBUTING.md#build-the-native-extension),
+replay all three sets of measurements offline. The first command also reruns all 18 ArenaPlan
 solves, checks the resulting extents and step counts, and replays the optimality claims.
 Omit `--rerun` to verify only the saved results. Add `--summary` to the
 scorecard command to print the compact README table.
@@ -44,7 +44,7 @@ even those over the 1 MiB limit on A–K.
 | MiniMalloc fit | 7/7 | 11/11 | 8/11 | 1,023–1,024 |
 | TFLite Micro | 7/7 | 0/11 | 0/11 | 1,268–1,444 |
 | ExecuTorch | 6/7 | 0/11 | 0/11 | 1,305–1,855 |
-| idealloc | 21/21 | 0/33 | 0/33 | 1,261–1,444 |
+| idealloc | 21/21 | 0/33 | 0/33 | 1,263–1,444 |
 
 ### Planning cost
 
@@ -55,23 +55,23 @@ counts vary. [Work units](#reading-the-scorecard) differ by planner.
 
 | Planner | Median (ms) | Max (ms) | Worker (MiB) | Child (MiB) | Work |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ArenaPlan | 5.46 | 577.86 | 22.9 | — | 144 (93,725) steps |
-| MiniMalloc minimize | 2,282.67 | 5,002.35 | 33.2 | — | 16,781 (371,771) backtracks |
-| MiniMalloc fit | 1,624.68 | 2,921.30 | 35.4 | — | 13,006 (153,368) backtracks |
-| TFLite Micro | 10.20 | 16.12 | 23.4 | 22.6 | 296 (454) placements |
-| ExecuTorch | 14.26 | 27.75 | 480.4 | 174.9 | 296 (454) placements |
-| idealloc | 19.01 | 31.67 | 25.6 | 25.0 | 1 iteration |
+| ArenaPlan | 5.29 | 659.91 | 23.0 | — | 144 (93,725) steps |
+| MiniMalloc minimize | 2,497.95 | 5,001.33 | 29.4 | — | 14,704 (343,028) backtracks |
+| MiniMalloc fit | 1,695.00 | 2,847.81 | 29.2 | — | 13,006 (153,368) backtracks |
+| TFLite Micro | 12.73 | 21.04 | 23.5 | 22.8 | 296 (454) placements |
+| ExecuTorch | 18.45 | 52.44 | 433.3 | — | 296 (454) placements |
+| idealloc | 15.06 | 20.65 | 26.0 | 25.3 | 1 iteration |
 
 #### Seven smaller traces (3–32 buffers)
 
 | Planner | Median (ms) | Max (ms) | Worker (MiB) | Child (MiB) | Work |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ArenaPlan | 0.40 | 1.77 | 21.8 | — | 1 step |
-| MiniMalloc minimize | 1.57 | 3.65 | 29.9 | — | 8 (15) backtracks |
-| MiniMalloc fit | 2.28 | 4.09 | 30.4 | — | 0 backtracks |
-| TFLite Micro | 5.01 | 6.81 | 23.2 | 22.3 | 5 (32) placements |
-| ExecuTorch | 0.69 | 1.93 | 476.3 | 174.5 | 5 (32) placements |
-| idealloc | 12.25 | 17.69 | 25.0 | 24.4 | 1 iteration |
+| ArenaPlan | 0.26 | 0.65 | 22.0 | — | 1 step |
+| MiniMalloc minimize | 2.19 | 5.05 | 24.7 | — | 8 (15) backtracks |
+| MiniMalloc fit | 1.96 | 4.06 | 25.0 | — | 0 backtracks |
+| TFLite Micro | 5.95 | 17.78 | 23.2 | 22.8 | 5 (32) placements |
+| ExecuTorch | 1.47 | 2.54 | 432.1 | — | 5 (32) placements |
+| idealloc | 9.28 | 15.81 | 25.1 | 24.6 | 1 iteration |
 
 ## Reading the scorecard
 
@@ -106,10 +106,60 @@ within this run. For an ArenaPlan comparison across revisions, see
 | TFLite Micro and ExecuTorch | One returned buffer offset in a single greedy pass. The count includes offsets later rejected by the capacity check. It omits internal comparisons. |
 | idealloc | The bridge requests one iteration per trial on one Rayon thread. The count is a configuration setting. |
 
-Comparing work counts across algorithms can be misleading. For example,
-on the seven small traces ArenaPlan charged one step for its initial
-greedy pass. The separately bounded two-stack candidate supplied the
-selected layouts for Hello World float and person detection.
+ArenaPlan's default search starts with [native HoldFast](search.md#native-first-fit).
+That pass cost one search step per
+input and supplied five of the seven small layouts. The two-stack candidate
+supplied the layouts for Hello World float and person detection. On A–K,
+the initial pass found no layout within 1 MiB on any input.
+[Contour packing](search.md#automatic-interval-packing) found all 11 minima.
+The timings include the full search and placement check. No external
+candidate or checkout was supplied to ArenaPlan.
+
+## Native first fit
+
+We compared this build with the generated Python first fit in
+`d0b291f` on the same host. In [ten paired rounds](../benchmarks/first_fit.csv)
+the median first-fit time fell on every input. Both implementations
+returned identical first-fit results, including failures, and selected
+the same final layouts with the same winners and work counts.
+
+| Suite | Python first fit | Native first fit | Previous full plan | Current full plan |
+| --- | ---: | ---: | ---: | ---: |
+| A–K | 455.10 µs | 86.05 µs | 5.526 ms | 4.805 ms |
+| Seven small traces | 2.90 µs | 1.80 µs | 0.328 ms | 0.293 ms |
+
+The [driver](../benchmarks/first_fit.py) alternates execution order by
+input and round. Each fresh worker measures one complete plan through
+the placement check, then warms up the greedy pass and times it 31 times
+on the parsed input. The first-fit column includes packing the frame
+and converting offsets to placement rows. It excludes validation and
+later strategies. The CSV stores the median of the 31 calls and the
+full planning time in nanoseconds. The table takes the median over ten
+rounds for each input, then the median across inputs. The main scorecard
+uses separate single trials.
+
+Full planning includes changes to two-stack validation as well as native
+first fit. Median planning time fell on 14 inputs. It rose by 0.058 ms on
+audio, 0.038 ms on the residual graph and 0.167 ms on person detection.
+Case J took 638.34 ms compared with 637.28 ms. Timing varied between
+rounds, especially on the small traces. On J the first pass took less
+than 0.1% of the full solve in both builds.
+
+The [allocation measurements](../benchmarks/allocations.csv) include
+the Python build in the `d0b291f` columns. Peak traced allocations for a
+full solve fell on 15 inputs and stayed equal on three. Maximum worker
+RSS rose from 23,300 to 23,536 KiB on A–K and from 22,192 to 22,516 KiB
+on the small traces. Each RSS value comes from a single run per input
+and includes interpreter and import costs.
+
+To repeat the comparison from a built checkout, supply a trusted source
+tree for the earlier implementation. The driver runs code from both trees.
+
+```sh
+mkdir -p build/python-first-fit
+git archive d0b291f arenaplan benchmarks examples | tar -x -C build/python-first-fit
+python -m benchmarks.first_fit build/python-first-fit > build/first_fit.csv
+```
 
 ## Python allocations
 
@@ -128,8 +178,8 @@ All selected offsets, search work counts and optimality receipts matched.
 
 | Suite | Previous median bytes | Current median bytes | Previous max bytes | Current max bytes |
 | --- | ---: | ---: | ---: | ---: |
-| A–K | 892,919 | 394,671 | 1,517,244 | 582,749 |
-| 7 traces | 23,172 | 14,661 | 99,308 | 51,896 |
+| A–K | 892,919 | 395,395 | 1,517,244 | 583,473 |
+| 7 traces | 23,172 | 15,013 | 99,308 | 49,541 |
 
 Run the same probe on both source trees from the repository root.
 
@@ -145,12 +195,12 @@ separate worker RSS comparison. We reran ArenaPlan at 59485f5 using
 its original worker with only the [`_worker_peak` reader](../benchmarks/compare.py)
 added immediately after the two `getrusage` calls. Each input used
 one fresh `compare.trial` process with the same budgets as the scorecard.
-On A–K, the maximum `VmHWM` fell from 30,068 to 23,436 KiB. On the
-smaller traces it fell from 28,788 to 22,352 KiB. This includes the
+On A–K, the maximum `VmHWM` fell from 30,068 to 23,536 KiB. On the
+smaller traces it fell from 28,788 to 22,516 KiB. This includes the
 benefit of keeping unused adapters and launcher modules out of the worker.
 
-For comparison, the legacy `host_kib` peak rose from 32,044 to 32,952 KiB
-on A–K and from 27,492 to 28,344 KiB on the smaller traces. These peaks
+For comparison, the legacy `host_kib` peak fell from 32,044 to 31,060 KiB
+on A–K and from 27,492 to 24,932 KiB on the smaller traces. These peaks
 include the launcher effect described above. The [scorecard](../benchmarks/scorecard.py)
 uses the same worker-only counter for every planner.
 
@@ -225,7 +275,7 @@ checker verifies both the live set and the offsets against the original
 409 buffers. Taking MiniMalloc's smaller result from either mode gives
 nine proven minima and two larger layouts (D and J).
 
-J took 577.86 ms. Its 93,725 steps comprised one greedy attempt, two
+J took 659.91 ms. Its 93,725 steps comprised one greedy attempt, two
 512-step packing passes, 27,225 steps moving individual blocks and
 65,475 steps building and repairing a second order. The other ten cases
 reached their minima within 709 steps each.
@@ -240,19 +290,19 @@ All columns use the same [timing boundaries](#reproduce-the-measurements).
 
 | Case | ArenaPlan | MiniMalloc fit | MiniMalloc minimize | TFLite Micro | ExecuTorch | idealloc |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| A | 12 / 2.25 | 114,659 / 2,921.30 | 114,679 / 2,708.93 | 7.14 | 8.64 | 17.87 |
-| B | 20 / 4.20 | 101,625 / 1,962.23 | 101,645 / 1,911.74 | 9.89 | 9.65 | 15.40 |
-| C | 33 / 2.69 | 29,605 / 379.94 | 780 / 53.41 | 6.50 | 10.98 | 16.98 |
-| D | 137 / 4.00 | 10,457 / 1,624.68 | 29,662 / 5,001.59 | 8.08 | 15.54 | 19.01 |
-| E | 422 / 4.76 | 153,368 / 1,827.16 | 371,771 / 5,000.62 | 6.93 | 10.35 | 18.19 |
-| F | 144 / 5.46 | 50,659 / 2,578.01 | 50,679 / 2,535.66 | 11.74 | 17.06 | 23.22 |
-| G | 190 / 12.90 | 4,581 / 575.46 | 4,601 / 581.40 | 10.20 | 13.96 | 21.66 |
-| H | 709 / 11.00 | 4,826 / 953.87 | 4,846 / 903.51 | 11.71 | 14.26 | 20.86 |
-| I | 170 / 11.40 | 13,006 / 2,147.98 | 13,026 / 2,282.67 | 12.00 | 20.55 | 21.10 |
-| J | 93,725 / 577.86 | 1,193 / 578.17 | 16,781 / 5,002.35 | 16.12 | 27.75 | 18.10 |
-| K | 84 / 17.98 | 7,648 / 287.84 | 7,668 / 368.16 | 13.30 | 21.95 | 19.40 |
+| A | 12 / 2.58 | 114,659 / 2,847.81 | 114,679 / 2,799.83 | 21.04 | 12.86 | 11.99 |
+| B | 20 / 2.36 | 101,625 / 2,224.68 | 101,645 / 2,063.58 | 10.03 | 12.83 | 11.84 |
+| C | 33 / 2.74 | 29,605 / 395.26 | 780 / 52.23 | 11.89 | 13.86 | 12.39 |
+| D | 137 / 3.65 | 10,457 / 1,695.00 | 30,099 / 5,000.99 | 9.53 | 18.20 | 13.89 |
+| E | 422 / 4.72 | 153,368 / 1,954.36 | 343,028 / 5,000.68 | 14.00 | 17.89 | 12.92 |
+| F | 144 / 5.29 | 50,659 / 2,559.29 | 50,679 / 2,750.76 | 12.73 | 20.21 | 17.32 |
+| G | 190 / 5.58 | 4,581 / 598.76 | 4,601 / 679.06 | 13.78 | 18.45 | 15.56 |
+| H | 709 / 12.08 | 4,826 / 998.69 | 4,846 / 1,009.24 | 11.72 | 52.44 | 15.40 |
+| I | 170 / 7.93 | 13,006 / 2,451.16 | 13,026 / 2,497.95 | 13.39 | 28.93 | 19.22 |
+| J | 93,725 / 659.91 | 1,193 / 609.28 | 14,704 / 5,001.33 | 12.67 | 33.96 | 18.79 |
+| K | 84 / 7.68 | 7,648 / 319.75 | 7,668 / 450.42 | 13.86 | 30.69 | 18.16 |
 
-On J, ArenaPlan finished 0.31 ms sooner than MiniMalloc fit and used
+On J, ArenaPlan took 50.63 ms longer than MiniMalloc fit and used
 58 KiB less. MiniMalloc minimize returned no layout on D, E or J.
 The three attempts still contribute to its time and backtrack counts.
 
@@ -267,7 +317,7 @@ extent. It counts a fit only if the layout passes the original 1 MiB
 limit. [All 55 returned layouts](../benchmarks/other_planners.json)
 exceeded it. Their measured extents ranged from 1,298,432 to 1,478,656
 bytes for TFLite Micro, 1,336,320 to 1,899,520 for ExecuTorch and
-1,291,264 to 1,478,656 for idealloc. This describes those configurations.
+1,293,312 to 1,478,656 for idealloc. This describes those configurations.
 Longer stochastic runs or different heuristics could change the results.
 
 ## Seven smaller traces
@@ -348,12 +398,12 @@ are synthetic and separate from this table.
 
 ## Reproduce the measurements
 
-From the repository root, regenerate the audio and residual traces with
-the following commands. The recorded Linux build used Python 3.14.4 for
-ExecuTorch 1.5.1 at revision `3b60683923245cf472b7323426920e15623ba361`
-and PyTorch 2.14.0 CPU. The current [adapter](adapters.md#executorch)
-checks the ExecuTorch 1.7.0 planning source digest. Save the new export
-separately to preserve the original instance digest for offline replay.
+The comparison uses the original [residual trace](../benchmarks/residual.json),
+exported with Python 3.14.4, ExecuTorch 1.5.1 and PyTorch 2.14.0 CPU.
+We timed the [ExecuTorch 1.7.0 planner](adapters.md#executorch) with
+PyTorch 2.16.0 CPU on that same input. To regenerate the traces from the
+repository root, save the new export separately so the original instance
+digest remains available for offline replay.
 
 ```sh
 python -m benchmarks.audio
@@ -375,11 +425,14 @@ python -m benchmarks.compare measure build/measurements.json \
   --idealloc "$BRIDGE" --idealloc-sha256 "$BRIDGE_SHA256" --repetitions 3
 ```
 
-We ran the benchmarks on 2026-12-25 from a Windows drive mounted in WSL.
-Each report records the source file hashes. The host used a Qualcomm
-Snapdragon X2 Elite Extreme X2E94100, 16 visible WSL Linux ARM64
-processors, CPython 3.15.3 except where noted
-above, and GCC 15.2.0 for MiniMalloc and TFLite Micro. The retained
+We benchmarked the native build on 2026-12-31 from a Windows drive
+mounted in WSL. The ArenaPlan reports record the SHA-256 hashes of the
+sources and the compiled extension. The build used the checked-in C from
+[HoldFast 5dd1cf4e](../scripts/holdfast-revision), setuptools 84.2.1 and
+GCC 15.2.0 with `-O3`.
+The host used a Qualcomm Snapdragon X2 Elite Extreme X2E94100 with 16
+visible WSL Linux ARM64 processors. All workers ran CPython 3.15.3.
+We used GCC 15.2.0 for MiniMalloc and TFLite Micro. The retained
 idealloc build used coreba `3b7eb67f234905ebccb90e252b220189770c9dcb`
 with the same [bridge source](../arenaplan/native/idealloc/bridge.rs)
 and the upstream dependency lock, built as in the [validation
@@ -407,8 +460,8 @@ in `planning_ns` in `results.json` and `other_planners.json`, and in
 `worker_ns` in `challenge.json`. The latter retains its original
 `planning_ns` field for the public solve call alone.
 
-The built-in search and contour modules load with `import arenaplan`
-before the timer starts. ArenaPlan checks whether padding or obstacles
+The native extension, built-in search and contour modules load with
+`import arenaplan` before the timer starts. ArenaPlan checks whether padding or obstacles
 could raise the lower bound before loading the [alignment bounds](../arenaplan/_packing.py).
 All 18 inputs skip that import. Each buffer size is a multiple of every
 alignment in its input, and none of the inputs has fixed offsets or
@@ -423,7 +476,7 @@ terminated child, including framework helpers and potentially inherited
 pages. The worker and child peaks can occur at different times.
 Other systems may omit RSS.
 
-ArenaPlan uses `solve(auto=True)` without native tools and budgets 1,000
+ArenaPlan uses `solve(auto=True)` with built-in native first fit and budgets 1,000
 steps per smaller trace and 100,000 per A–K input. Each MiniMalloc mode
 has its own five-second limit per input. TFLite Micro's driver has five
 seconds. The idealloc process uses a single Rayon thread and a 15-second

@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Guard the published scorecard and distinguish a fit from a proven minimum."""
 
+import csv
 import unittest
+from statistics import median
 from unittest.mock import mock_open, patch
 
 import arenaplan as ap
@@ -9,6 +11,32 @@ from benchmarks import compare, scorecard
 
 
 class TestScorecard(unittest.TestCase):
+    def test_paired_first_fit_comparison(self):
+        from benchmarks import challenge
+
+        with (compare.HERE / "first_fit.csv").open(newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        guide = (compare.ROOT / "docs/benchmarks.md").read_text(encoding="utf-8")
+        suites = {"A–K": list(challenge.PINS), "Seven small traces": [k for k, *_ in compare.corpus()]}
+        self.assertEqual(len(rows), 180)
+        improvements = {"first_fit": 0, "planning": 0}
+        for suite, names in suites.items():
+            cases = [[r for r in rows if r["case"] == name] for name in names]
+            for runs in cases:
+                self.assertEqual([int(r["round"]) for r in runs], list(range(1, 11)))
+                self.assertEqual({r["fit"] for r in runs}, {"0" if suite == "A–K" else "1"})
+            cells = [suite]
+            for metric, scale, decimals, unit in (("first_fit", 1000, 2, "µs"), ("planning", 1_000_000, 3, "ms")):
+                timings = []
+                for build in ("previous", "native"):
+                    key = f"{build}_{metric}_ns"
+                    timings.append([median(int(r[key]) for r in runs) for runs in cases])
+                    value = median(timings[-1]) / scale
+                    cells.append(f"{value:.{decimals}f} {unit}")
+                improvements[metric] += sum(after < before for before, after in zip(*timings, strict=True))
+            self.assertIn("| " + " | ".join(cells) + " |", guide)
+        self.assertEqual(improvements, {"first_fit": 18, "planning": 14})
+
     def test_worker_peak_excludes_launcher_and_retains_legacy_fallback(self):
         with patch("builtins.open", mock_open(read_data="VmRSS: 42 kB\nVmHWM:\t 2048 kB\n")):
             self.assertEqual(compare._worker_peak(), 2048)
@@ -23,9 +51,9 @@ class TestScorecard(unittest.TestCase):
 
     def test_readme_matches_replayed_and_recomputed_scorecard(self):
         table = scorecard.render(rerun=True, summary=True)
-        self.assertIn("| ArenaPlan | 11/11 | 11/11 | 5.46 ms | 7/7 | 0.40 ms |", table)
+        self.assertIn("| ArenaPlan | 11/11 | 11/11 | 5.29 ms | 7/7 | 0.26 ms |", table)
         self.assertIn("| MiniMalloc fit | 11/11 | 8/11 |", table)
-        self.assertIn("| idealloc | 0/33 | 0/33 | 19.01 ms | 21/21 | 12.25 ms |", table)
+        self.assertIn("| idealloc | 0/33 | 0/33 | 15.06 ms | 21/21 | 9.28 ms |", table)
         self.assertIn(table, (compare.ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_benchmark_guide_matches_detailed_scorecard(self):

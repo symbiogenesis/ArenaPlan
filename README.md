@@ -8,18 +8,25 @@ uses the offsets without needing Python.
 ## Benchmarks
 
 ArenaPlan found and verified the smallest possible layout for **all 18
-single-pool inputs**. Median planning time was **5.46 ms** on the 11
-[MiniMalloc cases A–K](docs/benchmarks.md#minimalloc-challenging-suite)
-and **0.40 ms** on the [seven small traces](docs/benchmarks.md#seven-smaller-traces).
+single-pool inputs**. On ARM64 Linux under WSL, median planning time was
+**5.29 ms** on the 11 [MiniMalloc cases A–K](docs/benchmarks.md#minimalloc-challenging-suite)
+and **0.26 ms** on the [seven small traces](docs/benchmarks.md#seven-smaller-traces).
 
 | Planner | Fits 1 MiB (A–K) | Optimal (A–K) | Median (A–K) | Optimal (small) | Median (small) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ArenaPlan | 11/11 | 11/11 | 5.46 ms | 7/7 | 0.40 ms |
-| MiniMalloc minimize | 8/11 | 8/11 | 2,282.67 ms | 7/7 | 1.57 ms |
-| MiniMalloc fit | 11/11 | 8/11 | 1,624.68 ms | 7/7 | 2.28 ms |
-| TFLite Micro | 0/11 | 0/11 | 10.20 ms | 7/7 | 5.01 ms |
-| ExecuTorch | 0/11 | 0/11 | 14.26 ms | 6/7 | 0.69 ms |
-| idealloc | 0/33 | 0/33 | 19.01 ms | 21/21 | 12.25 ms |
+| ArenaPlan | 11/11 | 11/11 | 5.29 ms | 7/7 | 0.26 ms |
+| MiniMalloc minimize | 8/11 | 8/11 | 2,497.95 ms | 7/7 | 2.19 ms |
+| MiniMalloc fit | 11/11 | 8/11 | 1,695.00 ms | 7/7 | 1.96 ms |
+| TFLite Micro | 0/11 | 0/11 | 12.73 ms | 7/7 | 5.95 ms |
+| ExecuTorch | 0/11 | 0/11 | 18.45 ms | 6/7 | 1.47 ms |
+| idealloc | 0/33 | 0/33 | 15.06 ms | 21/21 | 9.28 ms |
+
+[Native HoldFast](docs/search.md#native-first-fit) now runs interval first
+fit by default. In [ten paired rounds](docs/benchmarks.md#native-first-fit),
+median first-fit time fell on all 18 inputs, and median time for the full
+plan fell on 14. The table above includes the full search and placement
+check. [Contour packing](docs/search.md#automatic-interval-packing) produced
+all 11 A–K layouts.
 
 **Optimal** counts runs that matched the peak number of bytes needed at
 once. Each planner ran once per input in a fresh process, except idealloc,
@@ -30,11 +37,13 @@ during planning.
 
 ## Quick start
 
-ArenaPlan requires **Python 3.15 or newer**. Run the
-[example pipeline](examples/instance.json) from the repository root.
-No extra packages are required.
+Use **64-bit CPython 3.15 or newer**. Platform wheels include the native
+extension. From a source checkout, build it once with a C11 compiler and
+Python development headers, then run the [example pipeline](examples/instance.json).
+Neither a HoldFast checkout nor a compiler is needed at runtime.
 
 ```sh
+python -m pip install -e .
 python -m arenaplan solve --instance examples/instance.json --certify
 ```
 
@@ -57,7 +66,7 @@ At tick 1, `decode` and `filter` need all 7 bytes at once. At tick 2,
 If `decode` runs one tick longer, both buffers need those bytes at once.
 
 Add `--json` to get each buffer's pool and offset in the `placement` array.
-To install the library and the `arenaplan` command, run `python -m pip install .`.
+The editable install also provides the `arenaplan` command.
 
 ## Improve an existing layout
 
