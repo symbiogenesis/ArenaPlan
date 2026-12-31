@@ -50,7 +50,7 @@ def _neighbors(jobs: list[_Job]) -> tuple[list[list[int]], list[int], int] | Non
 
 
 def _fill(jobs: list[_Job], order: list[int], adjacent: list[list[int]],
-          limit: int, best_fit: bool, advance=_decisions.Advance, fits=_decisions.Fits) -> _Attempt:
+          limit: int, best_fit: bool, advance=None, fits=None) -> _Attempt:
     """Place around already assigned neighbors, merging overlapping blockers."""
     occupied: list[tuple[int, int] | None] = [None] * len(jobs)
     offsets = [0] * len(jobs)
@@ -71,21 +71,22 @@ def _fill(jobs: list[_Job], order: list[int], adjacent: list[list[int]],
                         break
             # Neighbors already overlap in time. A best-fit pass also
             # advances past a usable gap to inspect later, tighter ones.
-            if best_fit:
+            if best_fit or advance is None:
                 if base < hi:
                     base = _decisions.Grid(0, hi, align)
             else:
                 base = advance(base, size, align, 0, 1, lo, hi, 0, 1)
         if choice is not None:
             base = choice[1]
-        if not fits(base, size, align, limit):
+        accepted = fits(base, size, align, limit) if fits is not None else base + size <= limit
+        if not accepted:
             return None, work
         occupied[i] = base, base + size
         offsets[i] = base
     return offsets, len(jobs)
 
 
-def _sweep(jobs: list[_Job], limit: int, reverse: bool, fits=_decisions.Fits) -> _Attempt:
+def _sweep(jobs: list[_Job], limit: int, reverse: bool, fits=None) -> _Attempt:
     """Schedule by time, using coalesced address gaps instead of overlap edges."""
     # Use the same half-open sweep on reflected lifetimes in the reverse pass.
     events = sorted(((-end if reverse else start), -align, -size, i)
@@ -133,7 +134,7 @@ def _sweep(jobs: list[_Job], limit: int, reverse: bool, fits=_decisions.Fits) ->
         # any alignment padding. Missing a tighter fit is a heuristic failure.
         for length, lo in gaps[pos:pos + 8]:
             base = _decisions.Grid(0, lo, align)
-            if fits(base, size, align, lo + length):
+            if (fits(base, size, align, lo + length) if fits is not None else base + size <= lo + length):
                 break
         else:
             pos = bisect_left(gaps, (_decisions.GuaranteedWidth(size, align), 0))
@@ -141,7 +142,7 @@ def _sweep(jobs: list[_Job], limit: int, reverse: bool, fits=_decisions.Fits) ->
                 return None, work
             length, lo = gaps[pos]
             base = _decisions.Grid(0, lo, align)
-            if not fits(base, size, align, lo + length):
+            if fits is not None and not fits(base, size, align, lo + length):
                 return None, work
         remove(lo, lo + length)
         add(lo, base)
@@ -182,8 +183,8 @@ def _rows(instance: Instance, offsets: list[int] | None) -> Placement | None:
             for b, offset in zip(instance.buffers, offsets, strict=True)]
 
 
-def greedy(instance: Instance, limit: int, advance=_decisions.Advance, fits=_decisions.Fits) -> Placement | None:
-    """One pass on a validated simple-interval instance from _search.greedy."""
+def evaluate(instance: Instance, limit: int, advance, fits) -> Placement | None:
+    """Run the optional HoldFast evaluator on a large input for comparison."""
     jobs = [(*b.intervals[0], b.size, b.alignment) for b in instance.buffers]
     graph = _neighbors(jobs)
     if graph is None:

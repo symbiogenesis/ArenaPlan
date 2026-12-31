@@ -36,10 +36,10 @@ class LargeIntervals(unittest.TestCase):
                     for size, align in ((3, 1), (2, 4))]
             instance = _case(jobs)
             limit = 5 * unit
-            self.assertIsNone(large.greedy(instance, limit))
-            with patch.object(_search, "_interval_greedy", side_effect=AssertionError("quadratic first fit")):
-                result = ap.solve(instance, auto=True, mode="limited", pool_limits={"p": limit},
-                                  work_budget=1 + len(jobs))
+            with patch.object(large, "_neighbors", side_effect=AssertionError("unexpected host graph")):
+                self.assertIsNone(_search.greedy(instance, {"p": limit}))
+            result = ap.solve(instance, auto=True, mode="limited", pool_limits={"p": limit},
+                              work_budget=1 + len(jobs))
             self.assertEqual(result["evidence"]["selected_candidate"], "large-intervals")
             self.assertEqual(ap.pool_heights(instance, result["placement"]), {"p": limit})
 
@@ -47,7 +47,8 @@ class LargeIntervals(unittest.TestCase):
         jobs = [(0, 1, size, align) for _ in range(500) for size, align in ((3, 1), (2, 4))]
         instance = _case(jobs)
         self.assertIsNone(large._neighbors(jobs))
-        control = large.greedy(instance, 4000)
+        with patch.object(large, "_sweep", side_effect=AssertionError("unexpected host sweep")):
+            control = _search.greedy(instance, {"p": 4000})
         candidate, work = large.propose(instance, 2500, 3200, len(jobs))
         self.assertEqual(work, len(jobs))
         self.assertFalse(ap.check_placement(instance, candidate))
@@ -86,8 +87,16 @@ class LargeIntervals(unittest.TestCase):
                 start = rng.randrange(300)
                 jobs.append((start, start + rng.randint(1, 30), rng.randint(1, 42), rng.randint(1, 14)))
             instance = _case(jobs)
-            for cap in (320, 2000):
-                self.assertEqual(large.greedy(instance, cap), _search._interval_greedy(instance, cap))
+            # Compare native first fit with an independent graph pass, including
+            # a batch above the 512-row cutoff and disjoint lifetime copies.
+            doubled = jobs + [(a + 400, b + 400, n, s) for a, b, n, s in jobs]
+            for batch in (jobs, doubled):
+                model = _case(batch)
+                adjacent, _, _ = large._neighbors(batch)
+                order = sorted(range(len(batch)), key=lambda i: -batch[i][2])
+                for cap in (320, 2000):
+                    offsets, _ = large._fill(batch, order, adjacent, cap, False)
+                    self.assertEqual(large._rows(model, offsets), _search.greedy(model, {"p": cap}))
             for reverse in (False, True):
                 offsets, _ = large._sweep(jobs, 2000, reverse)
                 self.assertLessEqual(ap.pool_heights(instance, large._rows(instance, offsets))["p"], 2000)

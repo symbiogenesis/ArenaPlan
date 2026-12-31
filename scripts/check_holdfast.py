@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare evaluated, offline and native HoldFast interval first fit on a portable ArenaPlan instance."""
+"""Compare evaluated, packaged and freshly compiled HoldFast interval first fit."""
 
 import argparse
 import json
@@ -285,7 +285,7 @@ def compare(instance: Instance, candidate: Callable[[Instance], Placement]) -> P
         placement = None
     expected = _search.greedy(instance, {p.id: p.capacity for p in instance.pools})
     if placement != expected:
-        raise ValueError(f"{instance.name}: HoldFast {placement!r} differs from offline bindings {expected!r}")
+        raise ValueError(f"{instance.name}: HoldFast {placement!r} differs from packaged first fit {expected!r}")
     return placement
 
 

@@ -54,7 +54,7 @@ def finite_replay(evaluated, native):
     for instance in small_instances():
         expected = enumerate_slots(instance)
         if _search.greedy(instance, {"p": instance.pools[0].capacity}) != expected:
-            raise ValueError(f"offline binding changed first fit on {instance!r}")
+            raise ValueError(f"packaged native first fit differs from slot enumeration on {instance!r}")
         require_result(instance, evaluated, expected)
         require_result(instance, native, expected)
         feasible += expected is not None
@@ -308,7 +308,7 @@ def wide_orders(native: NativeHoldFastCandidate) -> int:
         actual = None if rows is None else [r["offset"] for r in rows[-2:]]
         if actual != tail:
             raise ValueError(f"wide sweep reference changed: {actual}")
-        with patch.object(_search, "_intervals", side_effect=AssertionError("host fallback")):
+        with patch.object(_search, "_interval_greedy", side_effect=AssertionError("packaged fallback")):
             require_result(instance, native, rows)
         checked += 1
 
@@ -454,7 +454,7 @@ def qualify(root, compiler, evaluated, native, prove):
         expected = [{"id": str(i), "pool": "p", "offset": i} for i in range(count)]
         require_result(many, native, expected)
         if _search.greedy(many, {"p": count}) != expected:
-            raise ValueError(f"offline placement changed for {count} simultaneous buffers")
+            raise ValueError(f"packaged placement changed for {count} simultaneous buffers")
     mixed = mixed_orders(native)
     limits = graph_limits(native)
     probes = dense_probes(native)

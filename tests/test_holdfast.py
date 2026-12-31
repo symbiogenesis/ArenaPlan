@@ -31,6 +31,19 @@ def _stub(*values):
 
 
 class TestHoldFast(unittest.TestCase):
+    def test_native_lowering_inputs(self):
+        from hashlib import sha256
+
+        from scripts import generate_native
+
+        for source, output in (("first_fit_u64.hf", "first_fit.c"), ("sweep.hf", "sweep.c")):
+            digest = sha256((generate_native.SOURCES / source).read_bytes()).hexdigest()
+            generated = (generate_native.NATIVE / output).read_text(encoding="utf-8")
+            self.assertIn(f"/* {source} SHA256 {digest} */", generated)
+        with patch.object(generate_native, "render", return_value={"first_fit.c": b"stale"}):
+            with self.assertRaisesRegex(ValueError, "stale first_fit.c"):
+                generate_native.check(EXAMPLES)
+
     def test_packaged_binding_inputs_and_grid(self):
         from hashlib import sha256
 
@@ -77,6 +90,14 @@ class TestHoldFast(unittest.TestCase):
         for wrong in (_stub(False), _stub(True, 4, True, 7, 7, True)):
             with self.assertRaisesRegex(ValueError, "differs"):
                 check_holdfast.compare(PIPELINE, wrong)
+
+    def test_large_evaluator_checks_an_out_of_bounds_fit(self):
+        # Every interval is disjoint, but even the first buffer is too big.
+        row = PIPELINE.buffers[0]
+        items = tuple(replace(row, id=str(i), intervals=((i, i + 1),)) for i in range(513))
+        case = replace(PIPELINE, buffers=items, pools=(replace(PIPELINE.pools[0], capacity=1),))
+        with self.assertRaisesRegex(PlannerError, "out-of-bounds"):
+            _stub(True)(case)
 
     def test_refuse_unsupported_before_evaluation(self):
         a, b, c = PIPELINE.buffers
@@ -388,9 +409,14 @@ class TestHoldFast(unittest.TestCase):
             self.assertEqual(result["evidence"]["search_work"], 0)
 
     def test_qualification_corpus_and_oracle(self):
+        from arenaplan import _search
+
         cases = list(qualify_holdfast.small_instances())
         self.assertEqual(len(set(cases)), 10368)
         self.assertEqual(len(cases), 10368)
+        for instance in cases:
+            self.assertEqual(_search.greedy(instance, {"p": instance.pools[0].capacity}),
+                             qualify_holdfast.enumerate_slots(instance))
         self.assertEqual(qualify_holdfast.enumerate_slots(PIPELINE),
                          _stub(True, 4, True, 0, True)(PIPELINE))
         self.assertIsNone(qualify_holdfast.enumerate_slots(cases[0]))

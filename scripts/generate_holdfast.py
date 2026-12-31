@@ -13,7 +13,7 @@ if __name__ == "__main__":
 
 PACKAGE = ROOT / "arenaplan"
 OUTPUT = PACKAGE / "_decisions.py"
-INPUTS = ("first_fit.hf", "search.hf", "credit.hf")
+INPUTS = ("search.hf", "credit.hf")
 
 
 def render(compiler) -> bytes:

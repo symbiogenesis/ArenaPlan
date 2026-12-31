@@ -6,7 +6,7 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-from arenaplan import _search, check_placement, parse_instance, solve
+from arenaplan import _holdfast, _search, check_placement, parse_instance, plan, solve
 
 
 def _case(specs):
@@ -19,6 +19,44 @@ def _case(specs):
 
 
 class TestIntervalGreedy(unittest.TestCase):
+    def test_one_native_frame_respects_the_budget_and_limit(self):
+        instance = _case([(0, 1, 3, 1), (0, 1, 2, 1)])
+        with patch.object(_holdfast, "place", wraps=_holdfast.place) as call:
+            solve(instance, work_budget=0)
+            call.assert_not_called()
+            result = solve(instance, mode="limited", pool_limits={"p": 5}, work_budget=1)
+            call.assert_called_once_with(instance.buffers, 5)
+        self.assertEqual(result["evidence"]["search_work"], 1)
+        self.assertEqual(result["evidence"]["selected_candidate"], "greedy")
+
+    def test_refused_native_output_retains_the_baseline(self):
+        instance = _case([(0, 1, 3, 1), (0, 1, 2, 1)])
+        baseline = [{"id": "0", "pool": "p", "offset": 0}, {"id": "1", "pool": "p", "offset": 4}]
+        for offsets in (None, (0, 0), (0,), (0, 1 << 63)):
+            with patch.object(_holdfast, "place", return_value=offsets):
+                result = plan(instance, baseline, work_budget=1)
+                self.assertEqual(result["placement"], baseline)
+                self.assertEqual(result["evidence"]["rejected"][0]["candidate"], "greedy")
+
+    def test_native_frame_boundaries(self):
+        row = _case([(0, 1, 1, 1)]).buffers[0]
+        self.assertEqual(_holdfast.place((), 0), ())
+        for n in (512, 513, 640, 16384, 16385):
+            self.assertEqual(_holdfast.place((row,) * n, n), tuple(range(n)))
+            self.assertIsNone(_holdfast.place((row,) * n, n - 1))
+        for invalid in (replace(row, intervals=()), replace(row, intervals=((0,),)),
+                        replace(row, size=0), replace(row, alignment=0), replace(row, size=1 << 63)):
+            with self.assertRaises(ValueError):
+                _holdfast.place((invalid,), 10)
+        for value in (-1, 1 << 64):
+            with self.assertRaises((ValueError, OverflowError)):
+                _holdfast.place((replace(row, size=value),), 10)
+        maximum = (1 << 63) - 1
+        # Rounding the second base up to a multiple of maximum-1 overflows
+        # the signed range. Adding its size overflows u64 as well.
+        self.assertIsNone(_holdfast.place((replace(row, size=maximum),
+                                          replace(row, size=5, alignment=maximum - 1)), maximum))
+
     def test_deferred_domains_match_general_search_across_cutoffs(self):
         rng = random.Random(951)  # noqa: S311 - deterministic test cases
         for _ in range(35):

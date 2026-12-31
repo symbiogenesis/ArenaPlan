@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Optional interval first fit using evaluated or compiled HoldFast decisions."""
 
+from bisect import insort
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import import_module
@@ -286,8 +287,28 @@ def _place(instance: Instance, advance: Callable[..., int], fits_slot: Callable[
             raise PlannerError("HoldFast accepted an out-of-bounds placement")
         return fits
 
-    rows = _search._intervals(instance, instance.pools[0].capacity, checked_advance, checked_fit)
-    return _checked(instance, rows)
+    # This explicit toolchain evaluator is a differential oracle. Only the
+    # requested HoldFast evaluator supplies its advance and fit decisions.
+    pool, = instance.pools
+    if len(instance.buffers) > _search.INTERVAL_LIMIT:
+        from .. import _large_intervals
+
+        return _checked(instance, _large_intervals.evaluate(instance, pool.capacity, checked_advance, checked_fit))
+    placed = []
+    offsets = {}
+    for b in sorted(instance.buffers, key=lambda b: b.size, reverse=True):
+        start, end = b.intervals[0]
+        base = 0
+        for left, right, t, u in placed:
+            if base + b.size <= left:
+                break
+            base = checked_advance(base, b.size, b.alignment, start, end, left, right, t, u)
+        if not checked_fit(base, b.size, b.alignment, pool.capacity):
+            raise NoFit(f"HoldFast first fit exhausted capacity at {b.id}")
+        insort(placed, (base, base + b.size, start, end))
+        offsets[b.id] = base
+    return _checked(instance, [{"id": b.id, "pool": pool.id, "offset": offsets[b.id]}
+                               for b in instance.buffers])
 
 
 def _checked(instance: Instance, rows: Placement | None) -> Placement:

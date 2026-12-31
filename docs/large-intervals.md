@@ -8,11 +8,11 @@ The ordinary placement checker validates each proposed layout.
 
 ## Automatic search
 
-Above 512 buffers the first greedy attempt counts overlaps by sweeping time.
-A release precedes an acquisition at a shared tick. With at most 200,000
-overlapping pairs, the planner stores each buffer's neighbors and reproduces
-size-first placement by consulting only those neighbors. Denser inputs use
-a forward time sweep without storing the overlap graph.
+Above 512 buffers the [native HoldFast pass](search.md#native-first-fit)
+sorts start times and counts overlapping pairs. With at most 200,000
+pairs, it records one directed edge per pair and scans only previously
+placed neighbors. Denser inputs use a forward time sweep. Releases
+precede acquisitions at a shared tick.
 
 After [contour packing](search.md#automatic-interval-packing), automatic
 search can try additional passes on 257–16,384 buffers. The

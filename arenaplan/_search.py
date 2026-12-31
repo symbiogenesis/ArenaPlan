@@ -5,7 +5,6 @@ Only search uses this domain reduction. Independent replay enumerates the
 original buffers (including views) and checks the original constraints.
 """
 
-from bisect import insort
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from itertools import combinations
@@ -23,6 +22,12 @@ from .core import (
     _needs_packing,
 )
 lazy from . import _clique, _large_intervals, _packing, _pool_bounds
+
+try:
+    from . import _holdfast
+except ImportError as error:
+    raise ImportError("ArenaPlan requires the native HoldFast extension. "
+                      "In a source checkout, build it with 'python -m pip install -e .'.") from error
 
 INTERVAL_LIMIT = 512
 type _Subset = Callable[[list[Buffer], Pool], int]
@@ -184,38 +189,20 @@ def _simple_intervals(instance: Instance) -> bool:
                     for b in instance.buffers))
 
 
-def _interval_greedy(instance: Instance, limit: int, advance: Callable[..., int] = _decisions.Advance,
-                     fits: Callable[..., bool] = _decisions.Fits) -> Placement | None:
-    """Keep spans sorted once. A large enough gap ends the scan even across disjoint lifetimes."""
+def _interval_greedy(instance: Instance, limit: int) -> Placement | None:
+    """One native call for the complete batch. The caller checks every returned row."""
+    offsets = _holdfast.place(instance.buffers, limit)
+    if offsets is None:
+        return None
     pool = instance.pools[0].id
-    placed: list[tuple[int, int, int, int]] = []
-    offsets = {}
-    for b in sorted(instance.buffers, key=lambda b: b.size, reverse=True):
-        start, end = b.intervals[0]
-        base = 0
-        size, step = b.size, b.alignment
-        for left, right, t, u in placed:
-            if _decisions.Gap(base, size, left):
-                break
-            base = advance(base, size, step, start, end, left, right, t, u)
-        if not fits(base, size, step, limit):
-            return None
-        insort(placed, (base, base + size, start, end))
-        offsets[b.id] = base
-    return [{"id": b.id, "pool": pool, "offset": offsets[b.id]} for b in instance.buffers]
-
-
-def _intervals(instance: Instance, limit: int, advance: Callable[..., int] = _decisions.Advance,
-               fits: Callable[..., bool] = _decisions.Fits) -> Placement | None:
-    if len(instance.buffers) > INTERVAL_LIMIT:
-        return _large_intervals.greedy(instance, limit, advance, fits)
-    return _interval_greedy(instance, limit, advance, fits)
+    return [{"id": b.id, "pool": pool, "offset": offset}
+            for b, offset in zip(instance.buffers, offsets, strict=True)]
 
 
 def greedy(instance: Instance, limits: dict[str, int]) -> Placement | None:
     """Propose one complete layout without scanning offsets. Caller checks it."""
     if _simple_intervals(instance):
-        return _intervals(instance, limits[instance.pools[0].id])
+        return _interval_greedy(instance, limits[instance.pools[0].id])
     pools = {p.id: p for p in instance.pools}
     if any(p.reserved and p.reserved[-1][1] > limits[p.id] for p in instance.pools):
         return None

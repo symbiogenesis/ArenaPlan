@@ -41,7 +41,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--holdfast-root", type=Path,
                         help="try interval first fit with a trusted HoldFast checkout")
     result.add_argument("--holdfast-native", action="store_true",
-                        help="compile first fit with HoldFast and cc on LP64 Linux or WSL")
+                        help="rebuild native kernels from the supplied checkout for comparison on LP64 Linux")
     result.add_argument("--contract", type=Path, help="bounded component contract JSON")
     result.add_argument("--resource-budget", type=Path,
                         help="resource contract JSON including placement, budgets and event costs")
@@ -88,6 +88,7 @@ def source_identity() -> dict[str, str]:
              "holdfast/sweep.hf", "holdfast/subset.hf", "holdfast/finite.hf",
              "holdfast/credit.hf", "proofs/Credit.hf", "proofs/FirstFit.hf", "proofs/Search.hf",
              "certificates.py", "_bitcnf.py", "native/certificates/checker_main.cpp",
+             "native/module.c", "native/holdfast.h", "native/holdfast_runtime.h", "native/first_fit.c", "native/sweep.c",
              "native/tflm_demo.cpp", "native/tflm_checked_plan.h")
     return {f"arenaplan/{name}": hashlib.sha256((package / name).read_bytes()).hexdigest()
             for name in names}
