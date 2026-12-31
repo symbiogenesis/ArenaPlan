@@ -16,7 +16,7 @@ decisions alone. Optional implementations are marked `skipped`. The
 half-open times and explicit conflicts, pin refusal, and disagreement reports.
 
 For the full comparison, prepare a trusted sibling HoldFast checkout with
-[its native prerequisites](https://github.com/symbiogenesis/HoldFast/blob/a2e4324b80bf990756b680ef734391a944af3c00/tools/README.md#native-tooling),
+[its native prerequisites](https://github.com/symbiogenesis/HoldFast/blob/960c011089c7212052b01f32734068ed5b795fc7/tools/README.md#native-tooling),
 the pinned parser and Rocq switches, C11 and C++17 compilers, and a
 TFLite Micro tree containing the license and two headers named in
 [the pin manifest](../arenaplan/native/interfaces.json). The driver

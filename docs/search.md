@@ -69,8 +69,8 @@ next gap fits. Above 512 buffers, all three paths use the same
 covers the translated decisions. The [separate placement comparison](cross-check.md) exercises
 HoldFast's existing checker.
 
-Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/a2e4324b80bf990756b680ef734391a944af3c00)
-with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/a2e4324b80bf990756b680ef734391a944af3c00/tools/README.md#native-tooling).
+Use a trusted [HoldFast checkout](https://github.com/symbiogenesis/HoldFast/tree/960c011089c7212052b01f32734068ed5b795fc7)
+with Python 3.15.3 and its [native parser prerequisites](https://github.com/symbiogenesis/HoldFast/blob/960c011089c7212052b01f32734068ed5b795fc7/tools/README.md#native-tooling).
 The driver imports Python code from that checkout. From ArenaPlan on
 Windows with WSL configured, run
 
@@ -290,8 +290,8 @@ large sizes, non-power-of-two alignments and the group limits.
 
 Use the [native environment](#native-first-fit) and run the entire check
 with a trusted HoldFast checkout. The reference revision for this command
-is [a2e4324b](https://github.com/symbiogenesis/HoldFast/tree/a2e4324b80bf990756b680ef734391a944af3c00).
-HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/a2e4324b80bf990756b680ef734391a944af3c00/COPYRIGHT.md)
+is [960c0110](https://github.com/symbiogenesis/HoldFast/tree/960c011089c7212052b01f32734068ed5b795fc7).
+HoldFast's [code license](https://github.com/symbiogenesis/HoldFast/blob/960c011089c7212052b01f32734068ed5b795fc7/COPYRIGHT.md)
 is Apache-2.0. Qualification checks the [compiler revision](../scripts/holdfast-revision)
 and requires a clean HoldFast `tools/` directory before import and after
 replay. To advance the pin, update that file and the checkout links,
