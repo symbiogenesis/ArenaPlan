@@ -41,6 +41,23 @@ def invoke(arguments: list[str]) -> tuple[int, dict[str, Any]]:
 
 
 class TestStructure(unittest.TestCase):
+    def test_checked_stack_uses_input_order_for_ties(self) -> None:
+        # The smaller outer buffer comes first in the input and last by ID.
+        # Both proposals attain three bytes. The stack puts that buffer at zero.
+        raw, _ = fixture([[1, 2], [0, 3]], (2, 1))
+        raw["buffers"].reverse()
+        instance = planner.parse_instance(raw)
+        with patch.object(structure.memory, "peak_load", wraps=structure.memory.peak_load) as peak:
+            result = planner.solve(instance)
+        peak.assert_called_once()
+        self.assertEqual(result["evidence"]["selected_candidate"], "two-stack")
+        self.assertEqual(result["placement"], [{"id": "object-1", "pool": "pool", "offset": 0},
+                                                {"id": "object-0", "pool": "pool", "offset": 1}])
+        direct = structure.TwoStackCandidate(max_objects=512)
+        self.assertEqual(direct(instance), result["placement"][::-1])
+        attempt = next(a for a in result["evidence"]["candidates"] if a["candidate"] == "two-stack")
+        self.assertEqual(attempt["details"], direct.last_evidence)
+
     def test_small_exact_oracle(self) -> None:
         families = ([[0, 4], [1, 3], [1, 2]], [[0, 2], [1, 3], [2, 4]],
                     [[0, 1], [1, 2], [2, 3]], [[0, 2], [0, 2], [2, 3]])
@@ -154,6 +171,11 @@ class TestStructure(unittest.TestCase):
         candidate = structure.TwoStackCandidate(max_objects=2)
         with patch.object(structure.structure, "two_stack_placement", return_value=corrupt):
             result = planner.plan(instance, baseline, candidates=(candidate,))
+            automatic = planner.solve(instance)
+        attempt = next(a for a in automatic["evidence"]["candidates"] if a["candidate"] == "two-stack")
+        self.assertEqual(attempt["status"], "rejected")
+        self.assertIn("overlap", attempt["details"]["findings"][0])
+        self.assertFalse(planner.check_placement(instance, automatic["placement"]))
         ensure(result["placement"] == baseline and bool(result["evidence"]["rejected"]),
                "corrupted structural output cannot replace the valid fallback")
         ensure(candidate.last_evidence["status"] == "rejected candidate"

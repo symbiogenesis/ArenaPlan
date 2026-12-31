@@ -78,9 +78,13 @@ class TwoStackCandidate:
 
     def __call__(self, instance: planner.Instance) -> planner.Placement:
         instance = planner._snapshot(instance)
-        return self._from_snapshot(instance, planner._digest(instance))
+        placement, _ = self._from_snapshot(instance, planner._digest(instance))
+        # Direct callers receive the original ID order. The planner ranks
+        # the checked coordinates in buffer order.
+        placement.sort(key=lambda row: row["id"])
+        return placement
 
-    def _from_snapshot(self, instance: planner.Instance, digest: str) -> planner.Placement:
+    def _from_snapshot(self, instance: planner.Instance, digest: str) -> tuple[planner.Placement, dict[str, int]]:
         self.last_evidence = {
             "method": "two-laminar-stacks", "max_objects": self.max_objects,
             "status": "unsupported", "findings": [],
@@ -93,27 +97,32 @@ class TwoStackCandidate:
             self.last_evidence["findings"] = [str(error)]
             raise
 
-    def _produce(self, instance: planner.Instance, digest: str) -> planner.Placement:
+    def _produce(self, instance: planner.Instance, digest: str) -> tuple[planner.Placement, dict[str, int]]:
         case, unit = _convert_with_unit(instance, object_limit(self.max_objects), digest)
         self.last_evidence["unit_bytes"] = unit
         colouring = structure.two_colouring(case)
         self.last_evidence["crossing_graph"] = colouring
         if not colouring["bipartite"]:
             raise planner.UnsupportedError("two-stack crossing graph is not bipartite")
-        self.last_evidence["peak_live_load"] = memory.peak_load(case, case.arenas[0].id)
-        raw = structure.two_stack_placement(case, colouring["lower"], colouring["upper"])
+        load = memory.peak_load(case, case.arenas[0].id)
+        self.last_evidence["peak_live_load"] = load
+        raw = structure.two_stack_placement(case, colouring["lower"], colouring["upper"], load=load)
         placement = [{"id": row["id"], "pool": row["arena"], "offset": row["base"]}
                      for row in raw]
-        findings = planner._check_placement(instance, placement)
+        # Release the converted model and its rows before the checker makes
+        # its own canonical copy.
+        del raw, case
+        canonical: planner.Placement = []
+        findings = planner._check_placement(instance, placement, canonical=canonical)
         if findings:
             self.last_evidence["status"] = "rejected candidate"
             raise planner.PlannerError("two-stack candidate refused: " + "; ".join(findings))
-        heights = planner._extents(instance, placement)
-        if heights[case.arenas[0].id] != self.last_evidence["peak_live_load"]:
+        heights = planner._extents(instance, canonical)
+        if heights[instance.pools[0].id] != load:
             self.last_evidence["status"] = "rejected candidate"
             raise planner.PlannerError("two-stack candidate did not attain the peak live load")
-        self.last_evidence.update(status="checked candidate", pool_heights=heights)
-        return placement
+        self.last_evidence.update(status="checked candidate", pool_heights=heights.copy())
+        return canonical, heights
 
 
 def corpus_report(*, max_objects: int) -> dict[str, Any]:

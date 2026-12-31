@@ -436,8 +436,8 @@ def _check_placement(instance: Instance, placement: object, *, canonical: Placem
         lrow, rrow = by_id[left.id], by_id[right.id]
         if lrow["pool"] != rrow["pool"]:
             continue
-        if (max(lrow["offset"], rrow["offset"]) < min(
-                lrow["offset"] + left.size, rrow["offset"] + right.size)
+        if (lrow["offset"] < rrow["offset"] + right.size
+                and rrow["offset"] < lrow["offset"] + left.size
                 and _coexist(left, right, conflicts)):
             errors.append(f"overlap: {left.id}/{right.id}")
     if not errors and canonical is not None:
@@ -531,10 +531,12 @@ def _domains(instance: Instance, limits: dict[str, int]) -> Iterator[Placement]:
 
 def _receipt(instance: Instance, status: str, placement: Placement | None,
              limits: dict[str, int], *, mode: str | None = None, digest: str | None = None,
-             **extra: object) -> dict[str, Any]:
+             checked_heights: dict[str, int] | None = None, **extra: object) -> dict[str, Any]:
     """Describe an already checked placement on the operation's private snapshot."""
     if mode is None:
         mode = "global" if limits == _limits(instance, None) else "limited"
+    if placement is not None and checked_heights is None:
+        checked_heights = _extents(instance, placement)
     return {"status": status, "claim_version": CLAIM_VERSION, "instance_digest": digest or _digest(instance),
             "model": MODEL, "checker_version": CHECKER_VERSION,
             "objective": {"metric": "sum-pool-extents-in-bytes", "pool_limits": dict(limits), "mode": mode,
@@ -549,7 +551,7 @@ def _receipt(instance: Instance, status: str, placement: Placement | None,
                                "no proof of Python implementation, source or target refinement"
                                if status in {"checked optimal", "checked infeasible"} else
                                "independent Python feasibility checker; no source or target refinement"),
-            "pool_heights": _extents(instance, placement) if placement is not None else None,
+            "pool_heights": checked_heights,
             **extra}
 
 
@@ -1095,28 +1097,31 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
         record: dict[str, Any] = {"candidate": label, "eligible": True, "work": work}
         attempts.append(record)
         try:
-            if internal and isinstance(generator, TwoStackCandidate):
-                candidate = generator._from_snapshot(instance, digest)
-            elif label == "holdfast-native" and type(generator) is CheckoutCandidate:
-                from .holdfast import load_native
-
-                native = load_native(generator.root)
-                native_subset = native.subset
-                native_finite = native.finite
-                candidate = native(_snapshot(instance))
-            elif callable(generator):
-                candidate = generator(instance if internal else _snapshot(instance))
+            if internal and type(generator) is TwoStackCandidate:
+                # The built-in constructor runs this same checker on our
+                # snapshot. Keep its checked rows in input order for ranking.
+                canonical, heights = generator._from_snapshot(instance, digest)
             else:
-                candidate = generator
-            if candidate is None:
-                reject(record, ["no complete placement found"])
-                return
-            canonical: Placement = []
-            findings = _check_placement(instance, candidate, canonical=canonical)
-            if findings:
-                reject(record, findings)
-                return
-            heights = _extents(instance, canonical)
+                if label == "holdfast-native" and type(generator) is CheckoutCandidate:
+                    from .holdfast import load_native
+
+                    native = load_native(generator.root)
+                    native_subset = native.subset
+                    native_finite = native.finite
+                    candidate = native(_snapshot(instance))
+                elif callable(generator):
+                    candidate = generator(instance if internal else _snapshot(instance))
+                else:
+                    candidate = generator
+                if candidate is None:
+                    reject(record, ["no complete placement found"])
+                    return
+                canonical = []
+                findings = _check_placement(instance, candidate, canonical=canonical)
+                if findings:
+                    reject(record, findings)
+                    return
+                heights = _extents(instance, canonical)
             record["pool_heights"] = heights
             if any(h > limits[p] for p, h in heights.items()):
                 reject(record, ["componentwise pool regression" if mode == "baseline" else "pool limit exceeded"])
@@ -1233,7 +1238,7 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
         diagnostics["reuse"] = info
     scope = _baseline(retained, original, mode) if retained is not None else {}
     evidence = _receipt(instance, "checked feasible", selected, limits, mode=mode, digest=digest,
-                        **scope, **diagnostics)
+                        checked_heights=selected_heights.copy(), **scope, **diagnostics)
     if certify:
         attempt = _certify_checked(instance, selected, selected_heights, limits, replay_budget, digest=digest)
         evidence["certification"] = attempt

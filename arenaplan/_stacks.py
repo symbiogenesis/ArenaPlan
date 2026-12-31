@@ -3,6 +3,7 @@
 """Partition a crossing graph and pack two families of nested or disjoint lifetimes."""
 
 from collections import deque
+from collections.abc import Iterable
 from itertools import combinations
 from math import gcd
 from typing import Any
@@ -29,13 +30,11 @@ def crossing_pairs(case: memory.Case) -> list[tuple[str, str]]:
     return result
 
 
-def _laminar_rows(case: memory.Case) -> list[dict[str, Any]]:
-    if len(case.arenas) != 1:
-        raise memory.CaseError("laminar theorem requires one arena")
-    common_unit(case)
+def _laminar_rows(objects: Iterable[memory.Object]) -> list[dict[str, Any]]:
+    """Build one stack after checking the full family's arena and alignment."""
     stack: list[tuple[memory.Object, int]] = []
     placement: list[dict[str, Any]] = []
-    for obj in sorted(case.objects, key=lambda o: (o.start, -o.reuse, o.id)):
+    for obj in sorted(objects, key=lambda o: (o.start, -o.reuse, o.id)):
         while stack and stack[-1][0].reuse <= obj.start:
             stack.pop()
         if stack and obj.reuse > stack[-1][0].reuse:
@@ -43,7 +42,6 @@ def _laminar_rows(case: memory.Case) -> list[dict[str, Any]]:
         base = stack[-1][1] if stack else 0
         placement.append({"id": obj.id, "arena": obj.arena, "base": base})
         stack.append((obj, base + obj.size))
-    placement.sort(key=lambda row: row["id"])
     return placement
 
 
@@ -54,7 +52,11 @@ def laminar_placement(case: memory.Case) -> list[dict[str, Any]]:
     their objects consecutively. The independent checker runs after construction;
     its quadratic replay is separate from the sorting/stack algorithm's cost.
     """
-    placement = _laminar_rows(case)
+    if len(case.arenas) != 1:
+        raise memory.CaseError("laminar theorem requires one arena")
+    common_unit(case)
+    placement = _laminar_rows(case.objects)
+    placement.sort(key=lambda row: row["id"])
     errors = memory.check_placement(case, placement)
     if errors:
         raise memory.CaseError("constructed placement refused: " + "; ".join(errors))
@@ -113,13 +115,8 @@ def two_colouring(case: memory.Case) -> dict[str, Any]:
             "odd_cycle": None}
 
 
-def _subfamily(case: memory.Case, identifiers: set[str] | frozenset[str]) -> memory.Case:
-    objects = tuple(o for o in case.objects if o.id in identifiers)
-    return memory.Case(case.name, case.provenance, case.mode, case.arenas, objects)
-
-
 def two_stack_placement(case: memory.Case, lower: list[str],
-                        upper: list[str]) -> list[dict[str, Any]]:
+                        upper: list[str], *, load: int | None = None) -> list[dict[str, Any]]:
     """Stack one laminar subfamily up from the origin and the other down from the load.
 
     At any instant the lower stack occupies exactly its own load from zero and the
@@ -134,13 +131,15 @@ def two_stack_placement(case: memory.Case, lower: list[str],
     if lower_ids | upper_ids != sizes.keys() or not lower_ids.isdisjoint(upper_ids):
         raise memory.CaseError("two-stack halves must partition the family")
     arena = case.arenas[0]
-    load = memory.peak_load(case, arena.id)
+    if load is None:
+        load = memory.peak_load(case, arena.id)
     if load > arena.capacity:
         raise memory.CaseError("charged load exceeds the arena capacity")
-    placement = _laminar_rows(_subfamily(case, lower_ids))
-    placement.extend({"id": row["id"], "arena": row["arena"],
-                      "base": load - row["base"] - sizes[row["id"]]}
-                     for row in _laminar_rows(_subfamily(case, upper_ids)))
+    placement = _laminar_rows(o for o in case.objects if o.id in lower_ids)
+    if upper_ids:
+        for row in _laminar_rows(o for o in case.objects if o.id in upper_ids):
+            row["base"] = load - row["base"] - sizes[row["id"]]
+            placement.append(row)
     placement.sort(key=lambda row: row["id"])
     spans = memory.placement_spans(case, placement, label="two-stack placement refused")
     if case.objects and spans[arena.id] != load:
