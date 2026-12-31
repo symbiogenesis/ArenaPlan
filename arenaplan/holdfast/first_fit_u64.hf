@@ -644,12 +644,38 @@ private bool LinkEdges(ref Span<byte> data, usize count, usize edges)
     return true;
 }
 
+/// If the first 633 rows share a tick, they alone contribute 200028
+/// edges. The graph builder enforces the same limit for all other orders.
+private bool DenseOrders(in Span<byte> data, usize count, usize order)
+    ~> reads(data)
+{
+    if (count < 633usize)
+    {
+        return false;
+    }
+    let last = Index(in data, order.SaturatingAdd(632usize));
+    let tick = Field(in data, last, 16usize);
+    foreach (let i in 0usize..633usize)
+    {
+        let row = Index(in data, order.SaturatingAdd(i));
+        if (Field(in data, row, 24usize) <= tick)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 private usize BuildGraph(ref Span<byte> data, usize count, usize order)
     ~> writes(data)
 {
     var usize edges = 0usize;
     foreach (let i in 0usize..count)
     {
+        if (i == 0usize && DenseOrders(in data, count, order))
+        {
+            return 200001usize;
+        }
         let total = AddNeighbors(ref data, count, order, i, edges);
         if (total > 200000usize)
         {

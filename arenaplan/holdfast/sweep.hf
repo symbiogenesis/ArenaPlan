@@ -250,38 +250,95 @@ private usize Lower(in Span<byte> data, usize count, usize gaps, u64 capacity, u
     return low;
 }
 
+/// Slide the gap suffix by one index, preserving its encoded bytes.
+/// The ranges overlap. Walk backward for insertion and forward for removal.
+private bool Slide(ref Span<byte> data, usize slot, usize steps, bool insert)
+    ~> writes(data)
+{
+    let stride = if (data.Length <= 2583040usize) 4usize else 8usize;
+    let base = slot.SaturatingMul(stride);
+    foreach (let k in 0usize..steps)
+    {
+        let index = if (insert) steps.WrappingSub(1usize).WrappingSub(k) else k;
+        let lo = base.WrappingAdd(index.WrappingMul(stride));
+        let hi = lo.WrappingAdd(stride);
+        let dst = if (insert) hi else lo;
+        let src = if (insert) lo else hi;
+        if (stride == 4usize && data.CanRead && data.CanWrite && dst < 0x1000000000000000usize && dst + 4usize <= data.Length &&
+            src < 0x1000000000000000usize && src + 4usize <= data.Length)
+        {
+            let source = data.Slice(src, 4usize);
+            let a = source[0usize];
+            let b = source[1usize];
+            let c = source[2usize];
+            let d = source[3usize];
+            var dest = data.Slice(dst, 4usize);
+            dest[0usize] = a;
+            dest[1usize] = b;
+            dest[2usize] = c;
+            dest[3usize] = d;
+        }
+        else if (stride == 8usize && data.CanRead && data.CanWrite && dst < 0x1000000000000000usize && dst + 8usize <= data.Length &&
+                 src < 0x1000000000000000usize && src + 8usize <= data.Length)
+        {
+            let sourceWide = data.Slice(src, 8usize);
+            let aWide = sourceWide[0usize];
+            let bWide = sourceWide[1usize];
+            let cWide = sourceWide[2usize];
+            let dWide = sourceWide[3usize];
+            let eWide = sourceWide[4usize];
+            let fWide = sourceWide[5usize];
+            let gWide = sourceWide[6usize];
+            let hWide = sourceWide[7usize];
+            var destWide = data.Slice(dst, 8usize);
+            destWide[0usize] = aWide;
+            destWide[1usize] = bWide;
+            destWide[2usize] = cWide;
+            destWide[3usize] = dWide;
+            destWide[4usize] = eWide;
+            destWide[5usize] = fWide;
+            destWide[6usize] = gWide;
+            destWide[7usize] = hWide;
+        }
+        else
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 private usize Shift(ref Span<byte> data, usize count, usize gaps, usize pos, usize left, bool insert)
     ~> writes(data)
 {
-    let steps = gaps.SaturatingSub(pos).SaturatingAdd(1usize);
-    foreach (let k in 0usize..steps)
+    if (pos == 0xffffffffffffffffusize)
     {
-        if (pos == 0xffffffffffffffffusize)
-        {
-            return gaps;
-        }
-        if (pos > gaps || gaps > 16384usize)
-        {
-            return Invalid(count);
-        }
-        let at = if (insert) gaps.SaturatingSub(k) else pos.SaturatingAdd(k);
-        let src = if (insert) at.SaturatingSub(1usize) else at.SaturatingAdd(1usize);
-        let dst = Gap(count, at);
-        if (!insert && src == gaps)
-        {
-            return gaps.SaturatingSub(1usize);
-        }
-        let value = if (insert && at == pos) left else Index(in data, Gap(count, src));
-        if (data.CanRead && data.CanWrite && dst < 0x1000000000000000usize && dst * 4usize + 4usize <= data.Length)
-        {
-            SetIndex(ref data, dst, value);
-        }
-        else
+        return gaps;
+    }
+    if (pos > gaps || gaps > 16384usize || (!insert && pos == gaps))
+    {
+        return Invalid(count);
+    }
+    let slot = Gap(count, pos);
+    let size = gaps.SaturatingSub(pos).SaturatingAdd(if (insert) 1usize else 0usize);
+    if (size > 1usize)
+    {
+        let ok = Slide(ref data, slot, size.SaturatingSub(1usize), insert);
+        if (!ok)
         {
             return Invalid(count);
         }
     }
-    return gaps.SaturatingAdd(1usize);
+    if (!insert)
+    {
+        return gaps.SaturatingSub(1usize);
+    }
+    if (data.CanRead && data.CanWrite && slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length)
+    {
+        SetIndex(ref data, slot, left);
+        return gaps.SaturatingAdd(1usize);
+    }
+    return Invalid(count);
 }
 
 private usize Position(in Span<byte> data, usize count, usize gaps, u64 capacity, usize left, bool insert)

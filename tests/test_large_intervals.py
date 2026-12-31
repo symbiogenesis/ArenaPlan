@@ -70,6 +70,22 @@ class LargeIntervals(unittest.TestCase):
             self.assertEqual((offsets[0], offsets[-1]), (0, 0))
             self.assertFalse(ap.check_placement(instance, large._rows(instance, offsets)))
 
+    def test_dense_gap_shifts_match_independent_sweep_at_both_index_widths(self):
+        # The first 633 rows share a tick. Mixed alignment leaves holes at
+        # both ends of the free list. Later rows split and merge those holes.
+        rng = random.Random(182)  # noqa: S311 - fixed regression inputs
+        for count in (633, 16384, 16385):
+            jobs = []
+            for i in range(count):
+                start = i // 633
+                jobs.append((start, start + rng.randint(1, 4), rng.randint(1, 1024),
+                             rng.choice((1, 2, 3, 4, 8, 13, 16, 256))))
+            model = _case(jobs)
+            limit = sum(size + align - 1 for _, _, size, align in jobs)
+            expected, _ = large._sweep(jobs, limit, False)
+            self.assertIsNotNone(expected)
+            self.assertEqual(_search.greedy(model, {"p": limit}), large._rows(model, expected))
+
     def test_neighbor_sweep_matches_half_open_intersections(self):
         jobs = [(0, 2, 4, 1), (2, 3, 2, 1), (1, 5, 3, 1), (2, 4, 1, 1), (4, 5, 8, 1)]
         graph, pressure, edges = large._neighbors(jobs)

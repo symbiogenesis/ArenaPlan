@@ -249,6 +249,12 @@ starts strictly before its end. Each pair contributes one directed edge
 to the buffer that will be placed second. The next pass replaces the
 destination with a link to the previous edge for that buffer.
 
+When the first 633 rows in start order share a tick, they already account
+for 200,028 overlapping pairs. HoldFast can switch directly to the time
+sweep without writing any edges. It tests the other end of every lifetime
+against the 633rd start using the half-open interval rule. Otherwise the
+graph builder switches to the sweep on the 200,001st pair.
+
 The planner then sorts rows by decreasing size and original index. For each
 row it sorts only the already placed blockers by address and scans their
 gaps. A candidate is checked before it can block a later row. The return
@@ -267,6 +273,9 @@ its predecessor and indexed by width and address. Binary search finds the
 first hole of sufficient width. After eight failed alignment probes, the
 search jumps to the first hole that can absorb the worst padding. Each
 release coalesces both neighboring holes before the next acquisition.
+Insertions shift the affected index entries backward from the end of the
+list. Removals copy forward from the next slot. Both operations copy the
+encoded bytes directly, preserving the index order at either word width.
 
 Above 16,384 buffers both placement strategies use 64-bit indices.
 HoldFast computes the required frame size. Each row takes 40 bytes plus
