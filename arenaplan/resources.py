@@ -208,32 +208,24 @@ def replay_resources(raw: object, report: object) -> list[str]:
 
 
 def emit_resource_certificate(raw: object, *, max_work: int = 1000000) -> str:
-    """Emit kernel-replayable finite credit and deadline facts from fresh analysis.
+    """Emit a HoldFast proof client from a freshly checked resource contract.
 
-    This is an optional host artifact: no compiler is invoked and no target code
-    consumes the text. Hashes bind its normalized source/report; the finite facts
-    do not prove that source extraction or the supplied timing bounds are sound.
+    This host artifact binds the normalized input and report. It leaves
+    source extraction and the supplied timing bounds as assumptions.
     """
-    return _render_certificates(analyze_resources(raw, max_work=max_work))["rocq_source"]
+    return _render_certificate(analyze_resources(raw, max_work=max_work))
 
 
-def emit_holdfast_certificate(raw: object, *, max_work: int = 1000000) -> str:
-    """Emit a finite HoldFast client for fresh backing, credit and deadline checks."""
-    return _render_certificates(analyze_resources(raw, max_work=max_work))["holdfast_source"]
+emit_holdfast_certificate = emit_resource_certificate
 
 
-def _render_certificates(report: dict[str, Any]) -> dict[str, str]:
+def _render_certificate(report: dict[str, Any]) -> str:
     """Render only the fresh analysis produced by the library or CLI entry point."""
     if report["errors"]:
         raise ResourceError("cannot certify a refused resource contract")
     identity = f"Input SHA256: {report['input_sha256']}; report SHA256: {_digest(report)}."
     client = ["// SPDX-License-Identifier: Apache-2.0", f"// {identity}",
               "module ResourceClient;", "import MemoryPlannerResources;"]
-    lines = ["(* SPDX-License-Identifier: Apache-2.0 *)",
-             f"(* {identity} *)",
-             "(* Finite credit/deadline replay; source and target refinement are assumptions. *)",
-             "From Stdlib Require Import List NArith.", "Require Import MemoryPlannerResources.",
-             "Import ListNotations.", "Local Open Scope N_scope."]
     for index, pool in enumerate(report["pools"]):
         credits = list(map(str, pool["slot_credits"]))
         overhead, reserved = pool["overhead_bytes"], pool["reserved_bytes"]
@@ -241,9 +233,6 @@ def _render_certificates(report: dict[str, Any]) -> dict[str, str]:
                        f"    ensures {pool['layout_span']} + {overhead} <= {reserved} &&",
                        f"        Sum(Items({', '.join(credits)})) + {overhead} <= {reserved}",
                        "    proof by Steps(Reduce(), Logic());"])
-        lines.extend([f"Example backing_{index} : {pool['layout_span']} + {overhead} <= {reserved} /\\",
-                      f"  fold_right N.add {overhead} [{'; '.join(credits)}] <= {reserved}.",
-                      "Proof. split; apply N.leb_le; vm_compute; reflexivity. Qed."])
     serial = 0
     for path in report["paths"]:
         for meter in path["meters"]:
@@ -255,21 +244,14 @@ def _render_certificates(report: dict[str, Any]) -> dict[str, str]:
                            f"    ensures required_credit(events_{serial}()) == {amount} &&",
                            f"        run_credit(events_{serial}(), {amount}) == Some({amount})",
                            "    proof by Evaluate();"])
-            actions = "; ".join(f"{op} {n}" for op, n in events)
-            lines.extend([f"Definition events_{serial} : list CreditEvent := [{actions}].",
-                          f"Example credit_{serial} : required_credit events_{serial} = {amount} /\\",
-                          f"  run_credit events_{serial} {amount} = Some {amount}.",
-                          "Proof. split; vm_compute; reflexivity. Qed."])
             serial += 1
         for release in path["releases"]:
             costs = list(map(str, release["step_bounds"]))
             client.extend([f"public theorem deadline_{serial}()",
                            f"    ensures sum_ticks(Items({', '.join(costs)})) <= {report['reuse_deadline']}",
                            "    proof by Steps(Reduce(), Arithmetic());"])
-            lines.extend([f"Example deadline_{serial} : sum_ticks [{'; '.join(costs)}] <= {report['reuse_deadline']}.",
-                          "Proof. apply N.leb_le. vm_compute. reflexivity. Qed."])
             serial += 1
-    return {"holdfast_source": "\n".join(client) + "\n", "rocq_source": "\n".join(lines) + "\n"}
+    return "\n".join(client) + "\n"
 
 
 def demo_resources(*, compact: bool = False) -> dict[str, Any]:

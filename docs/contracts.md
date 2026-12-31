@@ -56,13 +56,12 @@ need 16 MiB of scratch and 64 bytes of overhead. Each release can take up
 to 11 synthetic ticks. The Python helper still accepts `compact=True`
 for small fixtures.
 
-The `resource-proof` action emits `holdfast_source` for replay and retains
-`rocq_source` for consumers of the original format. Both come from one
-fresh analysis and carry the input and report hashes. The library exposes
-`arenaplan.resources.emit_holdfast_certificate(raw)` and keeps
-`emit_resource_certificate(raw)` for the original format. A refused
-contract yields neither certificate. Generation alone leaves kernel
-checking to the [replay step](#replay-the-holdfast-models).
+The `resource-proof` action returns a HoldFast client in `holdfast_source`.
+The library entry point `arenaplan.resources.emit_resource_certificate(raw)`
+and its alias `emit_holdfast_certificate(raw)` return the same text. Each
+call analyzes the input afresh and binds the input and report hashes.
+A refused contract yields no certificate. Check the client with the
+[replay command](#replay-the-holdfast-models).
 
 Pass a JSON file with `--resource-budget FILE` to either command.
 [demo_resources](../arenaplan/resources.py) gives the complete input shape.
@@ -120,12 +119,12 @@ uv run --project "$HF/tools" --locked --no-dev python scripts/check_holdfast.py 
 The [model check](../scripts/check_holdfast.py) verifies the revision and
 compiler checkout before and after replay. HoldFast elaborates the five
 models and generated placement, query and resource clients from surface
-syntax. Each of the two built-in resource clients must contain one theorem
-per pool, meter and release in report order. Rocq 9.3.1 checks the proof
-terms and the compatibility client. The check audits every theorem in
-both clients for assumptions and verifies the units independently with
-rocqchk. The trusted boundary includes HoldFast elaboration, the
-mathematical library mapping and translation of input data. Passing this check also requires an example
+syntax. The built-in resource client must contain one theorem per pool,
+meter and release in report order. Rocq 9.3.1 checks the proof terms.
+The check audits every theorem for assumptions and verifies the units
+independently with rocqchk. The trusted boundary includes HoldFast
+elaboration, the mathematical library mapping and translation of input
+data. Passing this check also requires an example
 with a completion bound of 4,000,000,000 ticks and a reuse deadline of
 4,000,000,007 ticks. The full `--qualify` path runs this replay too.
 

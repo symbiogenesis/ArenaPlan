@@ -228,17 +228,17 @@ class TestCli(unittest.TestCase):
             with patch.object(resources, "analyze_resources", wraps=resources.analyze_resources) as analyze:
                 code, proof = invoke(["resource-proof", "--resource-budget", str(budget)])
                 analyze.assert_called_once()
-            ensure(code == 0 and "MemoryPlannerResources" in proof["rocq_source"],
+            ensure(code == 0 and "import MemoryPlannerResources;" in proof["holdfast_source"],
                    "the proof action emits the actual resource-model replay source")
-            self.assertEqual(proof["holdfast_source"], resources.emit_holdfast_certificate(raw))
-            self.assertEqual(proof["rocq_source"], resources.emit_resource_certificate(raw))
+            self.assertNotIn("rocq_source", proof)
+            self.assertEqual(proof["holdfast_source"], resources.emit_resource_certificate(raw))
             raw["reserved_bytes"] = dict.fromkeys(raw["reserved_bytes"], 0)
             budget.write_text(json.dumps(raw), encoding="utf-8")
             code, report = invoke(["resources", "--resource-budget", str(budget)])
             ensure(code != 0 and bool(report.get("errors")), "unfunded backing cannot claim guaranteed success")
             code, report = invoke(["resource-proof", "--resource-budget", str(budget)])
-            ensure(code != 0 and "rocq_source" not in report, "refused resources emit no replay proof")
-            self.assertNotIn("holdfast_source", report)
+            ensure(code != 0 and "holdfast_source" not in report, "refused resources emit no replay proof")
+            self.assertNotIn("rocq_source", report)
             for arguments in (["demo", "--resource-budget", str(budget)],
                               ["resources", "--contract", str(budget)], ["resources", "--certify"]):
                 code, _ = invoke(arguments)

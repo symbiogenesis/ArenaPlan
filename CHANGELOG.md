@@ -6,8 +6,10 @@
   and generated [placement](docs/placement-proof.md), [query](docs/query-proof.md)
   and [resource](docs/contracts.md#check-physical-backing-and-deadlines)
   cases now use HoldFast. The compiler emits kernel input during replay.
-  `resource-proof` emits `holdfast_source` alongside `rocq_source`. Replay
-  checks both clients against the same list of resource obligations.
+  The `resource-proof` JSON field changed from `rocq_source` to
+  `holdfast_source`. The library's `emit_resource_certificate` now
+  returns HoldFast. Save the text as a `.hf` file for
+  [replay](docs/contracts.md#replay-the-holdfast-models).
 
 * HoldFast checks the [first-fit and search laws](docs/search.md#first-fit-proof)
   and computes [credit and budget decisions](docs/contracts.md#rocq-models).

@@ -140,17 +140,17 @@ class TestResources(unittest.TestCase):
     def test_certificate_is_fresh_and_numeric(self) -> None:
         raw = resources.demo_resources(compact=True)
         emitted = resources.emit_resource_certificate(raw)
-        ensure("Require Import MemoryPlannerResources." in emitted and "Take 4" in emitted,
+        ensure("import MemoryPlannerResources;" in emitted and "Take(4)" in emitted,
                "certificate must replay the actual normalized credit actions")
-        ensure("sum_ticks [1; 1; 4; 2; 2; 1] <= 11" in emitted,
-               "certificate must recompute request-to-reuse addition including release inside Rocq")
+        ensure("sum_ticks(Items(1, 1, 4, 2, 2, 1)) <= 11" in emitted,
+               "certificate must recompute request-to-reuse addition including release in HoldFast")
         ensure("Input SHA256:" in emitted and "report SHA256:" in emitted, "both endpoints need identities")
 
     def test_holdfast_resource_inventory(self) -> None:
         raw = resources.demo_resources(compact=True)
         report = resources.analyze_resources(raw)
         client = resources.emit_holdfast_certificate(raw)
-        legacy = resources.emit_resource_certificate(raw)
+        self.assertEqual(client, resources.emit_resource_certificate(raw))
         self.assertIn(report["input_sha256"], client)
         self.assertIn("Sum(Items(4, 4, 4, 4)) + 1 <= 17", client)
         self.assertIn("Items(Take(4), Return(4), Take(3), Return(3))", client)
@@ -158,17 +158,19 @@ class TestResources(unittest.TestCase):
         self.assertIn("run_credit(events_0(), 4) == Some(4)", client)
         self.assertIn("sum_ticks(Items(1, 1, 4, 2, 2, 1)) <= 11", client)
         names = tuple(re.findall(r"public theorem (\w+)\(", client))
-        _resource_inventory(report, legacy, names)
+        _resource_inventory(report, client, names)
+        self.assertEqual(len(names), 22)
         for name in ("backing_0", "credit_0", "deadline_4"):
             missing = tuple(n for n in names if n != name)
-            altered = legacy.replace(f"Example {name} ", "Example other ")
-            _reject(lambda: _resource_inventory(report, legacy, missing), "obligations")
+            altered = client.replace(f"public theorem {name}(", "public theorem other(")
+            _reject(lambda: _resource_inventory(report, client, missing), "obligations")
             _reject(lambda: _resource_inventory(report, altered, names), "obligations")
-            # Both outputs agreeing on the same omission must still fail.
-            omitted = legacy.replace(f"Example {name} ", "")
+            # An omission from both source and compiler output must still fail.
+            omitted = client.replace(f"public theorem {name}(", "")
             _reject(lambda: _resource_inventory(report, omitted, missing), "obligations")
-        extra = legacy + "Lemma extra : True. Proof. trivial. Qed.\n"
+        extra = client + "public theorem extra() ensures true proof by Evaluate();\n"
         _reject(lambda: _resource_inventory(report, extra, names), "obligations")
+        _reject(lambda: _resource_inventory(report, client, names[::-1]), "obligations")
 
     def test_binary_replay_boundaries(self) -> None:
         raw = resources.demo_resources()
@@ -179,12 +181,9 @@ class TestResources(unittest.TestCase):
         self.assertIn("16777216 + 64 <= 16777280", client)
         self.assertIn("required_credit(events_0()) == 4194304", client)
         self.assertIn("sum_ticks(Items(1, 1, 4000000000, 2, 2, 1)) <= 4000000007", client)
-        self.assertIn("Local Open Scope N_scope.", emitted)
-        self.assertIn("16777216 + 64 <= 16777280", emitted)
-        self.assertIn("fold_right N.add 64 [4194304; 4194304; 4194304; 4194304] <= 16777280", emitted)
-        self.assertIn("required_credit events_0 = 4194304", emitted)
-        self.assertIn("run_credit events_0 4194304 = Some 4194304", emitted)
-        self.assertIn("sum_ticks [1; 1; 4000000000; 2; 2; 1] <= 4000000007", emitted)
+        self.assertEqual(client, emitted)
+        self.assertIn("Sum(Items(4194304, 4194304, 4194304, 4194304)) + 64 <= 16777280", emitted)
+        self.assertIn("run_credit(events_0(), 4194304) == Some(4194304)", emitted)
         raw["step_bounds"]["complete"] += 1
         with self.assertRaisesRegex(resources.ResourceError, "refused resource contract"):
             resources.emit_resource_certificate(raw)

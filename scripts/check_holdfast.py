@@ -70,7 +70,7 @@ REQUIRED = {
 
 
 def _resource_inventory(report: dict, client: str, extra: tuple[str, ...]) -> None:
-    """Require one theorem in each client per pool, slot meter and release."""
+    """Require one HoldFast theorem per pool, slot meter and release."""
     names = [f"backing_{i}" for i in range(len(report["pools"]))]
     serial = 0
     for path in report["paths"]:
@@ -78,15 +78,15 @@ def _resource_inventory(report: dict, client: str, extra: tuple[str, ...]) -> No
             for _ in path[key]:
                 names.append(f"{kind}_{serial}")
                 serial += 1
-    legacy = re.findall(r"\b(?:Example|Theorem|Lemma|Corollary|Remark|Proposition|Fact)\s+(\w+)", client)
-    if not names or tuple(names) != extra or legacy != names:
+    declared = re.findall(r"^public theorem (\w+)\(", client, re.MULTILINE)
+    if not names or tuple(names) != extra or declared != names:
         raise ValueError("resource client obligations differ from the checked report")
 
 
 def replay_models(dimacs: Path | None = None, placement: bytes | None = None,
                   query: bytes | None = None, resource: bytes | None = None) -> dict[str, int]:
     """Check every model and concrete client against the imported HoldFast compiler."""
-    from arenaplan.resources import _render_certificates, analyze_resources, demo_resources
+    from arenaplan.resources import _render_certificate, analyze_resources, demo_resources
 
     def cases(module: str, *args: str) -> bytes:
         # The native compiler loads its own tests package during qualification.
@@ -135,15 +135,13 @@ def replay_models(dimacs: Path | None = None, placement: bytes | None = None,
     raw["step_bounds"]["complete"] = 4_000_000_000
     raw["reuse_deadline"] = 4_000_000_007
     report = analyze_resources(raw)
-    clients = _render_certificates(report)
-    concrete = translate(sources["Resources"], clients["holdfast_source"].encode())
+    client = _render_certificate(report)
+    concrete = translate(sources["Resources"], client.encode())
     obligations = concrete.theorems[inventory["Resources"]:]
-    _resource_inventory(report, clients["rocq_source"], obligations)
+    _resource_inventory(report, client, obligations)
     units.append(("HoldFastResourceClient.v", concrete.gallina.encode()))
-    units.append(("ResourceClient.v", clients["rocq_source"].encode()))
-    for label in ("HoldFastResourceClient", "ResourceClient"):
-        inventory[label] = len(obligations)
-        refs.extend(f"{label}.{theorem}" for theorem in obligations)
+    inventory["HoldFastResourceClient"] = len(obligations)
+    refs.extend(f"HoldFastResourceClient.{theorem}" for theorem in obligations)
     ledger = import_module("toolchain.solver_ledger")
     for name, source in units:
         ledger.check_kernel_profile(source.decode())
