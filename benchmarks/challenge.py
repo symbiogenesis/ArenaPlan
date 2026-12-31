@@ -105,11 +105,11 @@ def measure(source: Path) -> dict:
     """Use the trusted local binding and record its binary identity."""
     import minimalloc as mm
 
-    sources = [*sorted((ROOT / "arenaplan").glob("*.py")),
+    sources = [*compare.planner_sources(),
                *(ROOT / "benchmarks" / f"{name}.py" for name in ("challenge", "compare", "minimalloc_run"))]
     host = {"platform": platform.platform(), "cpu": platform.processor(),
             "threads": os.cpu_count(), "python": platform.python_version()}
-    report = {"settings": copy.deepcopy(SETTINGS), "host": host,
+    report = {"settings": copy.deepcopy(SETTINGS), "host": host, "arenaplan": compare.native_identity(),
               "sources_sha256": {p.relative_to(ROOT).as_posix(): _sha(p) for p in sources},
               "extension_sha256": _sha(Path(mm._minimalloc.__file__)), "cases": []}
     for label in PINS:

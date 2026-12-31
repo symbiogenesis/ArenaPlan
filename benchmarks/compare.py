@@ -51,6 +51,20 @@ def _sha(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def planner_sources() -> list[Path]:
+    package = ROOT / "arenaplan"
+    return [*sorted(package.glob("*.py")), *sorted((package / "holdfast").glob("*.hf")),
+            *(package / "native" / name for name in
+              ("module.c", "first_fit.c", "sweep.c", "holdfast_runtime.h", "holdfast.h")),
+            ROOT / "scripts/holdfast-revision", ROOT / "scripts/generate_native.py", ROOT / "setup.py"]
+
+
+def native_identity() -> dict[str, str]:
+    from arenaplan import _holdfast
+
+    return {"first_fit": "native HoldFast", "extension_sha256": _sha(Path(_holdfast.__file__))}
+
+
 def _worker_peak() -> int | None:
     """Peak RSS of this executable, excluding any pre-exec launcher peak."""
     try:
@@ -178,13 +192,13 @@ def interface_revisions() -> dict[str, str]:
 
 
 def measure(options: dict, repetitions: int) -> dict:
-    files = sorted((ROOT / "arenaplan").glob("*.py"))
+    files = planner_sources()
     files.extend([*sorted(HERE.glob("*.py")), HERE / "tflm_run.cpp", HERE / "models.cpp"])
     sources = {p.relative_to(ROOT).as_posix(): _sha(p) for p in files}
     report = {"schema": SCHEMA, "objective": "sum of extents at physical pool capacities",
               "host": {"platform": platform.platform(), "cpu": platform.processor(),
                        "threads": os.cpu_count(), "machine": platform.machine()},
-              "sources_sha256": sources, "interface_revisions": interface_revisions(),
+              "sources_sha256": sources, "arenaplan": native_identity(), "interface_revisions": interface_revisions(),
               "executables_sha256": {k: o["sha256"] for k, o in options.items() if "sha256" in o},
               "budgets": {"search": BUDGET, "trial_wall_seconds": TIMEOUT, "idealloc_iterations": 1,
                           "idealloc_seconds": 15, "minimalloc_seconds": 5, "tflm_seconds": 5,
