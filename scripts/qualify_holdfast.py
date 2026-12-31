@@ -68,7 +68,7 @@ type Observation = tuple[str, tuple[int, ...], int | bool]
 
 
 def word_checks(evaluated: HoldFastCandidate, native: NativeHoldFastCandidate) -> list[Observation]:
-    """Return Rocq equations for concrete results observed through both entry points."""
+    """Return HoldFast equations for concrete results observed through both entry points."""
     top = MAX_INTEGER
     large = 2 * (top - 1)
     steps = [
@@ -90,8 +90,8 @@ def word_checks(evaluated: HoldFastCandidate, native: NativeHoldFastCandidate) -
     ]
     equations = []
     for name, cases, evaluate, run in (
-        ("holdfast_d0_Advance", steps, evaluated._advance, native._lib.hf_Advance),
-        ("holdfast_d1_Fits", slots, evaluated._fits, native._fits),
+        ("Advance", steps, evaluated._advance, native._lib.hf_Advance),
+        ("Fits", slots, evaluated._fits, native._fits),
     ):
         for values, expected in cases:
             actual = run(*values)
@@ -102,27 +102,31 @@ def word_checks(evaluated: HoldFastCandidate, native: NativeHoldFastCandidate) -
     return equations
 
 
+def _equation(name: str, values: tuple[int, ...], actual: int | bool) -> str:
+    def word(n: int) -> str:
+        if type(n) is not int or not 0 <= n < 2**64:
+            raise ValueError("observation outside u64")
+        return f"{n}u64"
+
+    args = ", ".join(map(word, values))
+    if name == "Advance" and len(values) == 9:
+        result = word(actual)
+    elif name == "Fits" and len(values) == 4 and type(actual) is bool:
+        result = str(actual).lower()
+    else:
+        raise ValueError("invalid native observation")
+    return f"{name}({args}) == {result}"
+
+
 def observations(equations: list[Observation]) -> str:
-    """Encode u64 literals as 64 most-significant-bit-first HoldFast bits."""
+    """Extend the actual HoldFast implementation with a proof of the observed results."""
     if not equations:
         raise ValueError("no native observations")
-    lines = ["Require Import FirstFitWord. Import HoldFast_FirstFitU64.", "Module Observed."]
-    words = {v for _, args, result in equations for v in (*args, result) if type(v) is int}
-    for n in sorted(words):
-        if not 0 <= n < 2**64:
-            raise ValueError("observation outside u64")
-        term = "holdfast_bnil"
-        for digit in reversed(f"{n:016x}"):
-            term = f"(holdfast_x{digit} {term})"
-        lines.append(f"Definition w{n} := @holdfast_mk_int 3 {term}.")
-    goals = []
-    for name, values, actual in equations:
-        args = " ".join(f"w{v}" for v in values)
-        result = str(actual).lower() if type(actual) is bool else f"w{actual}"
-        goals.append(f"({name} {args} = {result})")
-    lines.append("Theorem decisions : " + " /\\\n".join(goals) + ".")
-    lines.append("Proof. repeat apply conj; vm_compute; reflexivity. Qed. End Observed.")
-    return "\n".join(lines) + "\n"
+    claims = [_equation(*case) for case in equations]
+    goal = "\n        && ".join(claims)
+    assertions = "\n".join(f"    assert {claim};" for claim in claims)
+    return (f"\npublic theorem ObservedDecisions()\n    ensures {goal}\n"
+            f"proof\n{{\n{assertions}\n}}\n")
 
 
 def word_translation(root: Path, source: bytes) -> str:
@@ -130,7 +134,35 @@ def word_translation(root: Path, source: bytes) -> str:
     parser = lowering.holdfast_parser
     with parser.cached_build(root.resolve()) as compiled:
         parsed = parser.parse_source(compiled, source, surface=True)
-    return lowering.holdfast_elaborate.elaborate(source, parsed).gallina
+    checked = lowering.holdfast_elaborate.elaborate(source, parsed)
+    if checked.source_sha256 != sha256(source).hexdigest():
+        raise ValueError("HoldFast translation differs from the supplied source")
+    return checked.gallina
+
+
+def reject_flipped_fit(root: Path, source: bytes, equations: list[Observation]) -> None:
+    """Only a failed proof of the changed assertion counts as a rejection."""
+    if not equations:
+        raise ValueError("no native observations")
+    name, args, result = equations[-1]
+    if name != "Fits" or type(result) is not bool:
+        raise ValueError("expected a final native fit decision")
+    changed = (name, args, not result)
+    corrupt = source + observations([*equations[:-1], changed]).encode()
+    assertion = f"assert {_equation(*changed)};".encode()
+    start = corrupt.rindex(assertion)
+    error_type = import_module("toolchain.ast").HoldFastError
+    mismatch = ("assertion could not be established; "
+                "terms or dependent indices are not definitionally equal")
+    try:
+        word_translation(root, corrupt)
+    except error_type as error:
+        if (error.kind != "type" or error.source_bytes != corrupt
+                or error.source_span != (start, start + len(assertion))
+                or error.message != mismatch):
+            raise ValueError(f"unexpected HoldFast failure for the corrupted fit: {error}") from error
+    else:
+        raise ValueError("HoldFast accepted the corrupted native fit result")
 
 
 def check_incumbent(candidate):
@@ -434,18 +466,9 @@ def qualify(root, compiler, evaluated, native, prove):
     sweep = word_translation(root, native.sweep_source)
     subset = word_translation(root, native.subset_source)
     domains = word_translation(root, native.finite_source)
-    prove(evaluated.source, translated, observations(equations), sweep, subset, domains)
-    # Change one observed fit result. Only a proof failure in this unit counts.
-    name, args, result = equations[-1]
-    corrupt = [*equations[:-1], (name, args, not result)]
-    try:
-        prove(evaluated.source, translated, observations(corrupt))
-    except RuntimeError as error:
-        if ("Rocq compilation of Observed.v failed" not in str(error)
-                or "Unable to unify" not in str(error)):
-            raise
-    else:
-        raise ValueError("Rocq accepted the corrupted native fit result")
+    observed = word_translation(root, native.source + observations(equations).encode())
+    prove(evaluated.source, translated, observed, sweep, subset, domains)
+    reject_flipped_fit(root, native.source, equations)
     return {
         "scope": "simple interval first fit, subset packing bounds and finite-domain search",
         "consumer_layouts_checked": consumer_checks(root),

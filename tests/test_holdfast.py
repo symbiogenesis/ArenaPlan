@@ -118,6 +118,20 @@ class TestHoldFast(unittest.TestCase):
         self.check_cli(root, native=True)
         native = load_native(root)
         evaluated = HoldFastCandidate(compiler_at(root).evaluate)
+        cases = qualify_holdfast.word_checks(evaluated, native)
+        self.assertEqual(len(cases), 16)
+        observed = qualify_holdfast.word_translation(
+            root, native.source + qualify_holdfast.observations(cases).encode())
+        original = qualify_holdfast.word_translation(root, native.source)
+        self.assertTrue(check_holdfast._observation_entry(original, observed).endswith("_ObservedDecisions"))
+        altered = native.source.replace(b"start < otherEnd", b"start <= otherEnd")
+        with self.assertRaisesRegex(ValueError, "changed the original"):
+            check_holdfast._observation_entry(qualify_holdfast.word_translation(root, altered), observed)
+        qualify_holdfast.reject_flipped_fit(root, native.source, cases)
+        # An earlier wrong advance must never count as detection of the flipped fit.
+        name, values, result = cases[0]
+        with self.assertRaisesRegex(ValueError, "unexpected HoldFast failure"):
+            qualify_holdfast.reject_flipped_fit(root, native.source, [(name, values, result + 1), *cases[1:]])
         # One frame in input order. The raw entry also overwrites dirty links and offsets.
         with patch.object(native._lib, "hf_Place", wraps=native._lib.hf_Place) as place:
             self.assertEqual(native(PIPELINE), qualify_holdfast.enumerate_slots(PIPELINE))
@@ -387,12 +401,28 @@ class TestHoldFast(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete"):
                 qualify_holdfast.finite_replay(None, None)
 
+    def test_observations_use_typed_holdfast_calls(self):
+        last = 2**64 - 1
+        theorem = qualify_holdfast.observations([
+            ("Advance", (0, 2, 3, 0, 2, 1, 4, 1, 2), 6),
+            ("Fits", (last, 1, 8, last), False),
+        ])
+        self.assertIn("public theorem ObservedDecisions()", theorem)
+        self.assertIn("ensures Advance(0u64, 2u64, 3u64, 0u64, 2u64, 1u64, 4u64, 1u64, 2u64) == 6u64", theorem)
+        self.assertIn(f"&& Fits({last}u64, 1u64, 8u64, {last}u64) == false", theorem)
+        self.assertEqual(theorem.count("assert "), 2)
+
     def test_qualification_rejects_empty_or_invalid_native_observations(self):
         with self.assertRaisesRegex(ValueError, "no native observations"):
             qualify_holdfast.observations([])
         for value in (-1, 2**64):
             with self.assertRaisesRegex(ValueError, "outside u64"):
-                qualify_holdfast.observations([("holdfast_d0_Advance", (value,), 1)])
+                qualify_holdfast.observations([("Advance", (value,), 1)])
+        for invalid in (("Fits", (0, 1, 1, 1), 1), ("Fits", (0, 1, 1), True),
+                        ("Fits", (False, 1, 1, 1), True), ("Advance", (1,) * 9, True),
+                        ("Advance", (1,) * 9, 2**64), ("Other", (0, 1, 1, 1), True)):
+            with self.assertRaisesRegex(ValueError, "observation"):
+                qualify_holdfast.observations([invalid])
         for result in (True, False, 1):
             native = Mock()
             native._lib.hf_Advance.return_value = result
