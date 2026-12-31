@@ -106,3 +106,40 @@ def SkipBlock(base: int, size: int, step: int, left: int, right: int) -> int:
 
 def SubsetCost(free: int, masks: int, blocks: int) -> int:
     return (((free * masks) // 2) * (1 + blocks))
+
+
+# credit.hf SHA256 74b5cd203926136a5be89fbadc8b4b5a10c2206228649a922ed87389bf825f3c
+
+
+def RequiredBefore(take: bool, amount: int, requiredAfter: int) -> int:
+    if take:
+        return (amount + requiredAfter)
+    else:
+        return max(0, requiredAfter - amount)
+
+
+def CreditStep(take: bool, amount: int, balance: int) -> int:
+    if take:
+        if (amount <= balance):
+            return ((balance - amount) + 1)
+        else:
+            return 0
+    else:
+        return ((balance + amount) + 1)
+
+
+def WithinDeadline(releaseStart: int, barrierEnd: int, deadline: int) -> bool:
+    return ((releaseStart <= barrierEnd) and (barrierEnd <= (releaseStart + deadline)))
+
+
+def BudgetFindings(footprint: int, peak: int, reserved: int, capacity: int) -> int:
+    if ((footprint <= reserved) and (reserved <= capacity)):
+        if (peak <= reserved):
+            return 0
+        else:
+            return 2
+    else:
+        if (peak <= reserved):
+            return 1
+        else:
+            return 3

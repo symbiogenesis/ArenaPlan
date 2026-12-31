@@ -67,6 +67,16 @@ supplies time bounds that already account for scheduling and device delays.
 
 ## Rocq models
 
+[HoldFast credit operations](../arenaplan/holdfast/credit.hf) compute
+the minimum incoming balance, the result of a forward step, deadline
+acceptance and both budget findings. [Their laws](../arenaplan/proofs/Credit.hf)
+include an exact single-step criterion. Given a required balance for the
+remaining trace, meeting the computed entry requirement is equivalent
+to successfully completing this step with at least that balance left.
+The [HoldFast replay](search.md#first-fit-proof) checks these properties
+over arbitrary naturals. The separate trace model below covers sequences
+of events. Its correspondence to the host loops remains open.
+
 [MemoryPlannerContracts.v](../arenaplan/proofs/MemoryPlannerContracts.v)
 models separation, reuse barriers and candidate selection.
 [The placement decision](placement-proof.md) covers every constraint of

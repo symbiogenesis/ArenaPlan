@@ -85,7 +85,8 @@ def source_identity() -> dict[str, str]:
              "proofs/MemoryPlannerPlacement.v", "proofs/MemoryPlannerQuery.v", "native/interfaces.json",
              "idealloc.py", "supermalloc.py", "native/idealloc/bridge.rs",
              "holdfast/__init__.py", "_decisions.py", "holdfast/search.hf", "holdfast/first_fit.hf", "holdfast/first_fit_u64.hf",
-             "holdfast/sweep.hf", "holdfast/subset.hf", "holdfast/finite.hf", "proofs/HoldFastFirstFit.v", "proofs/HoldFastSearch.v",
+             "holdfast/sweep.hf", "holdfast/subset.hf", "holdfast/finite.hf",
+             "holdfast/credit.hf", "proofs/Credit.hf", "proofs/FirstFit.hf", "proofs/Search.hf",
              "certificates.py", "_bitcnf.py", "native/certificates/checker_main.cpp",
              "native/tflm_demo.cpp", "native/tflm_checked_plan.h")
     return {f"arenaplan/{name}": hashlib.sha256((package / name).read_bytes()).hexdigest()

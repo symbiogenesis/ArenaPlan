@@ -95,14 +95,22 @@ class TestHoldFast(unittest.TestCase):
     def test_proof_catches_translatable_wrong_decisions(self):
         compiler = compiler_at(Path(os.environ["ARENAPLAN_HOLDFAST_PROVE"]))
         candidate = HoldFastCandidate(compiler.evaluate)
-        check_holdfast.prove(compiler.translate(candidate.source).gallina)
+        check_holdfast.prove(candidate.source)
         for correct, wrong in ((b"start < otherEnd", b"start <= otherEnd"),
                                (b"size <= capacity", b"size < capacity")):
             faulty = candidate.source.replace(correct, wrong)
             self.assertNotEqual(faulty, candidate.source)
-            translation = compiler.translate(faulty)
+            compiler.check_source(faulty)
             with self.assertRaisesRegex(RuntimeError, "Rocq compilation of HoldFastFirstFit.v failed"):
-                check_holdfast.prove(translation.gallina)
+                check_holdfast.prove(faulty)
+        root = check_holdfast.ROOT
+        search = root / "arenaplan/holdfast/search.hf"
+        original = Path.read_bytes
+        wrong = original(search).replace(b"return budget;", b"return 0;")
+        self.assertNotEqual(wrong, original(search))
+        with patch.object(Path, "read_bytes", lambda path: wrong if path == search else original(path)):
+            with self.assertRaisesRegex(RuntimeError, "Rocq compilation of HoldFastSearch.v failed"):
+                check_holdfast.prove(candidate.source)
 
     @unittest.skipUnless(os.getenv("ARENAPLAN_HOLDFAST_NATIVE"), "supply HoldFast in Linux or WSL")
     def test_native_candidate(self):

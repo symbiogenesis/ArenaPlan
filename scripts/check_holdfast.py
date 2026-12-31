@@ -18,8 +18,11 @@ from arenaplan.cli import read_json
 from arenaplan.holdfast import HoldFastCandidate, NoFit, compiler_at, load_native
 
 ROOT = Path(__file__).resolve().parents[1]
-THEOREMS = ("fits_spec", "advance_spec", "scan_spec", "fit_exists",
-            "bounded_fits", "bounded_advance")
+LAWS = ("fits_spec", "advance_spec", "Progress", "Minimal", "Stable", "Down",
+        "bounded_fits", "bounded_advance")
+CREDIT = ("credit_exact", "credit_conservation", "deadline_spec", "budget_spec")
+SCAN = ("scan_spec", "fit_exists")
+THEOREMS = (*LAWS, *SCAN, *CREDIT)
 SEARCH = ("grid_spec", "growth_spec", "half_open", "priorities",
           "padding_spec", "hole_spec", "grid_bound", "sparse_budget", "skip_block", "subset_cost")
 
@@ -43,20 +46,40 @@ def verify_compiler(root: Path) -> str:
     return revision.decode().strip()
 
 
-def prove(gallina: str, word: str | None = None, observed: str | None = None,
+def properties(source: bytes, module: str):
+    """Bind the checked implementation to its HoldFast laws without retyping any definitions."""
+    laws = (ROOT / "arenaplan/proofs" / f"{module}.hf").read_bytes()
+    header = f"// SPDX-License-Identifier: Apache-2.0\nmodule {module}Properties;\n".encode()
+    if not laws.startswith(header):
+        raise ValueError(f"unexpected {module} property module")
+    return import_module("toolchain").check_source(source + b"\n" + laws[len(header):])
+
+
+def prove(source: bytes, word: str | None = None, observed: str | None = None,
           sweep: str | None = None, subset: str | None = None, finite: str | None = None) -> None:
     """Replay the scan theorems over a fresh translation of the candidate."""
     ledger = import_module("toolchain.solver_ledger")
     rocq = import_module("toolchain.rocq_cache")
-    proof = ROOT / "arenaplan/proofs/HoldFastFirstFit.v"
-    units = [("FirstFitSource.v", gallina), (proof.name, proof.read_text(encoding="utf-8"))]
-    refs = [f"FirstFitProof.{name}" for name in THEOREMS]
-    search = ROOT / "arenaplan/holdfast/search.hf"
-    policy = proof.with_name("HoldFastSearch.v")
-    units.extend([("SearchSource.v", import_module("toolchain").translate(search.read_bytes()).gallina),
-                  (policy.name, policy.read_text(encoding="utf-8"))])
+    predicates = import_module("toolchain.hosted").predicate_proofs
+    first = properties(source, "FirstFit")
+    search = properties((ROOT / "arenaplan/holdfast/search.hf").read_bytes(), "Search")
+    credit = properties((ROOT / "arenaplan/holdfast/credit.hf").read_bytes(), "Credit")
+    units = [
+        ("CreditSource.v", credit.translation.gallina),
+        ("HoldFastCredit.v", predicates(credit, CREDIT, source_unit="CreditSource", proof_module="CreditProof")),
+        ("FirstFitSource.v", first.translation.gallina),
+        ("HoldFastFirstFit.v", predicates(first, LAWS, source_unit="FirstFitSource", proof_module="FirstFitLaws")),
+        ("OrderedScan.v", import_module("toolchain.hosted_scan").ordered_scan(
+            first, source_unit="FirstFitSource", property_unit="HoldFastFirstFit",
+            property_module="FirstFitLaws", proof_module="FirstFitProof", step="Advance")),
+        ("SearchSource.v", search.translation.gallina),
+        ("HoldFastSearch.v", predicates(search, SEARCH, source_unit="SearchSource", proof_module="SearchProof")),
+    ]
+    refs = [f"FirstFitLaws.{name}" for name in LAWS]
+    refs.extend(f"FirstFitProof.{name}" for name in SCAN)
     refs.extend(f"SearchProof.{name}" for name in SEARCH)
-    imports = ["HoldFastFirstFit", "HoldFastSearch"]
+    refs.extend(f"CreditProof.{name}" for name in CREDIT)
+    imports = ["HoldFastCredit", "HoldFastFirstFit", "OrderedScan", "HoldFastSearch"]
     if word is not None or observed is not None:
         if not word or not observed:
             raise ValueError("missing u64 proof unit")
@@ -140,7 +163,7 @@ def main() -> None:
                     raise ValueError("HoldFast pin changed during qualification")
                 report["holdfast_revision"] = revision
         if args.prove and not args.qualify:
-            prove(compiler.translate(candidate.source).gallina)
+            prove(candidate.source)
     except (ImportError, OSError, ValueError, RuntimeError, subprocess.SubprocessError, AssertionError) as error:
         parser.error(str(error))
     print(json.dumps({

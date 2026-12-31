@@ -116,21 +116,24 @@ available. The default planner needs no HoldFast checkout.
 
 ### First-fit proof
 
-The [Rocq development](../arenaplan/proofs/HoldFastFirstFit.v) imports
-a fresh Gallina translation of the exact source bytes used by the
-candidate. It checks the following results without additional axioms.
+The [first-fit laws](../arenaplan/proofs/FirstFit.hf) share a checked
+HoldFast module with the candidate. Qualification translates them together
+and replays the following results in Rocq without additional axioms.
 
 * `fits_spec` characterizes acceptance by size, alignment and capacity.
-* `advance_spec` shows that one step from an aligned offset gives the
+* `Progress` and `Minimal` show that a step from an aligned offset gives the
   least aligned offset at or after it that avoids one occupied span.
+  `advance_spec` bounds where a step can move. `Stable` shows that later
+  steps preserve clearance of earlier spans.
 * `scan_spec` extends that result to any list sorted by starting address.
   Lifetimes and byte ranges are half-open. Alignment must be positive.
 * `fit_exists` proves that scanning from zero and testing the final
   offset succeeds exactly when this buffer fits among the fixed spans.
+  It uses `Down`, which transfers acceptance to earlier aligned offsets.
 * `bounded_fits` and `bounded_advance` show that saturating arithmetic
   preserves these decisions under the [native input bounds](#native-first-fit).
 
-The [search proof](../arenaplan/proofs/HoldFastSearch.v) checks the least
+The [search proof](../arenaplan/proofs/Search.hf) checks the least
 point on the displaced alignment grid, growth for empty and nonempty roots,
 half-open boundary tests and the exact pressure and alignment formulas.
 It checks that the padding reaches the next grid point, that omitting the
@@ -161,7 +164,7 @@ print(environment_dir(root, "linux") / "bin/python")
 "$hf_python" -B scripts/check_holdfast.py --holdfast-root ../HoldFast --prove
 ```
 
-The command compares the example, rebuilds both proof units, audits
+The command compares the example, rebuilds the proof units, audits
 `Print Assumptions` and runs `rocqchk`. Only a successful replay adds
 `rocq_checked` to the report.
 

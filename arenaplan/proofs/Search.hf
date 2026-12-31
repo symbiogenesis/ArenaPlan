@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+module SearchProperties;
+
+public Nat GridIndex(Nat origin, Nat cursor, Nat step)
+{
+    if (cursor <= origin || step == 0) { return 0; }
+    else { return (Nat.SaturatingSub(cursor, origin) + Nat.SaturatingSub(step, 1)) / step; }
+}
+
+// Exhibit a grid index, then compare with every candidate index.
+public bool grid_spec(Nat origin, Nat cursor, Nat step, Nat n)
+{
+    if (step == 0) { return true; }
+    else {
+        let p = Grid(origin, cursor, step);
+        let k = GridIndex(origin, cursor, step);
+        let candidate = origin + n * step;
+        return cursor <= p && p == origin + k * step &&
+               (candidate < cursor || p <= candidate);
+    }
+}
+
+public bool growth_spec(Nat base, Nat size, Nat height)
+{
+    let total = height + Growth(base, size, height);
+    if (size == 0 || base + size <= height) { return total == height; }
+    else { return total == base + size; }
+}
+
+public bool half_open(Nat stop, Nat tick, Nat base, Nat size, Nat left)
+    => Released(stop, tick) == (stop <= tick) &&
+       Gap(base, size, left) == (base + size <= left);
+
+public bool priorities(Nat s, Nat a, Nat d, Nat p)
+{
+    let square = s * s;
+    let factor = d + 1;
+    let cube = p * p * p;
+    let fourth = cube * p;
+    return Pressure(s, d, p) == square * factor * fourth &&
+           Weighted(s, a, d, p) == (square * square) * a * (factor * factor) * fourth &&
+           Sparse(s, a, p) == (2 * s + a) * cube &&
+           Tight(s, a, p) == (s + 2 * a) * (fourth * p) &&
+           Large(s, a, p) == (p <= 32 * (s + 2 * a));
+}
+
+public Nat PadIndex(Nat cursor, Nat step)
+{
+    if (step == 0) { return 0; }
+    else {
+        if (cursor % step == 0) { return cursor / step; }
+        else { return cursor / step + 1; }
+    }
+}
+
+public bool padding_spec(Nat cursor, Nat step, Nat n)
+{
+    if (step == 0) { return true; }
+    else {
+        let pad = Padding(cursor, step);
+        let aligned = cursor + pad;
+        let k = PadIndex(cursor, step);
+        return pad < step && aligned == k * step &&
+               (n * step < cursor || aligned <= n * step);
+    }
+}
+
+public bool hole_spec(Nat cursor, Nat size, Nat step)
+    => step == 0 || Grid(0, cursor, step) + size <= cursor + GuaranteedWidth(size, step);
+
+public bool grid_bound(Nat demand, Nat padding, Nat largest, Nat saved)
+    => saved > largest || largest > padding ||
+       GridBound(demand, padding, largest) <= Nat.SaturatingSub(demand + padding, saved);
+
+public bool sparse_budget(Nat budget, Nat edges)
+{
+    if (edges == 0) { return Passes(budget, edges) == budget / 1; }
+    else { return 2 * edges != 0 && Passes(budget, edges) == budget / (2 * edges); }
+}
+
+public Nat SkipIndex(Nat base, Nat size, Nat step, Nat left, Nat right)
+{
+    if (base < right && left < base + size) { return GridIndex(0, right, step); }
+    else { if (step == 0) { return 0; } else { return base / step; } }
+}
+
+public bool skip_block(Nat base, Nat size, Nat step, Nat left, Nat right, Nat k)
+{
+    if (step == 0 || base % step != 0) { return true; }
+    else {
+        let next = SkipBlock(base, size, step, left, right);
+        let candidate = k * step;
+        return base <= next && (next + size <= left || right <= next) &&
+               next == SkipIndex(base, size, step, left, right) * step &&
+               (candidate < base || (left < candidate + size && candidate < right) || next <= candidate);
+    }
+}
+
+public bool subset_cost(Nat free, Nat half, Nat blocks)
+    => SubsetCost(free, 2 * half, blocks) == free * half * (1 + blocks);

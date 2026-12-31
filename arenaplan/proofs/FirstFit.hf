@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+module FirstFitProperties;
+
+public bool fits_spec(Nat pos, Nat size, Nat step, Nat cap) =>
+    Fits(pos, size, step, cap) == (0 < size && step != 0 && pos % step == 0 && pos + size <= cap);
+
+public Nat Sat(Nat x, Nat top)
+{
+    if (x < top) { return x; }
+    else { return top; }
+}
+
+public bool bounded_fits(Nat pos, Nat size, Nat step, Nat cap, Nat top) =>
+    cap >= top ||
+    Fits(pos, size, step, cap) == (0 < size && step != 0 && pos % step == 0 && Sat(pos + size, top) <= cap);
+
+public Nat BoundedStep(Nat p, Nat n, Nat a, Nat s, Nat t,
+                       Nat l, Nat r, Nat u, Nat v, Nat top)
+{
+    if (s < v && u < t && p < r && l < Sat(p + n, top) && a != 0)
+    {
+        if (r % a == 0) { return r; }
+        else { return Sat(Sat(r / a + 1, top) * a, top); }
+    }
+    else { return p; }
+}
+
+public bool bounded_advance(Nat p, Nat n, Nat a, Nat s, Nat t,
+                            Nat l, Nat r, Nat u, Nat v, Nat bound, Nat top) =>
+    n > bound || a > bound || r > bound || bound + bound >= top ||
+    Advance(p, n, a, s, t, l, r, u, v) == BoundedStep(p, n, a, s, t, l, r, u, v, top);
+
+public bool Valid(Nat p, Nat n, Nat a, Nat s, Nat t) => a != 0 && p % a == 0;
+public bool Clear(Nat p, Nat n, Nat a, Nat s, Nat t, Nat l, Nat r, Nat u, Nat v) =>
+    t <= u || v <= s || p + n <= l || r <= p;
+public bool Ordered(Nat l, Nat r, Nat u, Nat v, Nat x, Nat y, Nat w, Nat z) => l <= x;
+public bool Accept(Nat p, Nat n, Nat a, Nat s, Nat t, Nat cap) => Fits(p, n, a, cap);
+
+// The scalar contracts drive induction over arbitrarily many sorted spans.
+public bool Progress(Nat p, Nat n, Nat a, Nat s, Nat t, Nat l, Nat r, Nat u, Nat v)
+{
+    let next = Advance(p, n, a, s, t, l, r, u, v);
+    return !Valid(p, n, a, s, t) ||
+           (p <= next && Valid(next, n, a, s, t) && Clear(next, n, a, s, t, l, r, u, v));
+}
+
+public bool advance_spec(Nat p, Nat n, Nat a, Nat s, Nat t, Nat l, Nat r, Nat u, Nat v)
+{
+    let next = Advance(p, n, a, s, t, l, r, u, v);
+    return next == p || l < p + n;
+}
+
+public bool Minimal(Nat p, Nat n, Nat a, Nat s, Nat t, Nat l, Nat r, Nat u, Nat v, Nat q) =>
+    !Valid(p, n, a, s, t) || !(p <= q) || !Valid(q, n, a, s, t) ||
+    !Clear(q, n, a, s, t, l, r, u, v) || Advance(p, n, a, s, t, l, r, u, v) <= q;
+
+public bool Stable(Nat p, Nat n, Nat a, Nat s, Nat t, Nat l, Nat r, Nat u, Nat v,
+                   Nat x, Nat y, Nat w, Nat z) =>
+    !Valid(p, n, a, s, t) || !Ordered(l, r, u, v, x, y, w, z) ||
+    !Clear(p, n, a, s, t, l, r, u, v) ||
+    Clear(Advance(p, n, a, s, t, x, y, w, z), n, a, s, t, l, r, u, v);
+
+public bool Down(Nat p, Nat n, Nat a, Nat s, Nat t, Nat cap, Nat q) =>
+    !Valid(p, n, a, s, t) || !(p <= q) || !Accept(q, n, a, s, t, cap) || Accept(p, n, a, s, t, cap);

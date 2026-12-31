@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* HoldFast checks the [first-fit and search laws](docs/search.md#first-fit-proof)
+  and computes [credit and budget decisions](docs/contracts.md#rocq-models).
+  Kernel replay covers ordered scans of arbitrary length and the relationship
+  between forward and backward credit steps.
+
 * HoldFast now generates the native bindings for the planner and runs the
   [placement consumer checks](docs/cross-check.md). The packaged sources
   and their Python adapter live together under `arenaplan/holdfast/`.

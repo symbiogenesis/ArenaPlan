@@ -170,6 +170,28 @@ def search_checks(compiler) -> int:
     return calls
 
 
+def credit_checks(compiler) -> int:
+    source = (Path(__file__).resolve().parents[1] / "arenaplan/holdfast/credit.hf").read_bytes()
+    calls = 0
+    for n in (0, 1, 2, MAX_INTEGER, 2**128):
+        for fn, args, kind in (
+            (_decisions.RequiredBefore, (True, n, n + 1), "Nat"),
+            (_decisions.RequiredBefore, (False, n + 1, n), "Nat"),
+            (_decisions.CreditStep, (True, n, n), "Nat"),
+            (_decisions.CreditStep, (True, n + 1, n), "Nat"),
+            (_decisions.CreditStep, (False, n, n), "Nat"),
+            (_decisions.WithinDeadline, (1, 2 * n, n), "bool"),
+            (_decisions.BudgetFindings, (n, n, 1, n), "Nat"),
+        ):
+            call = f"{fn.__name__}({', '.join(str(x).lower() for x in args)})"
+            expected = compiler.evaluate(source, call, kind).value
+            actual = fn(*args)
+            if type(actual) is not type(expected) or actual != expected:
+                raise ValueError(f"offline credit binding differs at {call}")
+            calls += 1
+    return calls
+
+
 def mixed_orders(native: NativeHoldFastCandidate) -> int:
     """Stress both bytes of the reused links, stable ties and the first failed insertion."""
     checked = 0
@@ -409,16 +431,15 @@ def qualify(root, compiler, evaluated, native, prove):
     finite = finite_checks(native)
     equations = word_checks(evaluated, native)
     translated = word_translation(root, native.source)
-    gallina = compiler.translate(evaluated.source).gallina
     sweep = word_translation(root, native.sweep_source)
     subset = word_translation(root, native.subset_source)
     domains = word_translation(root, native.finite_source)
-    prove(gallina, translated, observations(equations), sweep, subset, domains)
+    prove(evaluated.source, translated, observations(equations), sweep, subset, domains)
     # Change one observed fit result. Only a proof failure in this unit counts.
     name, args, result = equations[-1]
     corrupt = [*equations[:-1], (name, args, not result)]
     try:
-        prove(gallina, translated, observations(corrupt))
+        prove(evaluated.source, translated, observations(corrupt))
     except RuntimeError as error:
         if ("Rocq compilation of Observed.v failed" not in str(error)
                 or "Unable to unify" not in str(error)):
@@ -445,6 +466,7 @@ def qualify(root, compiler, evaluated, native, prove):
         "finite_c_sha256": native.finite_c_sha256,
         "descriptor_audits": ["Place", "PlaceSparse", "SweepRows", "SubsetBound", "FiniteSearch"],
         "search_decisions_checked": policies,
+        "credit_decisions_checked": credit_checks(compiler),
         "host_sha256": host_digest,
         "source_sha256": sha256(evaluated.source).hexdigest(),
         "native_source_sha256": sha256(native.source).hexdigest(),

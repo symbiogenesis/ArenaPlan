@@ -40,6 +40,20 @@ class TestResources(unittest.TestCase):
                     if final is not None:
                         ensure(final + issued == initial + refunded, "credit cannot disappear or duplicate")
 
+    def test_credit_step_boundaries(self) -> None:
+        for n in (0, 1, 2**64, 2**140):
+            events = [("take", n), ("return", n)]
+            self.assertEqual(resources.required_credit(events), n)
+            self.assertEqual(resources.run_credit(events, n), n)
+            self.assertIsNone(resources.run_credit([("take", n + 1)], n))
+            self.assertEqual(resources.required_credit([("return", n + 1), ("take", n)]), 0)
+        raw = resources.demo_resources()
+        raw["reserved_bytes"]["scratch"] = 0
+        report = resources.analyze_resources(raw)
+        self.assertEqual(len(report["errors"]), 2)
+        self.assertIn("physical budget", report["errors"][0])
+        self.assertIn("slot credits", report["errors"][1])
+
     def test_backed_slots_and_release_bounds(self) -> None:
         raw = resources.demo_resources()
         report = resources.analyze_resources(raw)

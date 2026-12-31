@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+module CreditProperties;
+
+// Carry enough credit to run the rest of the trace exactly when this
+// step succeeds and leaves that required suffix balance available.
+public bool credit_exact(bool take, Nat amount, Nat balance, Nat suffix) =>
+    (RequiredBefore(take, amount, suffix) <= balance) == (suffix < CreditStep(take, amount, balance));
+
+public bool credit_conservation(bool take, Nat amount, Nat balance)
+{
+    let result = CreditStep(take, amount, balance);
+    if (take)
+    {
+        return (result == 0) == (balance < amount) && (result == 0 || result + amount == balance + 1);
+    }
+    else { return result == balance + amount + 1; }
+}
+
+public bool deadline_spec(Nat start, Nat finish, Nat limit) =>
+    WithinDeadline(start, finish, limit) == (start <= finish && Nat.SaturatingSub(finish, start) <= limit);
+
+public bool budget_spec(Nat footprint, Nat peak, Nat reserved, Nat capacity)
+{
+    let code = BudgetFindings(footprint, peak, reserved, capacity);
+    return code <= 3 &&
+        (code == 1 || code == 3) == (reserved < footprint || capacity < reserved) &&
+        (code >= 2) == (reserved < peak);
+}

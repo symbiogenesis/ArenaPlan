@@ -16,7 +16,7 @@ Correspondence with HoldFast source and this Python implementation remains open.
 
 from typing import Any
 
-from arenaplan import contracts
+from arenaplan import _decisions, contracts
 from arenaplan import core as planner
 from arenaplan.contracts import _digest
 
@@ -41,7 +41,7 @@ def required_credit(events: list[tuple[str, int]]) -> int:
     for kind, amount in reversed(events):
         if type(amount) is not int or amount < 0 or kind not in {"take", "return"}:
             raise ResourceError("invalid credit event")
-        required = required + amount if kind == "take" else max(0, required - amount)
+        required = _decisions.RequiredBefore(kind == "take", amount, required)
     return required
 
 
@@ -53,12 +53,10 @@ def run_credit(events: list[tuple[str, int]], initial: int) -> int | None:
     for kind, amount in events:
         if type(amount) is not int or amount < 0 or kind not in {"take", "return"}:
             raise ResourceError("invalid credit event")
-        if kind == "take":
-            if amount > credit:
-                return None
-            credit -= amount
-        else:
-            credit += amount
+        result = _decisions.CreditStep(kind == "take", amount, credit)
+        if result == 0:
+            return None
+        credit = result - 1
     return credit
 
 
@@ -127,7 +125,7 @@ def analyze_resources(raw: object, *, max_work: int = 1000000) -> dict[str, Any]
                              "clock_origin": "release request/start of release operation",
                              "clock_end": "reuse barrier completion",
                              "step_bounds": costs[lease["release"]:lease["barrier"] + 1]})
-            if release_bound > deadline:
+            if not _decisions.WithinDeadline(prefixes[lease["release"]], prefixes[lease["barrier"] + 1], deadline):
                 errors.append(f"path {index}, {lease['object']}: reuse bound {release_bound} exceeds {deadline}")
         meters = []
         for slot in range(slots):
@@ -179,9 +177,10 @@ def analyze_resources(raw: object, *, max_work: int = 1000000) -> dict[str, Any]
         footprint = contracts._nat(heights[pool.id] + overhead[pool.id], "backed footprint")
         credits = slot_peaks[pool.id]
         peak = contracts._nat(overhead[pool.id] + sum(credits), "independent-slot occupancy")
-        if footprint > reserved[pool.id] or reserved[pool.id] > pool.capacity:
+        findings = _decisions.BudgetFindings(footprint, peak, reserved[pool.id], pool.capacity)
+        if findings & 1:
             errors.append(f"{pool.id}: checked layout plus overhead does not fit its reserved physical budget")
-        if peak > reserved[pool.id]:
+        if findings & 2:
             errors.append(f"{pool.id}: simultaneous request-slot credits exceed the reserved budget")
         pools.append({"pool": pool.id, "reserved_bytes": reserved[pool.id],
                       "layout_span": heights[pool.id], "overhead_bytes": overhead[pool.id],

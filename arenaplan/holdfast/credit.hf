@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: Apache-2.0
+module Credit;
+
+// Reverse traversal computes the minimum balance at entry to an event.
+public Nat RequiredBefore(bool take, Nat amount, Nat requiredAfter)
+{
+    if (take) { return amount + requiredAfter; }
+    else { return Nat.SaturatingSub(requiredAfter, amount); }
+}
+
+// Forward execution reserves zero for refusal. The remaining credit
+// after a successful step is one less than the returned code.
+public Nat CreditStep(bool take, Nat amount, Nat balance)
+{
+    if (take)
+    {
+        if (amount <= balance) { return balance - amount + 1; }
+        else { return 0; }
+    }
+    else { return balance + amount + 1; }
+}
+
+public bool WithinDeadline(Nat releaseStart, Nat barrierEnd, Nat deadline) =>
+    releaseStart <= barrierEnd && barrierEnd <= releaseStart + deadline;
+
+// Both diagnostics may apply. The layout includes its overhead tail.
+public Nat BudgetFindings(Nat footprint, Nat peak, Nat reserved, Nat capacity)
+{
+    if (footprint <= reserved && reserved <= capacity)
+    {
+        if (peak <= reserved) { return 0; } else { return 2; }
+    }
+    else
+    {
+        if (peak <= reserved) { return 1; } else { return 3; }
+    }
+}
