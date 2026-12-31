@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+include CHANGELOG.md CONTRIBUTING.md
+recursive-include arenaplan *.hf *.c *.cpp *.h *.rs *.json py.typed
+graft benchmarks
+graft docs
+graft examples
+graft schemas
+graft scripts
+graft tests
+graft viewer
+global-exclude *.py[cod] *.vo *.vos *.vok *.glob .*.aux .lia.cache

@@ -30,45 +30,48 @@ def check_python_requirement(archive: Path, metadata: bytes) -> None:
         raise ValueError(f"{archive.name} must declare Requires-Python: {expected}")
 
 
-def check_archives(wheel: Path, sdist: Path) -> dict[str, str]:
+def check_archives(wheels: list[Path], sdist: Path) -> dict[str, str]:
     """Compare shipped source bytes without extracting either archive."""
+    if not wheels:
+        raise ValueError(f"missing native wheel for {STEM}")
     licenses = {"LICENSE.md", "LICENSE-docs.md", "NOTICE"}
     package = {"arenaplan/py.typed"}
     package.update(path.relative_to(ROOT).as_posix() for path in (ROOT / "arenaplan").rglob("*")
-                   if path.suffix in {".py", ".cpp", ".h", ".rs", ".json", ".v", ".hf"})
+                   if path.suffix in {".py", ".c", ".cpp", ".h", ".rs", ".json", ".v", ".hf"})
     models = {f"arenaplan/proofs/MemoryPlanner{name}.hf"
               for name in ("Contracts", "Resources", "Certificates", "Placement", "Query")}
     if not models <= package or any(name.endswith(".v") for name in package) or not any(
             name.endswith(".cpp") for name in package):
         raise ValueError("expected HoldFast planner models and native sources without legacy proof files")
-    extras = {"CHANGELOG.md", "CONTRIBUTING.md", "README.md"}
+    extras = {"CHANGELOG.md", "CONTRIBUTING.md", "README.md", "setup.py", "MANIFEST.in", "pyproject.toml"}
     for directory in ("examples", "docs", "tests", "viewer", "scripts", "schemas", "benchmarks"):
         extras.update(path.relative_to(ROOT).as_posix() for path in (ROOT / directory).rglob("*")
                       if path.is_file() and "__pycache__" not in path.parts)
-    with zipfile.ZipFile(wheel) as archive:
-        if any(name.endswith(".v") for name in archive.namelist()):
-            raise ValueError("unexpected legacy proof in wheel")
-        check_python_requirement(wheel, archive.read(f"{STEM}.dist-info/METADATA"))
-        for name in sorted(package | licenses):
-            member = f"{STEM}.dist-info/licenses/{name}" if name in licenses else name
-            if archive.read(member) != (ROOT / name).read_bytes():
-                raise ValueError(f"{wheel.name} differs from checkout at {member}")
+    for wheel in wheels:
+        with zipfile.ZipFile(wheel) as archive:
+            if any(name.endswith(".v") for name in archive.namelist()):
+                raise ValueError("unexpected legacy proof in wheel")
+            native = [name for name in archive.namelist()
+                      if name.startswith("arenaplan/_holdfast.") and name.endswith((".so", ".pyd"))]
+            if len(native) != 1 or wheel.name.endswith("-any.whl"):
+                raise ValueError(f"{wheel.name} must contain one native HoldFast extension")
+            check_python_requirement(wheel, archive.read(f"{STEM}.dist-info/METADATA"))
+            for name in sorted(package | licenses):
+                member = f"{STEM}.dist-info/licenses/{name}" if name in licenses else name
+                if archive.read(member) != (ROOT / name).read_bytes():
+                    raise ValueError(f"{wheel.name} differs from checkout at {member}")
     with tarfile.open(sdist, "r:gz") as archive:
-        if any(name.endswith(".v") for name in archive.getnames()):
-            raise ValueError("unexpected legacy proof in source distribution")
+        if any(name.endswith((".v", ".so", ".pyd")) for name in archive.getnames()):
+            raise ValueError("unexpected legacy proof or binary in source distribution")
         metadata = archive.extractfile(f"{STEM}/PKG-INFO")
         if metadata is None:
             raise ValueError(f"{sdist.name} lacks release metadata")
         check_python_requirement(sdist, metadata.read())
-        # uv reformats pyproject.toml when building the source distribution.
-        config = archive.extractfile(f"{STEM}/pyproject.toml")
-        if config is None or tomllib.load(config)["project"] != PROJECT:
-            raise ValueError(f"{sdist.name} differs from checkout in [project]")
         for name in sorted(package | licenses | extras):
             member = archive.extractfile(f"{STEM}/{name}")
             if member is None or member.read() != (ROOT / name).read_bytes():
                 raise ValueError(f"{sdist.name} differs from checkout at {name}")
-    hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (wheel, sdist)}
+    hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (*wheels, sdist)}
     for name, digest in hashes.items():
         print(f"{digest}  {name}")
     return hashes
@@ -106,12 +109,12 @@ def check_published(hashes: dict[str, str]) -> None:
             error.close()
             missing = set(hashes)
         if not missing:
-            print(f"Both reviewed files match {url}")
+            print(f"All reviewed files match {url}")
             return
     raise ValueError(f"missing PyPI files: {sorted(missing)}")
 
 
-def check_install(uv: list[str], source: Path | str, *, sha256: str | None = None) -> None:
+def check_install(uv: list[str], source: Path | str, *, hashes: list[str] | None = None) -> None:
     """Check the installed entry point and replay its saved result via python -m."""
     with tempfile.TemporaryDirectory(prefix="arenaplan-install-") as temporary:
         work = Path(temporary)
@@ -125,10 +128,11 @@ def check_install(uv: list[str], source: Path | str, *, sha256: str | None = Non
                         "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS"):
                 env.pop(key, None)
             env["UV_DEFAULT_INDEX"] = "https://pypi.org/simple/"
-            if not sha256:
+            if not hashes:
                 raise ValueError("public installation requires the reviewed wheel hash")
             requirements = work / "requirements.txt"
-            requirements.write_text(f"{source} --hash=sha256:{sha256}\n", encoding="utf-8")
+            pins = " ".join(f"--hash=sha256:{digest}" for digest in hashes)
+            requirements.write_text(f"{source} {pins}\n", encoding="utf-8")
             install = ("--require-hashes", "--only-binary", ":all:", "-r", requirements)
         else:
             install = (source,)
@@ -143,7 +147,8 @@ def check_install(uv: list[str], source: Path | str, *, sha256: str | None = Non
         cli = scripts / ("arenaplan.exe" if os.name == "nt" else "arenaplan")
         run(*uv, "pip", "install", "--python", python, "--no-deps", *install)
         version = run(python, "-I", "-c",
-                      "from importlib.metadata import version; print(version('arenaplan'))")
+                      "from arenaplan import _holdfast; from importlib.metadata import version; "
+                      "print(version('arenaplan'))")
         if version.decode().strip() != VERSION:
             raise ValueError(f"expected {VERSION}, installed {version!r}")
         demo = json.loads(run(cli, "demo", "--json"))["evidence"]
@@ -184,18 +189,20 @@ def main() -> None:
     uv = ["uv", "--offline"] if args.offline else ["uv"]
     dist = args.dist.resolve()
     if args.build:
-        subprocess.run([*uv, "build", "--out-dir", dist], cwd=ROOT, check=True)
-    wheel = dist / f"{STEM}-py3-none-any.whl"
+        subprocess.run([*uv, "build", "--python", sys.executable, "--out-dir", dist], cwd=ROOT, check=True)
+    wheels = sorted(dist.glob(f"{STEM}-cp*.whl"))
     sdist = dist / f"{STEM}.tar.gz"
+    if not wheels:
+        parser.error(f"missing native wheel for {STEM}")
     if not args.installs_only:
-        hashes = check_archives(wheel, sdist)
+        hashes = check_archives(wheels, sdist)
         if args.published:
             check_published(hashes)
             check_install(["uv", "--no-cache", "--no-config"], f"arenaplan=={VERSION}",
-                          sha256=hashes[wheel.name])
+                          hashes=[hashes[wheel.name] for wheel in wheels])
             return
     if not args.archives_only:
-        for source in wheel, sdist:
+        for source in (*wheels, sdist):
             check_install(uv, source)
 
 

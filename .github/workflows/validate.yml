@@ -24,7 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       pythons: ${{ steps.versions.outputs.pythons }}
-      distributions: ${{ steps.archives.outputs.artifact-id }}
+      version: ${{ steps.versions.outputs.version }}
+      source: ${{ steps.archives.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -62,22 +63,20 @@ jobs:
           print("version=" + project["version"])
           PY
       - run: python -m pip install "uv==${{ env.UV_VERSION }}"
-      - run: python scripts/check_release.py --offline --build --archives-only
+      - run: uv build --sdist --python python
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         id: archives
         with:
-          name: distributions
+          name: source
           if-no-files-found: error
-          path: |
-            dist/arenaplan-${{ steps.versions.outputs.version }}.tar.gz
-            dist/arenaplan-${{ steps.versions.outputs.version }}-py3-none-any.whl
+          path: dist/arenaplan-${{ steps.versions.outputs.version }}.tar.gz
 
   portable:
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-26-intel]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-26-intel, macos-latest]
         python: ${{ fromJSON(needs.build.outputs.pythons) }}
     runs-on: ${{ matrix.os }}
     steps:
@@ -90,14 +89,58 @@ jobs:
       - name: Include optional Draft 2020-12 checks on one interpreter
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15'
         run: python -m pip install jsonschema==4.26.0
+      - run: python -m pip install -e .
       - run: python -m unittest discover -v
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          artifact-ids: ${{ needs.build.outputs.distributions }}
+          artifact-ids: ${{ needs.build.outputs.source }}
           merge-multiple: true
           path: dist
       - run: python -m pip install "uv==${{ env.UV_VERSION }}"
-      - run: python scripts/check_release.py --offline --installs-only
+      - name: Build a wheel from the shared source archive
+        if: runner.os != 'Linux'
+        run: uv build --wheel --python python --out-dir dist dist/arenaplan-${{ needs.build.outputs.version }}.tar.gz
+      - name: Build and audit a manylinux wheel
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install auditwheel patchelf
+          uv build --wheel --python python --out-dir build/wheel dist/arenaplan-${{ needs.build.outputs.version }}.tar.gz
+          auditwheel repair build/wheel/*.whl --wheel-dir dist
+      - run: python scripts/check_release.py --offline
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.python }}
+          if-no-files-found: error
+          path: dist/arenaplan-${{ needs.build.outputs.version }}-cp*.whl
+
+  distributions:
+    needs: [build, portable]
+    runs-on: ubuntu-latest
+    outputs:
+      archives: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.source }}
+          merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: dist
+      - run: python3 scripts/check_release.py --archives-only
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: bundle
+        with:
+          name: distributions
+          if-no-files-found: error
+          path: |
+            dist/arenaplan-${{ needs.build.outputs.version }}.tar.gz
+            dist/arenaplan-${{ needs.build.outputs.version }}-cp*.whl
 
   tflm:
     name: TFLite Micro C++17 planner and inference (manual and tags)
@@ -117,6 +160,7 @@ jobs:
           path: upstream
           persist-credentials: false
       - run: c++ --version
+      - run: python -m pip install -e .
       - run: python -m scripts.cross_check --tflm upstream
       - run: make -C upstream -j4 -f tensorflow/lite/micro/tools/make/Makefile microlite
       - name: Compare original and replayed output tensors on four models
@@ -148,6 +192,7 @@ jobs:
           printf '\n[[bin]]\nname = "arenaplan-idealloc"\npath = "arenaplan-idealloc.rs"\n' >> upstream/coreba/Cargo.toml
           cd upstream
           cargo build --locked --release -p coreba --bin arenaplan-idealloc
+      - run: python -m pip install -e .
       - name: Require a checked candidate on the pipeline
         run: |
           python - <<'PY'
@@ -185,6 +230,7 @@ jobs:
       - run: c++ --version
       - run: uv pip install --system cmake==3.31.10 ninja==1.13.2 pybind11==3.1.0 scikit-build-core==1.2.1
       - run: uv pip install --system --no-build-isolation ./upstream
+      - run: uv pip install --system -e .
       - run: python -m benchmarks.minimalloc_run
 
   executorch:
@@ -200,6 +246,7 @@ jobs:
           python-version: '3.15'
       - run: python -m pip install "uv==${{ env.UV_VERSION }}"
       - run: uv pip install --system --torch-backend cpu torch==2.16.0 executorch==1.7.0
+      - run: uv pip install --system -e .
       - run: python -m benchmarks.executorch_run --output "$RUNNER_TEMP/residual.json"
       - run: cat "$RUNNER_TEMP/residual.json"
 
@@ -233,6 +280,7 @@ jobs:
           code=build/checker/code
           clang++ -std=c++20 -O2 -I "$code" arenaplan/native/certificates/checker_main.cpp \
             "$code/lib_isabelle_llvm.cpp" "$code/lrat_isa_export.ll" -o build/lrat_isa
+      - run: python -m pip install -e .
       - name: Produce and independently replay a one-byte optimum
         shell: bash
         run: |
@@ -296,16 +344,28 @@ jobs:
         with:
           name: lrat-query
           path: build
-      - name: Replay HoldFast models, concrete cases and the LRAT input bytes
+      - run: python -m pip install -e .
+      - name: Check generated C and replay HoldFast models, concrete cases and the LRAT input bytes
+        shell: bash
         run: |
           export VOS_BUILD_ROOT="$RUNNER_TEMP/holdfast"
           export OPAMROOT="$(opam var root)"
-          uv run --project build/HoldFast/tools --locked --no-dev python scripts/check_holdfast.py \
+          hf=(uv run --project build/HoldFast/tools --locked --no-dev python -B)
+          "${hf[@]}" - <<'PY'
+          import sys
+          from pathlib import Path
+          tools = Path("build/HoldFast/tools").resolve()
+          sys.path.insert(0, str(tools))
+          from toolchain import cheriasm_pin
+          cheriasm_pin.prepare(tools)
+          PY
+          "${hf[@]}" scripts/generate_native.py --holdfast-root build/HoldFast
+          "${hf[@]}" scripts/check_holdfast.py \
             --holdfast-root build/HoldFast --models --dimacs build/verified.cnf
 
   publish:
     name: Publish validated distributions to PyPI
-    needs: [build, portable, tflm, idealloc, minimalloc, executorch, lrat, proofs]
+    needs: [distributions, tflm, idealloc, minimalloc, executorch, lrat, proofs]
     if: github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment:
@@ -316,14 +376,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          artifact-ids: ${{ needs.build.outputs.distributions }}
+          artifact-ids: ${{ needs.distributions.outputs.archives }}
           merge-multiple: true
           path: dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   verify-published:
     name: Verify PyPI files and replay the installed version
-    needs: [build, publish]
+    needs: [distributions, publish]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -334,7 +394,7 @@ jobs:
           python-version: '3.15'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          artifact-ids: ${{ needs.build.outputs.distributions }}
+          artifact-ids: ${{ needs.distributions.outputs.archives }}
           merge-multiple: true
           path: dist
       - run: python -m pip install "uv==${{ env.UV_VERSION }}"

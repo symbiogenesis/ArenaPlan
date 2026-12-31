@@ -1,5 +1,7 @@
 __pycache__/
 *.py[cod]
+arenaplan/_holdfast*.so
+arenaplan/_holdfast*.pyd
 .venv/
 .ruff_cache/
 dist/

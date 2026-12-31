@@ -26,6 +26,13 @@ cdeaaf6de2a090e1ac71315d62079b8abfced3b7. ArenaPlan adapts the Python
 interfaces for caller-provided native tools. External solvers, checkers and
 their dependencies are not distributed here.
 
+The generated first_fit.c, sweep.c and holdfast_runtime.h under
+arenaplan/native include HoldFast runtime primitives and hosted span
+exports, Copyright 2026 Edward Miller, Apache-2.0. ArenaPlan adapts the
+word types and literals for 64-bit Windows and shares the runtime header
+between the two generated modules.
+https://github.com/symbiogenesis/HoldFast/tree/5dd1cf4e47ef55385b40f38872fb4c3c173e7489
+
 benchmarks/challenge.json includes the eleven challenging benchmark inputs
 from Google MiniMalloc, Copyright 2023 Google LLC, under Apache-2.0.
 Each CSV is represented as an array of lines with byte alignment recorded

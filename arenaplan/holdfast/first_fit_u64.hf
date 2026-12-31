@@ -111,172 +111,61 @@ private Unit Connect(ref Span<byte> data, usize pos, usize successor)
     return ();
 }
 
-/// Use the same links for a stable descending work queue and an ascending
-/// occupied list. Inserting from the tail of the input keeps size ties stable.
-private usize Before(in Span<byte> data, usize head, usize row, usize count, bool pending)
+private u64 Visit(in Span<byte> data, usize at, u64 left, u64 offset,
+                  u64 size, u64 step, u64 start, u64 end)
     ~> reads(data)
 {
-    var usize prev = count;
-    var usize next = head;
-    let field = if (pending) 0usize else 32usize;
-    let key = ReadWord(in data, row.SaturatingMul(42usize).SaturatingAdd(field));
-    foreach (let i in 0usize..count)
+    let otherStart = ReadWord(in data, at.SaturatingAdd(16usize));
+    if (otherStart >= end)
     {
-        if (next >= count || next >= 512usize)
-        {
-            return prev;
-        }
-        let other = ReadWord(in data, next.SaturatingMul(42usize).SaturatingAdd(field));
-        if ((pending && other <= key) || (!pending && other >= key))
-        {
-            return prev;
-        }
-        prev = next;
-        next = Next(in data, next);
+        return offset;
     }
-    return prev;
+    let otherEnd = ReadWord(in data, at.SaturatingAdd(24usize));
+    if (start >= otherEnd)
+    {
+        return offset;
+    }
+    let right = left.SaturatingAdd(ReadWord(in data, at));
+    return Advance(offset, size, step, start, end, left, right, otherStart, otherEnd);
 }
 
-private usize Order(ref Span<byte> data, usize count)
-    ~> writes(data)
+private bool Done(in Span<byte> data, usize other, usize count, u64 offset, u64 size)
+    ~> reads(data)
 {
-    var usize head = count;
-    foreach (let i in 0usize..count)
+    if (other >= count || other >= 512usize)
     {
-        let row = count.SaturatingSub(i).SaturatingSub(1usize);
-        let pos = row.SaturatingMul(42usize);
-        let size = ReadWord(in data, pos);
-        let step = ReadWord(in data, pos.SaturatingAdd(8usize));
-        let start = ReadWord(in data, pos.SaturatingAdd(16usize));
-        let end = ReadWord(in data, pos.SaturatingAdd(24usize));
-        if (size == 0u64 || size > 0x7FFFFFFFFFFFFFFFu64 ||
-            start >= end || end > 0x7FFFFFFFFFFFFFFFu64 ||
-            step == 0u64 || step > 0x7FFFFFFFFFFFFFFFu64)
-        {
-            return 513usize;
-        }
-        let prev = Before(in data, head, row, count, true);
-        let next = if (prev < count) Next(in data, prev) else head;
-        let src = pos.SaturatingAdd(40usize);
-        let dst = prev.SaturatingMul(42usize).SaturatingAdd(40usize);
-        if (data.CanRead && data.CanWrite && src <= 21504usize && src + 2usize <= data.Length)
-        {
-            Connect(ref data, src, next);
-            if (prev == count)
-            {
-                head = row;
-            }
-            else if (dst <= 21504usize && dst + 2usize <= data.Length)
-            {
-                Connect(ref data, dst, row);
-            }
-            else
-            {
-                return 513usize;
-            }
-        }
-        else
-        {
-            return 513usize;
-        }
+        return true;
     }
-    return head;
+    let pos = other.SaturatingMul(42usize).SaturatingAdd(32usize);
+    return offset.SaturatingAdd(size) <= ReadWord(in data, pos);
 }
 
-/// Stop at the first gap large enough for the request. Walk at most count
-/// links even for a malformed list.
-private u64 Scan(in Span<byte> data, usize head, usize count, usize pos, u64 size, u64 step)
+private record Gap(u64 Offset, usize Previous);
+
+/// Each advance passes the current left edge and hence all earlier ones.
+/// Once a gap fits, no later edge can precede the final offset. Return its
+/// insertion predecessor with the offset to avoid a second list traversal.
+private Gap Scan(in Span<byte> data, usize head, usize count, usize pos, u64 size, u64 step)
     ~> reads(data)
 {
     let start = ReadWord(in data, pos.SaturatingAdd(16usize));
     let end = ReadWord(in data, pos.SaturatingAdd(24usize));
     var u64 offset = 0u64;
     var usize other = head;
+    var usize prev = count;
     foreach (let i in 0usize..count)
     {
-        if (other >= count || other >= 512usize)
+        if (Done(in data, other, count, offset, size))
         {
-            return offset;
+            return Gap(offset, prev);
         }
         let at = other.SaturatingMul(42usize);
         let left = ReadWord(in data, at.SaturatingAdd(32usize));
-        if (offset.SaturatingAdd(size) <= left)
-        {
-            return offset;
-        }
-        offset = Advance(offset, size, step, start, end, left,
-                         left.SaturatingAdd(ReadWord(in data, at)),
-                         ReadWord(in data, at.SaturatingAdd(16usize)),
-                         ReadWord(in data, at.SaturatingAdd(24usize)));
+        offset = Visit(in data, at, left, offset, size, step, start, end);
+        prev = if (left < offset) other else prev;
         other = Next(in data, other);
     }
-    return offset;
-}
-
-/// Pop each work item, find its first aligned gap, then reuse its link
-/// for the occupied list. Only a complete run makes the offsets usable.
-/// Return count for success, a failing input index for no fit, or 513 for invalid input.
-public usize Place(ref Span<byte> data, usize count, u64 capacity)
-    ~> writes(data)
-{
-    if (!data.CanRead || !data.CanWrite || count == 0usize || count > 512usize ||
-        data.Length != count * 42usize || capacity > 0x7FFFFFFFFFFFFFFFu64)
-    {
-        return 513usize;
-    }
-    var usize row = Order(ref data, count);
-    var usize head = count;
-    foreach (let i in 0usize..count)
-    {
-        if (row >= count || row >= 512usize)
-        {
-            return 513usize;
-        }
-        let pos = row.SaturatingMul(42usize);
-        let size = ReadWord(in data, pos);
-        let step = ReadWord(in data, pos.SaturatingAdd(8usize));
-        let offset = Scan(in data, head, count, pos, size, step);
-        if (!Fits(offset, size, step, capacity))
-        {
-            return row;
-        }
-        let tail = Next(in data, row);
-        let slot = pos.SaturatingAdd(32usize);
-        if (data.CanRead && data.CanWrite && slot <= 0x7ffffffffffffff8usize && slot + 8usize <= data.Length)
-        {
-            PutWord(ref data, slot, offset);
-            let prev = Before(in data, head, row, count, false);
-            let next = if (prev < count) Next(in data, prev) else head;
-            let src = pos.SaturatingAdd(40usize);
-            let dst = prev.SaturatingMul(42usize).SaturatingAdd(40usize);
-            if (src <= 21504usize && src + 2usize <= data.Length)
-            {
-                Connect(ref data, src, next);
-                if (prev == count)
-                {
-                    head = row;
-                }
-                else if (dst <= 21504usize && dst + 2usize <= data.Length)
-                {
-                    Connect(ref data, dst, row);
-                }
-                else
-                {
-                    return 513usize;
-                }
-                row = tail;
-            }
-            else
-            {
-                return 513usize;
-            }
-        }
-        else
-        {
-            return 513usize;
-        }
-    }
-    return if (row == count) count else 513usize;
+    return Gap(offset, prev);
 }
 
 /// Large batches keep separate indices. Each key or offset is one little-endian
@@ -401,6 +290,53 @@ private bool Earlier(in Span<byte> data, usize a, usize b, usize field)
     return (x == y && (if (field == 16usize) tie else a < b)) || (if (field == 0usize) x > y else x < y);
 }
 
+/// A packed frame uses two 16-bit sort indices inside each unused
+/// offset word. The two logical tables start at slots zero and count.
+/// Sparse frames already have contiguous index storage after the rows.
+private usize PackedPos(usize length, usize slot)
+{
+    let count = length / 42usize;
+    let row = if (slot < count) slot else slot.SaturatingSub(count);
+    let part = if (slot < count) 32usize else 34usize;
+    return row.SaturatingMul(42usize).SaturatingAdd(part);
+}
+
+private usize SortIndex(in Span<byte> data, usize slot)
+    ~> reads(data)
+{
+    if (data.Length > 21504usize)
+    {
+        return Index(in data, slot);
+    }
+    let pos = PackedPos(data.Length, slot);
+    if (data.CanRead && pos <= 21504usize && pos + 2usize <= data.Length)
+    {
+        let link = data.Slice(pos, 2usize);
+        return usize.From(link[0usize]) | usize.From(link[1usize]).ShiftLeft(8usize);
+    }
+    return 512usize;
+}
+
+private Unit SetSortIndex(ref Span<byte> data, usize slot, usize value)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+    requires slot < 0x1000000000000000usize && slot * 4usize + 4usize <= data.Length
+{
+    if (data.Length > 21504usize)
+    {
+        SetIndex(ref data, slot, value);
+    }
+    else
+    {
+        let pos = PackedPos(data.Length, slot);
+        if (pos <= 21504usize && pos + 2usize <= data.Length)
+        {
+            Connect(ref data, pos, value);
+        }
+    }
+    return ();
+}
+
 private bool PickLeft(in Span<byte> data, usize left, usize right, usize mid, usize end, usize field)
     ~> reads(data)
 {
@@ -412,7 +348,13 @@ private bool PickLeft(in Span<byte> data, usize left, usize right, usize mid, us
     {
         return true;
     }
-    return Earlier(in data, Index(in data, left), Index(in data, right), field);
+    let a = SortIndex(in data, left);
+    let b = SortIndex(in data, right);
+    if (data.Length <= 21504usize)
+    {
+        return ReadWord(in data, a.SaturatingMul(42usize)) >= ReadWord(in data, b.SaturatingMul(42usize));
+    }
+    return Earlier(in data, a, b, field);
 }
 
 /// Merge all runs of the same width. Carry the two cursors only until
@@ -439,10 +381,10 @@ private bool MergeRuns(ref Span<byte> data, usize src, usize dst, usize count, u
         let half = if (mid < limit) mid else limit;
         let stop = if (end < limit) end else limit;
         let take = PickLeft(in data, left, right, half, stop, field);
-        let selected = Index(in data, if (take) left else right);
+        let selected = SortIndex(in data, if (take) left else right);
         if (data.CanRead && data.CanWrite && outSlot < 0x1000000000000000usize && outSlot * 4usize + 4usize <= data.Length)
         {
-            SetIndex(ref data, outSlot, selected);
+            SetSortIndex(ref data, outSlot, selected);
             left = left.SaturatingAdd(if (take) 1usize else 0usize);
             right = right.SaturatingAdd(if (take) 0usize else 1usize);
         }
@@ -483,13 +425,122 @@ private usize SortRows(ref Span<byte> data, usize rows, usize scratch, usize cou
 private bool Valid(in Span<byte> data, usize row)
     ~> reads(data)
 {
-    let size = Field(in data, row, 0usize);
-    let step = Field(in data, row, 8usize);
-    let start = Field(in data, row, 16usize);
-    let end = Field(in data, row, 24usize);
+    let stride = if (data.Length <= 21504usize) 42usize else 40usize;
+    let pos = row.SaturatingMul(stride);
+    let size = ReadWord(in data, pos);
+    let step = ReadWord(in data, pos.SaturatingAdd(8usize));
+    let start = ReadWord(in data, pos.SaturatingAdd(16usize));
+    let end = ReadWord(in data, pos.SaturatingAdd(24usize));
     return size != 0u64 && size <= 0x7FFFFFFFFFFFFFFFu64 &&
         start < end && end <= 0x7FFFFFFFFFFFFFFFu64 &&
         step != 0u64 && step <= 0x7FFFFFFFFFFFFFFFu64;
+}
+
+/// Stable size order with one link per row. Build the queue only after
+/// sorting so the offset words can be reused as soon as placement starts.
+private usize Order(ref Span<byte> data, usize count)
+    ~> writes(data)
+{
+    foreach (let i in 0usize..count)
+    {
+        if (!Valid(in data, i))
+        {
+            return 513usize;
+        }
+        if (data.CanRead && data.CanWrite && i < 512usize && i * 4usize + 4usize <= data.Length)
+        {
+            SetSortIndex(ref data, i, i);
+        }
+        else
+        {
+            return 513usize;
+        }
+    }
+    let rows = SortRows(ref data, 0usize, count, count, 0usize);
+    var usize head = count;
+    foreach (let k in 0usize..count)
+    {
+        let index = count.SaturatingSub(k).SaturatingSub(1usize);
+        let row = SortIndex(in data, rows.SaturatingAdd(index));
+        let src = row.SaturatingMul(42usize).SaturatingAdd(40usize);
+        if (row < count && data.CanRead && data.CanWrite && src <= 21504usize && src + 2usize <= data.Length)
+        {
+            Connect(ref data, src, head);
+            head = row;
+        }
+        else
+        {
+            return 513usize;
+        }
+    }
+    return head;
+}
+
+/// Pop each work item, find its first aligned gap, then reuse its link
+/// for the occupied list. Only a complete run makes the offsets usable.
+/// Return count for success, a failing input index for no fit, or 513 for invalid input.
+public usize Place(ref Span<byte> data, usize count, u64 capacity)
+    ~> writes(data)
+{
+    if (!data.CanRead || !data.CanWrite || count == 0usize || count > 512usize ||
+        data.Length != count * 42usize || capacity > 0x7FFFFFFFFFFFFFFFu64)
+    {
+        return 513usize;
+    }
+    var usize row = Order(ref data, count);
+    var usize head = count;
+    foreach (let i in 0usize..count)
+    {
+        if (row >= count || row >= 512usize)
+        {
+            return 513usize;
+        }
+        let pos = row.SaturatingMul(42usize);
+        let size = ReadWord(in data, pos);
+        let step = ReadWord(in data, pos.SaturatingAdd(8usize));
+        let gap = Scan(in data, head, count, pos, size, step);
+        let offset = gap.Offset;
+        if (!Fits(offset, size, step, capacity))
+        {
+            return row;
+        }
+        let tail = Next(in data, row);
+        let slot = pos.SaturatingAdd(32usize);
+        if (data.CanRead && data.CanWrite && slot <= 0x7ffffffffffffff8usize && slot + 8usize <= data.Length)
+        {
+            PutWord(ref data, slot, offset);
+            let prev = gap.Previous;
+            let next = if (prev < count) Next(in data, prev) else head;
+            let src = pos.SaturatingAdd(40usize);
+            let dst = prev.SaturatingMul(42usize).SaturatingAdd(40usize);
+            if (src <= 21504usize && src + 2usize <= data.Length)
+            {
+                Connect(ref data, src, next);
+                if (prev == count)
+                {
+                    head = row;
+                }
+                else if (dst <= 21504usize && dst + 2usize <= data.Length)
+                {
+                    Connect(ref data, dst, row);
+                }
+                else
+                {
+                    return 513usize;
+                }
+                row = tail;
+            }
+            else
+            {
+                return 513usize;
+            }
+        }
+        else
+        {
+            return 513usize;
+        }
+    }
+    return if (row == count) count else 513usize;
 }
 
 /// Follow the rows with one head per row,
