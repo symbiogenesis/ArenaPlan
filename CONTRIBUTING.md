@@ -60,5 +60,19 @@ entry points. Rocq audits the declarations for assumptions. These proofs
 do not cover the C compiler or establish optimality for every placement.
 The manual and tag workflows run both regeneration checks and proof replay.
 
+## Publish to PyPI
+
+Set the version in [pyproject.toml](pyproject.toml), replace the first
+changelog heading with `## X.Y.Z (YYYY-MM-DD)`, and tag that commit
+`vX.Y.Z`. Configure the `pypi` environment and PyPI trusted publisher for
+`symbiogenesis/ArenaPlan` and `validate.yml`.
+
+The workflow builds a single source archive and uses it to build the
+Linux, Windows and macOS wheels. Each runner tests its installed wheel.
+Publishing requires a manual **Validate ArenaPlan** run on the version
+tag with **publish** selected. After the native tests and proof replay
+pass, the publish job uploads those artifacts. A final job installs
+and tests the published Linux wheel.
+
 Code and proofs are Apache-2.0. Documentation is CC BY 4.0. Record the
 origin and license of any imported material in [NOTICE](NOTICE).
