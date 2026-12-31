@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 from arenaplan import PlannerError, UnsupportedError, _decisions, parse_instance, plan
 from arenaplan.cli import parser, run
 from arenaplan.holdfast import (
+    CheckoutCandidate,
     HoldFastCandidate,
     NativeHoldFastCandidate,
     NoFit,
@@ -144,6 +145,29 @@ class TestHoldFast(unittest.TestCase):
         self.assertEqual(selected["evidence"]["pool_heights"], {"scratch": 7})
 
         self.check_sparse(native)
+        # The complete frame may hold old work. Reject bad fields or lengths
+        # before any write and never use stale subset entries on success.
+        pair = Struct("<QQ")
+        for inputs, free, blocks in [([(0, 1)], 1, 0), ([(1, 0)], 1, 0),
+                                     ([(1 << 63, 1)], 1, 0), ([(1, 1 << 63)], 1, 0),
+                                     ([(1, 1)], 0, 1), ([(2, 4), (1, 3)], 0, 2)]:
+            frame = bytearray(b"".join(pair.pack(*entry) for entry in inputs) + b"x" * (16 << free))
+            backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
+            before = frame.copy()
+            self.assertEqual(native._lib.ap_subset(backing, len(frame), free, blocks), 0)
+            self.assertEqual(frame, before)
+        frame = bytearray(pair.pack(2, 3) + pair.pack(1, 4) + b"x" * 32 + guard)
+        backing = (ctypes.c_ubyte * len(frame)).from_buffer(frame)
+        for length, free, blocks in [(63, 1, 1), (65, 1, 1), (64, 15, 0), (64, 0, 31)]:
+            before = frame.copy()
+            self.assertEqual(native._lib.ap_subset(backing, length, free, blocks), 0)
+            self.assertEqual(frame, before)
+        self.assertEqual(native._lib.ap_subset(backing, 64, 1, 1), 2)
+        self.assertEqual(frame[32:], pair.pack(0, 0) + pair.pack(8, 0) + guard)
+
+        with patch.object(native._lib, "ap_subset", return_value=8):
+            with self.assertRaisesRegex(PlannerError, "invalid packing bound"):
+                native.subset(list(PIPELINE.buffers), PIPELINE.pools[0])
 
         # A bad lowering receipt must fail before invoking the C compiler.
         def mismatched_receipt(root, source, *, output_c):
@@ -365,6 +389,32 @@ class TestHoldFast(unittest.TestCase):
             native._lib.ap_advance.return_value = result
             with self.assertRaisesRegex(ValueError, "expected 0"):
                 qualify_holdfast.word_checks(Mock(), native)
+
+    def test_compiler_revision(self):
+        pin = (EXAMPLES.parent / "scripts/holdfast-revision").read_bytes().strip()
+        for prefix, head, status in ((b"subdir/", pin, b""), (b"", b"0" * 40, b""),
+                                     (b"", pin, b"?? tools/new.py"), (b"", pin, b" M tools/run.py")):
+            with patch("subprocess.check_output", side_effect=[prefix, head, status]):
+                with self.assertRaisesRegex(ValueError, "HoldFast"):
+                    check_holdfast.verify_compiler(EXAMPLES)
+        with patch("subprocess.check_output", side_effect=[b"", pin, b""]):
+            self.assertEqual(check_holdfast.verify_compiler(EXAMPLES), pin.decode())
+
+    def test_subset_search_and_incumbent(self):
+        from .test_packing import case
+
+        instance = case([(2, 2, None), (3, 3, None)], 6)
+        rows = [{"id": "0", "pool": "p", "offset": 0}, {"id": "1", "pool": "p", "offset": 3}]
+        native = Mock(return_value=rows)
+        with patch("arenaplan.holdfast.load_native", return_value=native):
+            for answer in (6, PlannerError("malformed native reply")):
+                native.subset.side_effect = [answer]
+                result = plan(instance, rows, work_budget=50, auto=False, candidates=[CheckoutCandidate(EXAMPLES, True)])
+                self.assertEqual(result["placement"], rows)
+                self.assertEqual(native.subset.call_count, 1)
+                rejected = [r["candidate"] for r in result["evidence"]["rejected"]]
+                self.assertEqual(rejected, [] if answer == 6 else ["holdfast-subset"])
+                native.reset_mock()
 
     def test_missing_checkout(self):
         with self.assertRaisesRegex(ValueError, "missing HoldFast"):

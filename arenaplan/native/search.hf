@@ -103,3 +103,22 @@ public Nat Passes(Nat budget, Nat edges)
         return budget;
     }
 }
+
+/// Move an aligned candidate past a fixed span only on intersection.
+/// Ordered spans permit early termination on the first gap.
+public Nat SkipBlock(Nat base, Nat size, Nat step, Nat left, Nat right)
+{
+    if (base < right && left < base + size)
+    {
+        return Grid(0, right, step);
+    }
+    else
+    {
+        return base;
+    }
+}
+
+/// Each item occurs in half of the subsets. Charge one visit per
+/// possible last item, plus one for every possible obstacle probe.
+public Nat SubsetCost(Nat free, Nat masks, Nat blocks) =>
+    ((free * masks) / 2) * (1 + blocks);

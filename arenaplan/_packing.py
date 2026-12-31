@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Discover alignment witnesses for a single pool. Replay lives in core."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from math import gcd
 
 from . import _decisions
@@ -52,14 +52,14 @@ def _subset(roots: list[Buffer], pool: Pool) -> int:
             for left, right in fixed:
                 if _decisions.Gap(base, b.size, left):
                     break
-                if base < right:
-                    base = _decisions.Grid(0, right, b.alignment)
+                base = _decisions.SkipBlock(base, b.size, b.alignment, left, right)
             candidates.append(base + b.size)
         ends.append(min(candidates))
     return max(ends[-1], max((end for _, end in fixed), default=0))
 
 
 def discover(roots: Sequence[Buffer], pool: Pool, floor: int, *,
+             subset: Callable[[list[Buffer], Pool], int] | None = None,
              clique: list[Buffer] | None = None, target: int | None = None) -> _Witness | None:
     """Look beyond the raw peak. A lighter live set can need more padding."""
     if not roots or (target is not None and floor >= target):
@@ -94,11 +94,11 @@ def discover(roots: Sequence[Buffer], pool: Pool, floor: int, *,
                 not pool.reserved and all(b.alignment == common and b.fixed_offset is None for b in group)):
             continue
         free = sum(b.fixed_offset is None for b in group)
-        cost = (free << free) // 2 * (1 + len(pool.reserved) + len(group) - free)
+        cost = _decisions.SubsetCost(free, 1 << free, len(pool.reserved) + len(group) - free)
         if cost > transitions:
             continue
         transitions -= cost
-        bound = _subset(group, pool)
+        bound = (subset or _subset)(group, pool)
         if bound > floor:
             floor = bound
             best = bound, tick, group, "subset-v1"

@@ -20,7 +20,7 @@ def Fits(offset: int, size: int, alignment: int, capacity: int) -> bool:
     return ((((0 < size) and (alignment != 0)) and ((offset % alignment) == 0)) and ((offset + size) <= capacity))
 
 
-# search.hf SHA256 c8581687f1f53d63cc04411dd8f5fa45bbd4e6ff1a684edbb2a83ea30f58ee17
+# search.hf SHA256 cd48a252cca9b5a2a68ac3f7789e09fe9fa49c671719ea31e653e279a0c7f6b1
 
 
 def Grid(origin: int, cursor: int, step: int) -> int:
@@ -95,3 +95,14 @@ def Passes(budget: int, edges: int) -> int:
         return ((budget // edges) // 2)
     else:
         return budget
+
+
+def SkipBlock(base: int, size: int, step: int, left: int, right: int) -> int:
+    if ((base < right) and (left < (base + size))):
+        return Grid(0, right, step)
+    else:
+        return base
+
+
+def SubsetCost(free: int, masks: int, blocks: int) -> int:
+    return (((free * masks) // 2) * (1 + blocks))

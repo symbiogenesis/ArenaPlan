@@ -10,9 +10,11 @@ from typing import Any, Literal
 
 from . import _search
 from .core import (
+    Buffer,
     Instance,
     Placement,
     PlannerError,
+    Pool,
     UnsupportedError,
     _check_placement,
     _snapshot,
@@ -82,6 +84,14 @@ unsigned long ap_sweep(unsigned char *bytes, unsigned long length, unsigned long
 """
 
 
+_SUBSET = """
+unsigned long ap_subset(unsigned char *bytes, unsigned long length, unsigned long count, unsigned long blocks) {
+    struct holdfast_span_byte data = {0UL, 0UL, length, 1, 1, 1};
+    return SubsetBound(bytes, &data, count, blocks);
+}
+"""
+
+
 class NativeHoldFastCandidate:
     """Build once with the trusted HoldFast lower_file function and Linux C compiler."""
 
@@ -113,8 +123,9 @@ class NativeHoldFastCandidate:
 
             self.source, self.lowered_c_sha256, first = checked("first_fit_u64", _EXPORTS)
             self.sweep_source, self.sweep_c_sha256, sweep = checked("sweep", _SWEEP)
+            self.subset_source, self.subset_c_sha256, subset = checked("subset", _SUBSET)
             subprocess.run(
-                ["cc", "-std=c11", "-O2", "-fPIC", "-shared", first, sweep, "-o", str(library)],
+                ["cc", "-std=c11", "-O2", "-fPIC", "-shared", first, sweep, subset, "-o", str(library)],
                 check=True, timeout=60,
             )
             self._lib = ctypes.CDLL(str(library))
@@ -125,7 +136,7 @@ class NativeHoldFastCandidate:
         for entry in (self._lib.ap_frame_bytes, self._lib.ap_dense):
             entry.argtypes = [ctypes.c_ulong]
             entry.restype = ctypes.c_ulong
-        for entry in (self._lib.ap_place, self._lib.ap_sparse, self._lib.ap_sweep):
+        for entry in (self._lib.ap_place, self._lib.ap_sparse, self._lib.ap_sweep, self._lib.ap_subset):
             entry.argtypes = [ctypes.POINTER(ctypes.c_ubyte)] + [ctypes.c_ulong] * 3
             entry.restype = ctypes.c_ulong
 
@@ -138,6 +149,30 @@ class NativeHoldFastCandidate:
     def __call__(self, instance: Instance) -> Placement:
         instance = _validated(instance)
         return _checked(instance, self._packed(instance))
+
+    def subset(self, roots: list[Buffer], pool: Pool) -> int:
+        """Compute an exact subset bound for an already validated packing group."""
+        import ctypes
+        from struct import Struct
+
+        if len(roots) > 14 or len(pool.reserved) > 16:
+            raise UnsupportedError("HoldFast subset bound exceeds the packing limits")
+        free = [(b.size, b.alignment) for b in roots if b.fixed_offset is None]
+        blocks = sorted([*pool.reserved, *((b.fixed_offset, b.fixed_offset + b.size)
+                                          for b in roots if b.fixed_offset is not None)])
+        pair = Struct("<QQ")
+        count = 1 << len(free)
+        data = bytearray(pair.size * (len(free) + len(blocks) + count))
+        for i, entry in enumerate(free + blocks):
+            pair.pack_into(data, pair.size * i, *entry)
+        backing = (ctypes.c_ubyte * len(data)).from_buffer(data)
+        if self._lib.ap_subset(backing, len(data), len(free), len(blocks)) != count:
+            raise PlannerError("HoldFast rejected the packing frame")
+        bound = int.from_bytes(data[-pair.size:], "little")
+        floor = max((end for _, end in blocks), default=0)
+        if not max(floor, sum(n for n, _ in free)) <= bound <= floor + sum(n + a - 1 for n, a in free):
+            raise PlannerError("HoldFast returned an invalid packing bound")
+        return bound
 
     def _packed(self, instance: Instance) -> Placement:
         """Pass one frame to HoldFast and consume only a complete layout."""

@@ -158,6 +158,7 @@ def search_checks(compiler) -> int:
             (_decisions.Sparse, (n, 2, n)), (_decisions.Tight, (n, 2, n)),
             (_decisions.Padding, (n, 7)), (_decisions.GridBound, (n, 7, 4)),
             (_decisions.GuaranteedWidth, (n, 13)), (_decisions.Passes, (800000, n)),
+            (_decisions.SkipBlock, (n, 3, 5, n + 1, n + 7)), (_decisions.SubsetCost, (n, 32, 4)),
         ]:
             actual = fn(*args)
             call = f"{fn.__name__}({', '.join(map(str, args))})"
@@ -281,6 +282,41 @@ def wide_orders(native: NativeHoldFastCandidate) -> int:
     return checked
 
 
+def subset_checks(native: NativeHoldFastCandidate) -> int:
+    """Compare independent forward replay with both last-item recurrences."""
+    from random import Random
+
+    from arenaplan import _packing, core
+
+    checked = 0
+
+    def compare(items, reserved=()):
+        nonlocal checked
+        group = [Buffer(str(i), size, step, ((0, 1),), ("p",), fixed_offset=pin)
+                 for i, (size, step, pin) in enumerate(items)]
+        pool = Pool("p", MAX_INTEGER, tuple(reserved))
+        expected = core._aligned_extent(group, pool, "subset-v1")
+        offline = _packing._subset(group, pool)
+        actual = native.subset(group, pool)
+        if actual != expected or offline != expected:
+            raise ValueError(f"subset mismatch {actual}, {offline} vs {expected}: {group}, {pool}")
+        checked += 1
+
+    small = tuple(product((1, 2), (1, 2, 3), (None, 2)))
+    for items in product(small, repeat=3):
+        compare(items)
+        compare(items, ((0, 1), (5, 7)))
+    rng = Random(32012)  # noqa: S311 - deterministic differential inputs
+    for _ in range(768):
+        sizes = (1, 7, MAX_INTEGER, MAX_INTEGER - 1, rng.randrange(1, MAX_INTEGER))
+        compare([(rng.choice(sizes), rng.choice(sizes), rng.choice((None, None, None, 0, MAX_INTEGER)))
+                 for _ in range(rng.randrange(1, 10))], ((3, 7), (11, MAX_INTEGER)))
+    for n in (1, 2, 3, 7, 13, 14):
+        compare([(MAX_INTEGER - i, MAX_INTEGER - 31 + i, None) for i in range(n)])
+        compare([(MAX_INTEGER, 1, MAX_INTEGER)] * n, [(2*i, 2*i+1) for i in range(16)])
+    return checked
+
+
 def qualify(root, compiler, evaluated, native, prove):
     from scripts.generate_holdfast import check
 
@@ -307,11 +343,13 @@ def qualify(root, compiler, evaluated, native, prove):
     limits = graph_limits(native)
     probes = dense_probes(native)
     wide = wide_orders(native)
+    subsets = subset_checks(native)
     equations = word_checks(evaluated, native)
     translated = word_translation(root, native.source)
     gallina = compiler.translate(evaluated.source).gallina
     sweep = word_translation(root, native.sweep_source)
-    prove(gallina, translated, observations(equations), sweep)
+    subset = word_translation(root, native.subset_source)
+    prove(gallina, translated, observations(equations), sweep, subset)
     # Change one observed fit result. Only a proof failure in this unit counts.
     name, args, result = equations[-1]
     corrupt = [*equations[:-1], (name, args, not result)]
@@ -324,7 +362,7 @@ def qualify(root, compiler, evaluated, native, prove):
     else:
         raise ValueError("Rocq accepted the corrupted native fit result")
     return {
-        "scope": "simple interval first fit",
+        "scope": "simple interval first fit and subset packing bounds",
         "finite_replay": replay,
         "u64_observations": len(equations),
         "corrupt_observation_rejected": True,
@@ -334,7 +372,10 @@ def qualify(root, compiler, evaluated, native, prove):
         "graph_limits_checked": limits,
         "dense_probes_checked": probes,
         "wide_orders_checked": wide,
-        "descriptor_audits": ["Place", "PlaceSparse", "SweepRows"],
+        "subset_bounds_checked": subsets,
+        "subset_source_sha256": sha256(native.subset_source).hexdigest(),
+        "subset_c_sha256": native.subset_c_sha256,
+        "descriptor_audits": ["Place", "PlaceSparse", "SweepRows", "SubsetBound"],
         "search_decisions_checked": policies,
         "host_sha256": host_digest,
         "source_sha256": sha256(evaluated.source).hexdigest(),

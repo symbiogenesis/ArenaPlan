@@ -1088,13 +1088,21 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
         record.update(status="rejected", findings=findings)
         rejected.append({"candidate": record["candidate"], "findings": findings})
 
+    native_subset = None
+
     def consider(label: str, generator: Candidate, work: int = 1, *, internal: bool = False) -> None:
-        nonlocal selected, selected_heights, winner
+        nonlocal selected, selected_heights, winner, native_subset
         record: dict[str, Any] = {"candidate": label, "eligible": True, "work": work}
         attempts.append(record)
         try:
             if internal and isinstance(generator, TwoStackCandidate):
                 candidate = generator._from_snapshot(instance, digest)
+            elif label == "holdfast-native" and type(generator) is CheckoutCandidate:
+                from .holdfast import load_native
+
+                native = load_native(generator.root)
+                native_subset = native.subset
+                candidate = native(_snapshot(instance))
             elif callable(generator):
                 candidate = generator(instance if internal else _snapshot(instance))
             else:
@@ -1158,7 +1166,20 @@ def _optimize(instance: Instance, mode: str, limits: dict[str, int], retained: P
                          "status": "not configured"})
     complete = False
     if budget:
+        def subset(group: list[Buffer], pool: Pool) -> int:
+            nonlocal native_subset
+            from ._packing import _subset
+
+            if native_subset is not None:
+                try:
+                    return native_subset(group, pool)
+                except Exception as error:
+                    rejected.append({"candidate": "holdfast-subset", "findings": [str(error)]})
+                    native_subset = None
+            return _subset(group, pool)
+
         search = _search.exact(instance, limits, selected, budget - work, stop_at_bound=auto,
+                               subset=subset if native_subset is not None else None,
                                tie_limits=original if mode == "total-only" else None)
         complete = search.complete
         work += search.work

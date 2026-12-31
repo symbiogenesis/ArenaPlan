@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: Apache-2.0
+module Subset;
+
+/// The largest occupied end can approach 2^64. Each of at most fourteen
+/// extensions adds strictly less than 2^64, including its alignment pad.
+/// Keep the carry so that even infeasible witnesses have exact bounds.
+public record Extent(u64 Lo, u64 Hi);
+
+private Extent AddBytes(Extent cursor, u64 amount)
+{
+    let low = cursor.Lo.WrappingAdd(amount);
+    return Extent(low, if (low < cursor.Lo) cursor.Hi.SaturatingAdd(1u64) else cursor.Hi);
+}
+
+private bool Less(Extent a, Extent b)
+{
+    return a.Hi < b.Hi || (a.Hi == b.Hi && a.Lo < b.Lo);
+}
+
+private usize Carries(u64 high)
+{
+    match (usize.TryFrom(high))
+    {
+        Ok(n) => { return n; },
+        Err(_) => { return 0usize; }
+    }
+}
+
+private Extent RoundUp(Extent cursor, u64 step)
+{
+    if (step != 0u64)
+    {
+        var u64 residue = cursor.Lo % step;
+        if (cursor.Hi != 0u64)
+        {
+            let radix = ((u64.Max % step).SaturatingAdd(1u64)) % step;
+            let count = Carries(cursor.Hi);
+            foreach (let i in 0usize..count)
+            {
+                residue = residue.SaturatingAdd(radix) % step;
+            }
+        }
+        if (residue != 0u64)
+        {
+            return AddBytes(cursor, step.SaturatingSub(residue));
+        }
+    }
+    return cursor;
+}
+
+private u64 ReadWord(in Span<byte> data, usize pos)
+    ~> reads(data)
+{
+    var u64 value = 0u64;
+    if (data.CanRead && pos <= 0x7ffffffffffffff8usize && pos + 8usize <= data.Length)
+    {
+        let window = data.Slice(pos, 8usize);
+        foreach (let part in 0usize..8usize)
+        {
+            let digit = u64.From(window[part]);
+            value = value | digit.ShiftLeft(part * 8usize);
+        }
+    }
+    return value;
+}
+
+private u8 Low(u64 v)
+{
+    match (u8.TryFrom(v & 0xffu64))
+    {
+        Ok(b) => { return b; },
+        Err(_) => { return 0u8; }
+    }
+}
+
+private Unit PutWord(ref Span<byte> data, usize pos, u64 value)
+    ~> writes(data)
+    requires data.CanRead && data.CanWrite
+    requires pos <= 0x7ffffffffffffff8usize && pos + 8usize <= data.Length
+{
+    var window = data.Slice(pos, 8usize);
+    foreach (let part in 0usize..8usize)
+    {
+        window[part] = Low(value.ShiftRight(part * 8usize));
+    }
+    return ();
+}
+
+/// Input consists of free (size, alignment) pairs, then nondecreasing
+/// (start, end) obstacles. The remaining pairs hold the least end of
+/// each subset in increasing bit-mask order, starting with the empty set.
+private usize Slot(usize index)
+{
+    return index.SaturatingMul(16usize);
+}
+
+private Extent Pair(in Span<byte> data, usize index)
+    ~> reads(data)
+{
+    let pos = Slot(index);
+    return Extent(ReadWord(in data, pos), ReadWord(in data, pos.SaturatingAdd(8usize)));
+}
+
+private Extent Extend(in Span<byte> data, Extent prior, Extent item, usize free, usize blocks)
+    ~> reads(data)
+{
+    var base = RoundUp(prior, item.Hi);
+    foreach (let i in 0usize..blocks)
+    {
+        let block = Pair(in data, free.SaturatingAdd(i));
+        let after = AddBytes(base, item.Lo);
+        if (after.Hi == 0u64 && after.Lo <= block.Lo)
+        {
+            return after;
+        }
+        if (base.Hi == 0u64 && base.Lo < block.Hi)
+        {
+            base = RoundUp(Extent(block.Hi, 0u64), item.Hi);
+        }
+    }
+    return AddBytes(base, item.Lo);
+}
+
+private usize Bit(usize i)
+{
+    if (i < 64usize)
+    {
+        return 1usize.ShiftLeft(i);
+    }
+    return 0usize;
+}
+
+/// Any smaller prefix end can use every address available to a larger
+/// one. Try each possible last item and keep just the smallest end.
+private Extent Minimum(in Span<byte> data, usize mask, usize free, usize blocks)
+    ~> reads(data)
+{
+    let origin = free.SaturatingAdd(blocks);
+    var best = Extent(u64.Max, u64.Max);
+    foreach (let i in 0usize..free)
+    {
+        let bit = Bit(i);
+        if ((mask & bit) != 0usize)
+        {
+            let prior = Pair(in data, origin.SaturatingAdd(mask ^ bit));
+            let item = Pair(in data, i);
+            let candidate = Extend(in data, prior, item, free, blocks);
+            if (Less(candidate, best))
+            {
+                best = candidate;
+            }
+        }
+    }
+    return best;
+}
+
+private bool Valid(in Span<byte> data, usize free, usize blocks)
+    ~> reads(data)
+{
+    foreach (let i in 0usize..free)
+    {
+        let item = Pair(in data, i);
+        if (item.Lo == 0u64 || item.Hi == 0u64 ||
+            item.Lo > 0x7fffffffffffffffu64 || item.Hi > 0x7fffffffffffffffu64)
+        {
+            return false;
+        }
+    }
+    var u64 start = 0u64;
+    foreach (let j in 0usize..blocks)
+    {
+        let block = Pair(in data, free.SaturatingAdd(j));
+        if (block.Lo < start || block.Lo >= block.Hi || block.Lo > 0x7fffffffffffffffu64)
+        {
+            return false;
+        }
+        start = block.Lo;
+    }
+    return true;
+}
+
+private u64 Floor(in Span<byte> data, usize free, usize blocks)
+    ~> reads(data)
+{
+    var u64 floor = 0u64;
+    foreach (let i in 0usize..blocks)
+    {
+        let block = Pair(in data, free.SaturatingAdd(i));
+        if (block.Hi > floor)
+        {
+            floor = block.Hi;
+        }
+    }
+    return floor;
+}
+
+/// Reject malformed frames before changing any bytes. On success return
+/// the number of subset entries, with the answer in the final two words.
+public usize SubsetBound(ref Span<byte> data, usize free, usize blocks)
+    ~> writes(data)
+{
+    if (!data.CanRead || !data.CanWrite || free > 14usize || blocks > 30usize ||
+        free.SaturatingAdd(blocks) > 30usize)
+    {
+        return 0usize;
+    }
+    let count = Bit(free);
+    if (data.Length != Slot(free.SaturatingAdd(blocks).SaturatingAdd(count)))
+    {
+        return 0usize;
+    }
+    if (!Valid(in data, free, blocks))
+    {
+        return 0usize;
+    }
+    let floor = Floor(in data, free, blocks);
+    let origin = free.SaturatingAdd(blocks);
+    foreach (let mask in 0usize..count)
+    {
+        let end = if (mask == 0usize) Extent(0u64, 0u64) else Minimum(in data, mask, free, blocks);
+        let pos = Slot(origin.SaturatingAdd(mask));
+        let top = pos.SaturatingAdd(8usize);
+        let last = mask.SaturatingAdd(1usize) == count;
+        let clamp = last && end.Hi == 0u64 && end.Lo < floor;
+        if (data.CanRead && data.CanWrite && pos <= 300000usize && pos + 8usize <= data.Length)
+        {
+            PutWord(ref data, pos, if (clamp) floor else end.Lo);
+        }
+        else
+        {
+            return 0usize;
+        }
+        if (data.CanRead && data.CanWrite && top <= 300000usize && top + 8usize <= data.Length)
+        {
+            PutWord(ref data, top, end.Hi);
+        }
+        else
+        {
+            return 0usize;
+        }
+    }
+    return count;
+}

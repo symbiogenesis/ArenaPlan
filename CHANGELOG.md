@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* [Native subset packing](docs/search.md#native-subset-packing) computes
+  alignment bounds in HoldFast, including results above 64 bits. Qualification
+  now checks the exact HoldFast revision before import and after replay.
+
 * [HoldFast first fit](docs/search.md#holdfast-first-fit) supplies the
   default interval decisions through offline bindings. The same method
   now switches to a sparse graph or a dense time sweep on large inputs.

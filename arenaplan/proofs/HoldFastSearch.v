@@ -84,4 +84,30 @@ Proof.
     rewrite Nat.div_div by lia. rewrite Nat.mul_comm. reflexivity.
 Qed.
 
+Theorem skip_block : forall base size step left right,
+  step <> 0 -> base mod step = 0 ->
+  let next := f_SkipBlock base size step left right in
+  base <= next /\ (next + size <= left \/ right <= next) /\
+  (exists k, next = k * step) /\
+  forall k, base <= k * step ->
+    (k * step + size <= left \/ right <= k * step) -> next <= k * step.
+Proof.
+  intros b z s l r Hs Hb. unfold f_SkipBlock.
+  destruct (b <? r) eqn:Br, (l <? b + z) eqn:Lb;
+    apply Nat.ltb_lt in Br || apply Nat.ltb_ge in Br;
+    apply Nat.ltb_lt in Lb || apply Nat.ltb_ge in Lb; cbn zeta.
+  { destruct (grid_spec 0 r s Hs) as [H [[k E] Least]].
+    split; [lia|]. split; [lia|]. split; [exists k; lia|].
+    intros n A B. apply (Least n). lia. }
+  all: split; [lia|]; split; [lia|]; split; [exists (b / s); pose proof (Nat.div_mod b s Hs); nia|lia].
+Qed.
+
+Theorem subset_cost : forall free half blocks,
+  f_SubsetCost free (2 * half) blocks = free * half * (1 + blocks).
+Proof.
+  intros. unfold f_SubsetCost.
+  replace (free * (2 * half)) with (free * half * 2) by ring.
+  rewrite Nat.div_mul by lia. reflexivity.
+Qed.
+
 End SearchProof.

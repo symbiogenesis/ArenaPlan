@@ -21,11 +21,30 @@ ROOT = Path(__file__).resolve().parents[1]
 THEOREMS = ("fits_spec", "advance_spec", "scan_spec", "fit_exists",
             "bounded_fits", "bounded_advance")
 SEARCH = ("grid_spec", "growth_spec", "half_open", "priorities",
-          "padding_spec", "hole_spec", "grid_bound", "sparse_budget")
+          "padding_spec", "hole_spec", "grid_bound", "sparse_budget", "skip_block", "subset_cost")
+
+
+def verify_compiler(root: Path) -> str:
+    """Check the exact compiler before import and again before accepting evidence."""
+    root = root.resolve(strict=True)
+    revision = (ROOT / "scripts/holdfast-revision").read_bytes()
+    if not re.fullmatch(rb"[0-9a-f]{40}\n", revision):
+        raise ValueError("malformed HoldFast qualification pin")
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(["git", "--no-replace-objects", "-C", str(root), *args],
+                                       timeout=60).strip()
+
+    if (git("rev-parse", "--show-prefix") or
+            git("rev-parse", "--verify", "HEAD^{commit}") != revision.strip()):
+        raise ValueError("expected HoldFast checkout at " + revision.decode().strip())
+    if git("status", "--porcelain", "--untracked-files=all", "--", "tools"):
+        raise ValueError("modified or untracked HoldFast compiler files")
+    return revision.decode().strip()
 
 
 def prove(gallina: str, word: str | None = None, observed: str | None = None,
-          sweep: str | None = None) -> None:
+          sweep: str | None = None, subset: str | None = None) -> None:
     """Replay the scan theorems over a fresh translation of the candidate."""
     ledger = import_module("toolchain.solver_ledger")
     rocq = import_module("toolchain.rocq_cache")
@@ -49,8 +68,12 @@ def prove(gallina: str, word: str | None = None, observed: str | None = None,
             raise ValueError("missing native first-fit module")
         units.append(("Sweep.v", sweep))
         imports.extend(["FirstFitWord", "Sweep"])
+        if not subset:
+            raise ValueError("missing subset bound module")
+        units.append(("Subset.v", subset))
+        imports.append("Subset")
         for source, module, operation in ((word, "FirstFitU64", "Place"), (word, "FirstFitU64", "PlaceSparse"),
-                                          (sweep, "Sweep", "SweepRows")):
+                                          (sweep, "Sweep", "SweepRows"), (subset, "Subset", "SubsetBound")):
             names = re.findall(rf"^Definition (holdfast_d[0-9]+_{operation}) :", source, re.MULTILINE)
             if len(names) != 1:
                 raise ValueError(f"expected one translated {operation} entry")
@@ -97,6 +120,8 @@ def main() -> None:
     report = {}
     try:
         instance = parse_instance(read_json(args.instance, {}))
+        if args.qualify:
+            revision = verify_compiler(args.holdfast_root)
         compiler = compiler_at(args.holdfast_root)
         candidate = HoldFastCandidate(compiler.evaluate)
         placement = compare(instance, candidate)
@@ -107,6 +132,9 @@ def main() -> None:
                 from scripts.qualify_holdfast import qualify
 
                 report = qualify(args.holdfast_root, compiler, candidate, native, prove)
+                if verify_compiler(args.holdfast_root) != revision:
+                    raise ValueError("HoldFast pin changed during qualification")
+                report["holdfast_revision"] = revision
         if args.prove and not args.qualify:
             prove(compiler.translate(candidate.source).gallina)
     except (ImportError, OSError, ValueError, RuntimeError, subprocess.SubprocessError, AssertionError) as error:

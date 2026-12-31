@@ -25,6 +25,7 @@ from .core import (
 lazy from . import _clique, _large_intervals, _packing, _pool_bounds
 
 INTERVAL_LIMIT = 512
+type _Subset = Callable[[list[Buffer], Pool], int]
 
 type _Location = tuple[str, int]
 type _Edges = set[tuple[str, str]]
@@ -251,7 +252,8 @@ def _fill(order: Iterable[str], placed: dict[str, _Location], families: dict[str
     return heights
 
 
-def _load(roots: list[Buffer] | tuple[Buffer, ...], edges: _Edges, pool: Pool | None = None) -> int:
+def _load(roots: list[Buffer] | tuple[Buffer, ...], edges: _Edges, pool: Pool | None = None,
+          subset: _Subset | None = None) -> int:
     """Both a simultaneous peak and any pairwise conflict clique require disjoint bytes."""
     events: dict[int, int] = {}
     for root in roots:
@@ -279,14 +281,14 @@ def _load(roots: list[Buffer] | tuple[Buffer, ...], edges: _Edges, pool: Pool | 
         if not _needs_packing(roots, pool):
             return lower
 
-        witness = _packing.discover(roots, pool, lower, clique=clique)
+        witness = _packing.discover(roots, pool, lower, clique=clique, subset=subset)
         if witness is not None:
             lower = witness[0]
     return lower
 
 
 def _bounds(families: dict[str, _Family], pools: dict[str, Pool],
-            edges: _Edges) -> tuple[dict[str, int], int]:
+            edges: _Edges, subset: _Subset | None = None) -> tuple[dict[str, int], int]:
     forced: dict[str, list[Buffer]] = {pool: [] for pool in pools}
     heights = {p.id: max((end for _, end in p.reserved), default=0) for p in pools.values()}
     for family in families.values():
@@ -297,7 +299,7 @@ def _bounds(families: dict[str, _Family], pools: dict[str, Pool],
     reserved = 0
     for pool, roots in forced.items():
         size = sum(b - a for a, b in pools[pool].reserved)
-        heights[pool] = max(heights[pool], _load(roots, edges, pools[pool]))
+        heights[pool] = max(heights[pool], _load(roots, edges, pools[pool], subset))
         reserved += size
     total = sum(heights.values())
     if len(pools) > 1:
@@ -346,7 +348,7 @@ class SearchResult:
 
 def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | None,
           budget: int, *, stop_at_bound: bool = False,
-          tie_limits: dict[str, int] | None = None) -> SearchResult:
+          tie_limits: dict[str, int] | None = None, subset: _Subset | None = None) -> SearchResult:
     """Depth-first branch and bound. Exhaustion is diagnostic, never a certificate.
 
     Automatic mode also tries interval packing at the lower bound. It may
@@ -362,7 +364,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
         # Every root can start at zero. The live peak dominates each size,
         # so only a search past the contour needs actual aligned domains.
         pool = instance.pools[0].id
-        minimum = _load(instance.buffers, edges, instance.pools[0])
+        minimum = _load(instance.buffers, edges, instance.pools[0], subset)
         if minimum > limits[pool]:
             return SearchResult(incumbent, 0, True)
         heights = {pool: minimum}
@@ -372,7 +374,7 @@ def exact(instance: Instance, limits: dict[str, int], incumbent: Placement | Non
         families = _families(instance, pools, limits)
         if any(not f.domains for f in families.values()):
             return SearchResult(incumbent, 0, True)
-        heights, minimum = _bounds(families, pools, edges)
+        heights, minimum = _bounds(families, pools, edges, subset)
         if minimum > sum(limits.values()) or any(h > limits[p] for p, h in heights.items()):
             return SearchResult(incumbent, 0, True)
         if not families:
