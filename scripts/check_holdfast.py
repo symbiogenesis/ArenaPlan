@@ -86,7 +86,11 @@ def _resource_inventory(report: dict, client: str, extra: tuple[str, ...]) -> No
 def replay_models(dimacs: Path | None = None, placement: bytes | None = None,
                   query: bytes | None = None, resource: bytes | None = None) -> dict[str, int]:
     """Check every model and concrete client against the imported HoldFast compiler."""
-    from arenaplan.resources import _render_certificate, analyze_resources, demo_resources
+    from arenaplan.resources import (
+        _render_certificate,
+        analyze_resources,
+        demo_resources,
+    )
 
     def cases(module: str, *args: str) -> bytes:
         # The native compiler loads its own tests package during qualification.
