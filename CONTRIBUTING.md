@@ -17,7 +17,9 @@ For a local install, run `cmake --install build --config Release --prefix build/
 
 Make planner changes in `src/`. Include a test for the intended result and
 one for a boundary or invalid input. Regenerate the C files when a kernel
-changes. Keep the public header and the exports in `tools/generate.py` in sync.
+changes. CMake compares the source hash against the one in each generated
+file and stops when they differ. Keep the public header and the exports in
+`tools/generate.py` in sync.
 
 ## Build a Python distribution
 

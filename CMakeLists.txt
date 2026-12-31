@@ -9,11 +9,26 @@ endif()
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
-add_library(arenaplan STATIC
-  generated/first_fit.c
-  generated/sweep.c
-  generated/subset.c
-  generated/finite.c)
+add_library(arenaplan STATIC)
+
+# Check the embedded source digest even on machines without HoldFast.
+function(arenaplan_kernel source output)
+  set(input "${CMAKE_CURRENT_SOURCE_DIR}/src/${source}.hf")
+  set(generated "${CMAKE_CURRENT_SOURCE_DIR}/generated/${output}.c")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${input}" "${generated}")
+  file(SHA256 "${input}" digest)
+  file(READ "${generated}" header LIMIT 256)
+  string(FIND "${header}" "/* ${source}.hf SHA256 ${digest} */" match)
+  if(match EQUAL -1)
+    message(FATAL_ERROR "Regenerate ${output}.c from ${source}.hf with tools/generate.py (see CONTRIBUTING.md)")
+  endif()
+  target_sources(arenaplan PRIVATE "${input}" "${generated}")
+endfunction()
+
+arenaplan_kernel(first_fit_u64 first_fit)
+arenaplan_kernel(sweep sweep)
+arenaplan_kernel(subset subset)
+arenaplan_kernel(finite finite)
 target_include_directories(arenaplan PUBLIC include)
 # HoldFast parenthesizes every comparison in its C output.
 if(CMAKE_C_COMPILER_ID MATCHES "Clang")
