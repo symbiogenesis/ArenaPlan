@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: Apache-2.0
+module PipelineLifetimes;
+
+public const Nat Buffers = 3;
+public const Nat Scenarios = 2;
+public const Nat Ticks = 5;
+public const Nat Capacity = 7;
+
+public const Nat Idle = 0;
+public const Nat Access = 1;
+public const Nat Submit = 2;
+public const Nat Cancel = 3;
+public const Nat Release = 4;
+
+public Nat Size(Nat slot) => Nat.SaturatingSub(4, slot);
+public Nat Alignment(Nat slot) => 1;
+
+/// Decode normally completes at tick 1. Cancellation delays release to tick 2.
+public Nat Decode(Nat scenario, Nat tick)
+{
+    if (tick == 0) { return Submit; }
+    else
+    {
+        if (tick == 1 + scenario) { return Release; }
+        else
+        {
+            if (tick == 1) { return Cancel; }
+            else { return Idle; }
+        }
+    }
+}
+
+/// Filter runs during ticks 1 through 3. Encode can reuse decode at tick 3.
+public Nat Event(Nat slot, Nat scenario, Nat tick)
+{
+    if (slot == 0) { return Decode(scenario, tick); }
+    else
+    {
+        let filtering = slot == 1 && 1 <= tick && tick < 4;
+        let encoding = slot == 2 && 3 <= tick;
+        if (filtering || encoding) { return Access; }
+        else { return Idle; }
+    }
+}

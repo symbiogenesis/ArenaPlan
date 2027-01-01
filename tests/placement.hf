@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+module PlacementTest;
+import Host;
+
+public Unit CheckPlacement()
+{
+    let source = Host.root.joinpath("tests/lifetimes.hf").read_bytes();
+    let instance = Host.arena_lifetimes.extract(source);
+    let pool = instance["pools"][0];
+    let buffers = instance["buffers"];
+    let rows = list();
+    foreach (let buffer in buffers)
+    {
+        let (start, stop) = buffer["intervals"][0];
+        rows.append((buffer["size"], buffer["alignment"], start, stop));
+    }
+    Host.require(tuple(rows) == ((4, 1, 0, 3), (3, 1, 1, 4), (2, 1, 3, 5)),
+                 "Unexpected lifetimes for the cancelled decode");
+
+    let offsets = Host.arenaplan.place(rows, capacity: pool["capacity"]);
+    Host.require(offsets == (0, 4, 0), "Encode should reuse the released decode buffer");
+    let placement = list();
+    foreach (let i in 0..len(buffers))
+    {
+        placement.append(dict(id: buffers[i]["id"], pool: pool["id"], offset: offsets[i]));
+    }
+    let checker = Host.arena_placement.Checker();
+    Host.arena_placement.check(checker, instance, placement);
+    checker.replay();
+
+    // Starting encode on the release tick puts all nine bytes in use.
+    rows[2] = (2, 1, 2, 5);
+    Host.require(Host.arenaplan.place(rows, pool["capacity"]) == None,
+                 "Decode remains live through its release tick");
+}

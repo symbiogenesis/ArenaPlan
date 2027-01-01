@@ -80,7 +80,10 @@ cannot place a buffer. Invalid input raises an exception.
 ## Development
 
 See [Contributing](CONTRIBUTING.md) for source generation and proof replay,
-and the [changelog](CHANGELOG.md) for API changes.
+and the [changelog](CHANGELOG.md) for API changes. The
+[HoldFast integration test](tests/placement.hf) shows how to derive
+lifetimes from [device events](tests/lifetimes.hf) and independently
+check the offsets returned by the Python binding.
 
 ArenaPlan grew out of [FreeHold](https://github.com/symbiogenesis/FreeHold).
 Code and proofs use [Apache 2.0](LICENSE.md). Documentation uses
