@@ -29,6 +29,6 @@ sdist.include = [
     "/CHANGELOG.md", "/LICENSE*.md", "/NOTICE", "/bindings/python/*.c",
     "/include/*.h", "/generated/*.c", "/generated/*.h", "/src/*.hf",
     "/proofs/*.hf", "/examples/*.c", "/tests/*.hf", "/tests/*.c",
-    "/tests/binding.py", "/tools/*.py", "/tools/*.hf",
+    "/tests/binding.py", "/generated/*.py", "/tools/*.py", "/tools/*.hf",
     "/tools/holdfast-revision",
 ]

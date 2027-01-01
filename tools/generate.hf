@@ -79,6 +79,26 @@ private Unit Kernel(Map<Text, Bytes> files, List<Text> exported, Text stem, Text
     files[target] = (Banner() + stamp + includes + body + Portable(exports).rstrip() + "\n").encode();
 }
 
+/// The source and wheel jobs have no compiler. Bind each offline script to
+/// its source and emitter revision. These trusted modules import only Python
+/// namespaces available to an isolated interpreter with the wheel installed.
+private Bytes Offline(Text filename)
+{
+    let path = Host.root.joinpath(filename);
+    let source = path.read_bytes();
+    let parsed = Host.parse(source);
+    let code = Host.emit(parsed);
+    let banner = "# SPDX-License-Identifier: Apache-2.0\n# Generated from " + filename +
+        " by HoldFast " + Host.revision + "\n# " + path.name + " SHA256 " +
+        Host.sha256(source).hexdigest() + "\n\n";
+    var imports = "";
+    foreach (let decl in parsed["ast"]["declarations"])
+    {
+        if (decl["kind"] == "import") { imports += "import " + decl["name"]["text"] + "\n"; }
+    }
+    return (banner + imports + "\n\n" + code + "\n\nif __name__ == \"__main__\":\n    Main()\n").encode();
+}
+
 public Unit Generate(bool write)
 {
     let files = dict();
@@ -92,6 +112,7 @@ public Unit Generate(bool write)
     let declared = Host.re.findall("(?m)^hf_word hf_([A-Za-z0-9_]+)\\(", header);
     Host.require(len(exported) == len(set(exported)) && sorted(declared) == sorted(exported),
                  "HoldFast exports must be unique and match arenaplan.h");
+    files["binding.py"] = Offline("tests/binding.hf");
     foreach (let item in files.items())
     {
         let (name, data) = item;

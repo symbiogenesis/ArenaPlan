@@ -1,31 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Smoke test the installed CPython extension from outside the source tree."""
+"""Run the hosted HoldFast cases against the installed CPython extension."""
 
-from importlib.machinery import EXTENSION_SUFFIXES
+from hashlib import sha256
+from pathlib import Path
+from runpy import run_path
 
-import arenaplan
-
-assert arenaplan.__file__.endswith(tuple(EXTENSION_SUFFIXES))
-place = arenaplan.place
-pipeline = [(4, 1, 0, 2), (3, 1, 1, 3), (2, 1, 2, 4)]
-assert place(pipeline, capacity=7) == (0, 4, 0)
-assert place(pipeline, 6) is None
-assert place([], 0) == ()
-assert place([(1, 4, 0, 1), (3, 1, 0, 1)], 5) == (4, 0)
-assert place([(1, 1, 0, 1)] * 513, 513) == tuple(range(513))
-assert place([(1, 1, 0, 1)] * 633, 633) == tuple(range(633))
-
-for rows, limit, error in (
-    ([], -1, ValueError),
-    ([(1, 0, 0, 1)], 1, ValueError),
-    ([(1, 1, 2, 2)], 1, ValueError),
-    ([(1, 1, -1, 1)], 1, ValueError),
-    ([(2**63, 1, 0, 1)], 1, OverflowError),
-    ([(1, 1, 0)], 1, TypeError),
-    ([None], 1, TypeError),
-):
-    try:
-        place(rows, limit)
-    except error:
-        continue
-    raise AssertionError((rows, limit, error))
+source = Path(__file__).with_suffix(".hf")
+module = source.parents[1] / "generated/binding.py"
+revision = (source.parents[1] / "tools/holdfast-revision").read_text().strip()
+digest = sha256(source.read_bytes()).hexdigest()
+stamp = f"# Generated from tests/binding.hf by HoldFast {revision}\n# binding.hf SHA256 {digest}\n"
+if stamp.encode() not in module.read_bytes()[:256]:
+    raise SystemExit("Regenerate the binding tests with tools/generate.py (see CONTRIBUTING.md)")
+run_path(str(module), run_name="__main__")
