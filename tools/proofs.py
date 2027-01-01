@@ -14,7 +14,8 @@ TESTS = ROOT / "tests"
 
 
 def replay(root: Path) -> None:
-    hf = compiler(root)
+    with compiler(root) as host:
+        hf = host.toolchain
     from toolchain import elaborate, hosted, hosted_scan, parser, rocq_cache, solver_ledger
     from toolchain.finite_contracts import finite_contracts
 

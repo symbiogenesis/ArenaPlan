@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+module ArenaKernels;
+import Host;
+
+/// Shared by the C generator and Rocq replay. Keep the output names stable
+/// for consumers that build the checked-in C without the compiler.
+public List<type (Text, Text)> Kernels() =>
+    list((("first_fit_u64", "first_fit.c"), ("sweep", "sweep.c"),
+          ("subset", "subset.c"), ("finite", "finite.c")));
+
+/// Both paths use the same checked syntax and public signatures. In
+/// particular the span permissions come from the actual parameter modes.
+public (Bytes, Host.Any, Host.Any, List<type (Text, Host.Any)>) Native(Host.Path path)
+{
+    let source = path.read_bytes();
+    let parsed = Host.parse(source);
+    let native = Host.elaborate(source, parsed);
+    Host.require(native.source_sha256 == Host.sha256(source).hexdigest(),
+                 "stale translation of " + str(path));
+    Host.require(!Host.solver_ledger.ledger(native.gallina), "solver assumptions in " + str(path));
+    let (declarations, _) = Host.public_interface(parsed["ast"]);
+    let entries = list();
+    foreach (let item in declarations.items())
+    {
+        let (name, declaration) = item;
+        if (declaration["kind"] == "function")
+        {
+            entries.append((name, Host.signature(source, declaration)));
+        }
+    }
+    return (source, parsed, native, entries);
+}

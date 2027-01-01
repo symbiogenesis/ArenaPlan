@@ -1591,9 +1591,9 @@ _Static_assert(CHAR_BIT == 8 && USHRT_MAX == 65535 && UINT_MAX == 4294967295U &&
                ULLONG_MAX == 18446744073709551615ULL && sizeof(void *) == 8 &&
                sizeof(int) == 4 && sizeof(unsigned long long) == 8, "expected 64-bit host");
 
-_Static_assert(_Generic(&FrameBytes, unsigned long long (*)(unsigned long long): 1, default: 0), "HoldFast entry signature mismatch");
-unsigned long long hf_FrameBytes(unsigned long long hf_x0) {
-    return FrameBytes(hf_x0);
+_Static_assert(_Generic(&Dense, unsigned long long (*)(unsigned long long): 1, default: 0), "HoldFast entry signature mismatch");
+unsigned long long hf_Dense(unsigned long long hf_x0) {
+    return Dense(hf_x0);
 }
 
 #include <limits.h>
@@ -1601,9 +1601,9 @@ _Static_assert(CHAR_BIT == 8 && USHRT_MAX == 65535 && UINT_MAX == 4294967295U &&
                ULLONG_MAX == 18446744073709551615ULL && sizeof(void *) == 8 &&
                sizeof(int) == 4 && sizeof(unsigned long long) == 8, "expected 64-bit host");
 
-_Static_assert(_Generic(&Dense, unsigned long long (*)(unsigned long long): 1, default: 0), "HoldFast entry signature mismatch");
-unsigned long long hf_Dense(unsigned long long hf_x0) {
-    return Dense(hf_x0);
+_Static_assert(_Generic(&FrameBytes, unsigned long long (*)(unsigned long long): 1, default: 0), "HoldFast entry signature mismatch");
+unsigned long long hf_FrameBytes(unsigned long long hf_x0) {
+    return FrameBytes(hf_x0);
 }
 
 #include <limits.h>
