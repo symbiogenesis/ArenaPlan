@@ -113,6 +113,7 @@ public Unit Generate(bool write)
     Host.require(len(exported) == len(set(exported)) && sorted(declared) == sorted(exported),
                  "HoldFast exports must be unique and match arenaplan.h");
     files["binding.py"] = Offline("tests/binding.hf");
+    files["release.py"] = Offline("tools/release.hf");
     foreach (let item in files.items())
     {
         let (name, data) = item;

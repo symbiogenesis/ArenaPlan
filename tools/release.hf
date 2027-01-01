@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+module Release;
+import datetime;
+import os;
+import pathlib;
+import sys;
+import tomllib;
+
+/// Publish only the tag matching the package version and the first dated
+/// release heading. Validate the calendar date before building any artifacts.
+public Unit Main()
+{
+    let project = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding: "utf-8"));
+    let version = project["project"]["version"];
+    if (os.environ["GITHUB_REF"] != "refs/tags/v" + version)
+    {
+        let message = "Select tag v" + version + " to publish";
+        sys.exit(message);
+    }
+    let prefix = "## " + version + " (";
+    let changes = pathlib.Path("CHANGELOG.md").read_text(encoding: "utf-8");
+    foreach (let line in changes.splitlines())
+    {
+        if (!line.startswith("## ")) { continue; }
+        if (!line.startswith(prefix) || !line.endswith(")")) { break; }
+        datetime.date.fromisoformat(line.removeprefix(prefix).removesuffix(")"));
+        return;
+    }
+    let expected = "Expected changelog heading " + prefix + "YYYY-MM-DD)";
+    sys.exit(expected);
+}
