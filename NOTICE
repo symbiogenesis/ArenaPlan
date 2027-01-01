@@ -17,4 +17,4 @@ The C sources and runtime header in generated/ include HoldFast runtime
 primitives and hosted span exports, Copyright 2026 Edward Miller,
 Apache-2.0. ArenaPlan adapts the word types and literals for 64-bit
 Windows and shares the runtime header between generated modules.
-https://github.com/symbiogenesis/HoldFast/tree/5dd1cf4e47ef55385b40f38872fb4c3c173e7489
+https://github.com/symbiogenesis/HoldFast/tree/4004a2db1b62cf91a9bc4ffb67f2a288636a03b5

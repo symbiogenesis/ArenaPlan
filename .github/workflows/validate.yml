@@ -130,7 +130,7 @@ jobs:
         run: |
           export VOS_BUILD_ROOT="$RUNNER_TEMP/holdfast"
           export OPAMROOT="$(opam var root)"
-          hf=(uv run --project build/HoldFast/tools --locked --no-dev python -B)
+          hf=(uv run --project build/HoldFast/tools --locked --no-default-groups python -B)
           "${hf[@]}" tools/generate.py build/HoldFast
           "${hf[@]}" tools/proofs.py build/HoldFast
 
