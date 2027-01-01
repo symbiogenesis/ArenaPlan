@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+module ArenaProofs;
+import Host;
+
+private Bytes Read(Text folder, Text stem) =>
+    Host.root.joinpath(folder, stem + ".hf").read_bytes();
+
+// Check the implementation and its predicates in a single pure module.
+// The four scan relations define the vocabulary for the induction. Every
+// other Boolean function in a property file must hold universally.
+private Unit Laws(Map<Text, Text> units, List<Text> refs, Text stem, Text name, Nat minimum)
+{
+    let source = Read("src", stem);
+    let properties = Read("proofs", name);
+    let header = ("// SPDX-License-Identifier: Apache-2.0\nmodule " + name + "Properties;\n").encode();
+    Host.require(properties.startswith(header), "unexpected property module for " + name);
+    let checked = Host.toolchain.check_source(source + "\n".encode() + properties.removeprefix(header));
+    let relations = ("Valid", "Clear", "Ordered", "Accept");
+    let laws = list();
+    foreach (let item in Host.toolchain.parse_module(properties).declarations)
+    {
+        if (item.result != "bool") { continue; }
+        let law = item.name.text;
+        if (name == "FirstFit" && relations.count(law) != 0) { continue; }
+        laws.append(law);
+    }
+    Host.require(len(laws) >= minimum, "missing laws in " + name);
+    let unitName = name + "Source";
+    let proofName = name + "Laws";
+    units[unitName] = checked.translation.gallina;
+    units[name + "Properties"] = Host.hosted.predicate_proofs(
+        checked, tuple(laws), source_unit: unitName, proof_module: proofName);
+    foreach (let law in laws) { refs.append(proofName + "." + law); }
+    if (name == "FirstFit")
+    {
+        units["OrderedScan"] = Host.hosted_scan.ordered_scan(
+            checked, source_unit: unitName, property_unit: "FirstFitProperties",
+            property_module: proofName, proof_module: "ScanProof", step: "Advance");
+        refs.extend(("ScanProof.scan_spec", "ScanProof.fit_exists"));
+    }
+}
+
+// The finite elaborator checks an import chain in order. The query model
+// includes both the placement definitions and their two theorems.
+private Unit Models(Map<Text, Text> units, List<Text> refs)
+{
+    foreach (let spec in (("Contracts", "", 29), ("Certificates", "", 9),
+                          ("Resources", "resource", 43), ("Placement", "placement", 20),
+                          ("Query", "query", 19)))
+    {
+        let (name, cases, minimum) = spec;
+        let unitName = "MemoryPlanner" + name;
+        let source = Read("proofs", unitName);
+        var model = None;
+        if (cases == "") { model = Host.finite_contracts(source); }
+        else
+        {
+            let examples = Read("tests", cases + "_cases");
+            if (name == "Query")
+            {
+                model = Host.finite_contracts(Read("proofs", "MemoryPlannerPlacement"), source, examples);
+            }
+            else { model = Host.finite_contracts(source, examples); }
+        }
+        Host.require(len(model.theorems) >= minimum, "missing theorems in " + unitName);
+        units[unitName] = model.gallina;
+        foreach (let law in model.theorems) { refs.append(unitName + "." + law); }
+    }
+}
+
+// Each mutable byte span contributes five descriptor preservation proofs.
+// HoldFast numbers those parameters in declaration order, starting at zero.
+private Unit NativeProofs(Map<Text, Text> units, List<Text> refs, Text path, Nat minimum, Nat writable)
+{
+    let (_, parsed, native, entries) = Host.Native(Host.root.joinpath(path));
+    let unitName = parsed["ast"]["name"]["text"];
+    Host.require(len(entries) >= minimum, "missing public functions in " + path);
+    Host.require(units.get(unitName) == None, "duplicate module " + unitName);
+    units[unitName] = native.gallina;
+    let symbols = Host.solver_ledger.math_exports(native.gallina);
+    let prefix = unitName + "." + Host.toolchain.gallina_module_name(unitName) + ".";
+    var restored = 0;
+    foreach (let entry in entries)
+    {
+        let (name, signature) = entry;
+        let matches = list();
+        foreach (let symbol in symbols)
+        {
+            if (symbol.endswith("_" + name)) { matches.append(symbol); }
+        }
+        Host.require(len(matches) == 1, "expected one translation of " + unitName + "." + name);
+        let target = prefix + matches[0];
+        refs.append(target);
+        var index = 0;
+        foreach (let parameter in signature["parameters"])
+        {
+            if (parameter["type"] == "Span<byte>" && parameter["modes"].count("ref") != 0)
+            {
+                foreach (let field in ("Base", "Length", "Tag", "PermRead", "PermWrite"))
+                {
+                    refs.append(target + "_restores_" + str(index) + "_" + field);
+                }
+                index += 1;
+            }
+        }
+        restored += index;
+    }
+    Host.require(restored >= writable, "missing descriptor proofs in " + path);
+}
+
+public Unit Replay()
+{
+    let units = dict();
+    let refs = list();
+    Laws(units, refs, "credit", "Credit", 4);
+    Laws(units, refs, "search", "Search", 10);
+    Laws(units, refs, "first_fit", "FirstFit", 8);
+    Models(units, refs);
+    foreach (let kernel in Host.Kernels())
+    {
+        let (stem, _) = kernel;
+        let first = stem == "first_fit_u64";
+        NativeProofs(units, refs, "src/" + stem + ".hf", if (first) 9 else 1, if (first) 3 else 1);
+    }
+    NativeProofs(units, refs, "tests/consumer.hf", 3, 0);
+
+    Host.require(len(units) >= 17, "incomplete Rocq unit inventory");
+    Host.require(len(set(refs)) == len(refs), "duplicate Rocq declaration");
+    let files = list();
+    foreach (let entry in units.items())
+    {
+        let (name, code) = entry;
+        Host.solver_ledger.check_kernel_profile(code);
+        Host.require(!Host.solver_ledger.ledger(code), "unexpected assumptions in " + name);
+        files.append((name + ".v", code.encode()));
+    }
+    let (axioms, _, _) = Host.rocq_cache.verify_gallina_units(
+        files, audit_imports: list(units), theorem_refs: refs, module_name: "ArenaPlan", use_cache: false);
+    Host.require(!axioms, "unexpected axioms " + str(axioms));
+    Host.print("Checked", len(refs), "declarations in", len(units), "Rocq units");
+}
