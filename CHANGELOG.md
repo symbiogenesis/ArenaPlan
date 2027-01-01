@@ -11,6 +11,9 @@
 * The PyPI package now exposes [`arenaplan.place`](README.md#python-binding)
   through a single compiled extension with no Python planner.
 * HoldFast test cases and proof replay are independent of the former solver.
+* HoldFast now drives code generation, proof replay, wheel tests and
+  release validation. A new integration test checks buffer reuse after
+  a cancelled transfer releases its memory.
 
 ## 0.1.0 (2026-12-22)
 
